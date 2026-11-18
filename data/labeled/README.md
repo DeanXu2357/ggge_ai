@@ -13,7 +13,8 @@ change the dataset, edit the files here: add or remove a frame in
 - The dataset keeps no duplicate cases. A second case of the same screen
   stays only when it is different from the first case.
 - A case with `transition` true is on an animation screen (kind
-  `animation` or `loading` in `assets/ui_stages/stages.json`).
+  `animation` or `loading` in `assets/ui_stages/stages.json`), or on the
+  unit detail tabs while a tab change still blurs or fades the content.
 
 ## Source
 
@@ -121,6 +122,23 @@ come from device runs in `data/runs/` and from device screenshots in
     closes the row of unit cards: `open` (the button shows ▽ above the
     card row), `closed` (the button shows ▲ at the bottom edge, and the
     card row is gone) or `absent`.
+  - `overlay_frame`: the large frame of an overlay window, with the
+    corner marks at the screen edges: `present` or `absent`. Overlays
+    outside a stage show the same frame.
+  - `unit_detail_title`: the title "單位設置詳情" at the top center of
+    the unit detail window: `present` or `absent`.
+  - `unit_detail_mech_card`: the mech card at the left side of a unit
+    detail tab, with the mech art and the level: `present` or `absent`.
+  - `unit_detail_pilot_card`: the pilot card below the mech card:
+    `present` or `absent`.
+  - `unit_detail_tabs`: the tab bar with "組合資訊", "武裝、技能" and
+    "能力、OP", named by the blue tab: `state`, `action`, `ability`, or
+    `absent`.
+  - `unit_detail_bottom`: the buttons at the bottom center of the unit
+    detail window: `close` ("關閉" in the center), `roster` ("關閉" on
+    the left and a blue "選擇" on the right: the window opened from the
+    roster, and "選擇" goes back to the map and selects the unit), or
+    `absent`.
 
   An element counts only when the player can use it on the current
   screen. An element under an overlay or a blur is `absent`, also when
