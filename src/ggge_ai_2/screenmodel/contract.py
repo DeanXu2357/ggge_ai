@@ -19,6 +19,10 @@ class ModelScreen(StrEnum):
     BATTLE_PREP_RESPONSE_ATTACK = "battle_prep_response_attack"
     BATTLE_INFO_PREVIEW = "battle_info_preview"
     UNIT_DETAIL_SUMMARY = "unit_detail_summary"
+    UNIT_DETAIL_STATE = "unit_detail_state"
+    UNIT_DETAIL_ACTION = "unit_detail_action"
+    UNIT_DETAIL_ABILITY = "unit_detail_ability"
+    UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
 
 
 class ModelElement(StrEnum):

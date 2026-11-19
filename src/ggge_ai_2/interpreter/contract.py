@@ -43,6 +43,10 @@ class Screen(StrEnum):
     BATTLE_CLEAR_VIEW = "battle_clear_view"
     MAP_PASSING = "map_passing"
     UNIT_DETAIL_SUMMARY = "unit_detail_summary"
+    UNIT_DETAIL_STATE = "unit_detail_state"
+    UNIT_DETAIL_ACTION = "unit_detail_action"
+    UNIT_DETAIL_ABILITY = "unit_detail_ability"
+    UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
 
 
 class Phase(StrEnum):

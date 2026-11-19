@@ -10,6 +10,10 @@ from ggge_ai_2.screenmodel.screens import (
     select_weapon_in_attack_prepare,
     select_weapon_in_battle,
     select_weapon_in_battle_response,
+    unit_detail_ability,
+    unit_detail_action,
+    unit_detail_state,
+    unit_detail_state_roster,
     unit_detail_summary,
 )
 
@@ -25,5 +29,9 @@ DEFINITIONS: tuple[ScreenDefinition, ...] = tuple(
         battle_prep_response_attack,
         battle_info_preview,
         unit_detail_summary,
+        unit_detail_state,
+        unit_detail_action,
+        unit_detail_ability,
+        unit_detail_state_roster,
     )
 )
