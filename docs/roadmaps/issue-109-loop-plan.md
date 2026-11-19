@@ -17,7 +17,7 @@
   `a6ee5b7` 切出。
 - 實機跑到探查完畢：UC HARD 1 的 run `20261116-150140` 存出 25×20 的地圖與 18 台單位。
   ［確認，2026-11-18］使用者確認探查已能拿到正常的相對位置。
-- 測試：`tests/ggge_ai_2` 3891 個通過、8 個失敗。8 個失敗都列在 §5：AUTO 光暈 2 個、省電變暗 3 個、
+- 測試：`tests/ggge_ai_2` 4065 個通過、8 個失敗。8 個失敗都列在 §5：AUTO 光暈 2 個、省電變暗 3 個、
   名稱遮罩 3 個。
 
 #109 驗收條件：
@@ -47,20 +47,31 @@
     「單位設置詳情」。uisim 還沒有這個轉移。
   - #109 的 Out of scope 列了 long-press recognition 與 info（'i'）按鈕。用長按當入口時，這一條要由使用者改。
 - 畫面：
-  - ［確認，2026-11-12］「單位設置詳情」有四個分頁。總覽頁 `unit_detail_summary` 的右上是「⤨ 詳情」，已能
-    辨識；其他三個分頁的右上是「⤨ 基本資訊」，還沒辨識。我軍多一行 LV 與放大鏡鈕；敵軍可能沒有「支援」那一行。
-  - uisim 有 `unit_detail_state`、`unit_detail_action`、`unit_detail_ability`、`mech_normal_info`、
-    `pilot_normal_info`、`weapon_info`；screen model 沒有定義這些畫面。
+  - ［確認，2026-11-12］「單位設置詳情」有四個分頁。總覽頁 `unit_detail_summary` 的右上是「⤨ 詳情」，其他三個
+    分頁的右上是「⤨ 基本資訊」。我軍多一行 LV 與放大鏡鈕；敵軍可能沒有「支援」那一行。
+  - ［確認，2026-11-19］關卡外的「單位詳情」視窗（第一個分頁是「單位情報」）不是這三個分頁，不在這次的判定
+    範圍。
+  - ［確認，2026-11-19］大框（overlay 外框）是判斷三個分頁的條件之一。判斷的先後到實作時再決定，但不減少判斷
+    的依據。
+  - screen model 定義了 `unit_detail_summary`、三個分頁與 `unit_detail_state_roster`。
+    `unit_detail_action_roster`、`unit_detail_ability_roster`、`unit_detail_summary_roster` 沒有判例幀，沒有
+    定義。`mech_normal_info`、`pilot_normal_info`、`weapon_info` 只有 LLM 認得。
   - ［確認］分頁本身是畫面名，分頁之間是普通的轉移，不另做分頁組。子狀態記憶（上次停留的分頁）延後：沒有
     記憶時，進入群組給多個結果，由觀察收斂。`_roster` 版和戰鬥中版是不同的畫面名。
+- 轉移：
+  - ［確認，2026-11-19］uisim 的轉移以轉移草圖為準（`discovery/graph/caller_groups.json` 的 `unit_detail` 與
+    `edge_buttons.json`）。
+  - ［確認，2026-11-19］總覽的「詳情」通往三個分頁的群組，到哪一頁看進入總覽之前停在哪一頁。記憶延後，uisim
+    給三個結果。三個分頁的「關閉」回到打開單位詳情之前的地圖畫面。
+  - ［確認，2026-11-19］部隊名單版的分頁鈕與「基本資訊」先沿用戰鬥中版的位置，「關閉」「選擇」從 #547 量。
+    之後用實機測試補確定的位置與標記資料。
 - 待做（2026-11-03 記錄）：
-  - 單位詳情內的分頁切換與三個內頁的進出不在 `chart_data.py`：標記資料集還沒補這些幀的圖片。有幀的轉移：
-    #519→#520、#525→#526、#585→#586、#587→#588、#588→#589、#592→#593、#593→#594、#521→#523、
-    #529→#531、#532→#534。
+  - 三個內頁的進出不在 `chart_data.py`。有幀的轉移：#521→#523、#529→#531、#532→#534。
   - `mech_normal_info`、`pilot_normal_info`、`weapon_info` 的「關閉」：`stages.json` 寫回到戰鬥畫面，幀
     #523→#524、#531→#532、#534→#535 是回到單位詳情頁。［假設，使用者］這是狀態記憶的問題。
-  - 量按鈕位置：`unit_detail_*_roster` 的「關閉」（比戰鬥版偏左）與「選擇」（#547、#549）；
-    `roster_list_enemy` 的全部按鈕；四個戰鬥畫面的單位圖示。「敵軍」分頁沒有幀。
+  - 量按鈕位置：`roster_list_enemy` 的全部按鈕；四個戰鬥畫面的單位圖示。「敵軍」分頁沒有幀。
+  - 實機測試：部隊名單版各頁的按鈕位置；補 `unit_detail_action_roster`、`unit_detail_ability_roster`、
+    `unit_detail_summary_roster` 的判例幀。
   - `StageUiSim` 在總覽畫面看到 `unit_detail_summary` 時不 push 群組（`stages.json` 的 `unit_info` 也以它為
     入口），「關閉」列出全部 6 個結果。
 - 相關：#39（舊系統）的使用者裁定，單位的數值從名冊與單位詳情取得，不從地圖面板讀。
@@ -105,7 +116,7 @@
 
 ### 3.4 驗收 1 的其餘畫面
 
-- screen model 只定義 8 個戰鬥畫面與 `unit_detail_summary`；其餘畫面只有 LLM 認得。
+- screen model 只定義 8 個戰鬥畫面與單位設置詳情的 5 個畫面（§2）；其餘畫面只有 LLM 認得。
 - 主線上還沒有確定性辨識的節點：選關 `stage_chosen`、`series_list`、`series_stage_info`、`story_stage_list`、
   `sortie_prep`；戰鬥 `non_player_phase_battle_view`、`battle_main_setting`、`challenge_battle_check`；
   結算 `battle_score_result`、`exp_reward_result`、`drop_reward_result`。
