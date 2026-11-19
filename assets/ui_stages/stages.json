@@ -1431,6 +1431,17 @@
           "deadline": 4.6
         },
         {
+          "name": "player_phase_overview__map_unit_long_press",
+          "zh": "長按地圖上的單位",
+          "description": "長按鏡頭範圍內看得到的單位，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to": [
+            "unit_detail@player_phase_overview"
+          ],
+          "gesture": "long_press",
+          "dynamic": true,
+          "deadline": 15.0
+        },
+        {
           "name": "player_phase_overview__unit_list",
           "zh": "單位列表",
           "description": "右側「單位列表」，展開或收起下方的單位卡片列。展開時是「▽ 單位列表」，在卡片列上方；收起時是「▲ 單位列表」，移到右下角。開闔只改變遮住地圖的範圍，畫面不變",

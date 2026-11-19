@@ -3,6 +3,7 @@ from __future__ import annotations
 from ggge_ai_2.uisim.chart import (
     AutoButton,
     Chart,
+    Gesture,
     Group,
     ScreenChart,
     Target,
@@ -295,6 +296,18 @@ CHART = Chart(
                     None,
                     (Target(UiScreen.PLAYER_PHASE_OVERVIEW),),
                     4.6,
+                ),
+                Transition(
+                    "player_phase_overview__map_unit_long_press",
+                    None,
+                    (
+                        Target(UiScreen.UNIT_DETAIL_STATE, "unit_detail"),
+                        Target(UiScreen.UNIT_DETAIL_ACTION, "unit_detail"),
+                        Target(UiScreen.UNIT_DETAIL_ABILITY, "unit_detail"),
+                        Target(UiScreen.UNIT_DETAIL_SUMMARY, "unit_detail"),
+                    ),
+                    15.0,
+                    Gesture.LONG_PRESS,
                 ),
                 Transition(
                     "player_phase_overview__end_turn",

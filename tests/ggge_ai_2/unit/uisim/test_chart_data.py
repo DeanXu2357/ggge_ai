@@ -63,6 +63,9 @@ REPLACED_TARGETS: dict[str, tuple[Target, ...]] = {
         for screen in UNIT_ICON_SCREENS
         for icon in ("ally_unit_icon", "enemy_unit_icon")
     },
+    # Runs 20261112-171531 #37 and 20261113-120818 #91 and #97 opened the battle pages with a
+    # long press on the overview map.
+    "player_phase_overview__map_unit_long_press": BATTLE_DETAIL,
 }
 # The enemy tab has no frames. Its moves mirror the ally roster and have no rect.
 ADDED_SCREENS = {
