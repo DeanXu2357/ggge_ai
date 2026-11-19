@@ -32,6 +32,7 @@ from ggge_ai_2.interpreter.elements.choice_button import choice_buttons
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.elements.description_panel import description_panel
 from ggge_ai_2.interpreter.elements.fast_forward import has_fast_forward
+from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
@@ -39,10 +40,15 @@ from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_t
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title
 from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, has_turn_box
 from ggge_ai_2.interpreter.elements.unit_detail import (
-    BLOCK_REGIONS,
-    BUTTON_REGIONS,
+    BOTTOM_REGION,
+    SHAPE_REGIONS,
+    TAB_BAR_REGION,
+    UnitDetailBottom,
+    UnitDetailTab,
     has_unit_detail_shape,
     has_unit_detail_title,
+    unit_detail_bottom,
+    unit_detail_tab,
 )
 from ggge_ai_2.interpreter.elements.unit_card import unit_cards
 from ggge_ai_2.interpreter.elements.unit_detail import TITLE_REGION as UNIT_DETAIL_TITLE_REGION
@@ -164,6 +170,16 @@ def _unit_detail_shape(name: str) -> Callable[[np.ndarray], bool]:
     return lambda image: has_unit_detail_shape(image, name)
 
 
+def _unit_detail_tab(image: np.ndarray) -> str | None:
+    tab = unit_detail_tab(image)
+    return None if tab is UnitDetailTab.ABSENT else tab.value
+
+
+def _unit_detail_bottom(image: np.ndarray) -> str | None:
+    bottom = unit_detail_bottom(image)
+    return None if bottom is UnitDetailBottom.ABSENT else bottom.value
+
+
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "detail_button": ModelElement.UNIT_DETAIL_DETAIL_BUTTON,
     "close_button": ModelElement.UNIT_DETAIL_CLOSE_BUTTON,
@@ -174,6 +190,8 @@ UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "box_parts": ModelElement.UNIT_DETAIL_BOX_PARTS,
     "box_pilot_skills": ModelElement.UNIT_DETAIL_BOX_PILOT_SKILLS,
     "box_pilot_abilities": ModelElement.UNIT_DETAIL_BOX_PILOT_ABILITIES,
+    "mech_card": ModelElement.UNIT_DETAIL_MECH_CARD,
+    "pilot_card": ModelElement.UNIT_DETAIL_PILOT_CARD,
 }
 
 DETECTORS: tuple[ElementDetector, ...] = (
@@ -185,11 +203,14 @@ DETECTORS: tuple[ElementDetector, ...] = (
     ShapeDetector(ModelElement.TAP_TO_NEXT, TAP_TO_NEXT_REGION, has_tap_to_next),
     ContentDetector(ModelElement.AUTO_KEY, AUTO_RECT, lambda image: auto_mode(image).value),
     UnitListDetector(),
+    ShapeDetector(ModelElement.OVERLAY_FRAME, OVERLAY_FRAME_REGION, has_overlay_frame),
     ShapeDetector(ModelElement.UNIT_DETAIL_TITLE, UNIT_DETAIL_TITLE_REGION, has_unit_detail_title),
     *(
-        ShapeDetector(element, {**BUTTON_REGIONS, **BLOCK_REGIONS}[name], _unit_detail_shape(name))
+        ShapeDetector(element, SHAPE_REGIONS[name], _unit_detail_shape(name))
         for name, element in UNIT_DETAIL_PARTS.items()
     ),
+    ContentDetector(ModelElement.UNIT_DETAIL_TABS, TAB_BAR_REGION, _unit_detail_tab),
+    ContentDetector(ModelElement.UNIT_DETAIL_BOTTOM, BOTTOM_REGION, _unit_detail_bottom),
     TemplateDetector(
         ModelElement.MENU_KEY, "key_menu", MENU_KEY_SEARCH, TEMPLATE_SCORE, MENU_KEY_BOX
     ),

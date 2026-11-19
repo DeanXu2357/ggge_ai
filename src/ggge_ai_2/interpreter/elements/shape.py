@@ -50,4 +50,4 @@ def shape_score(image: np.ndarray, region: Region, name: str, margin: int) -> fl
     if hits is None:
         return 0.0
     _, best, _, _ = cv2.minMaxLoc(hits)
-    return float(best) / np.count_nonzero(shape)
+    return float(best / np.count_nonzero(shape))
