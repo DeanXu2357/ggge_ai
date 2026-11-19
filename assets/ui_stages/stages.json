@@ -3538,7 +3538,9 @@
           "name": "unit_detail_ability__tab_combo",
           "zh": "組合資訊",
           "description": "分頁「組合資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_state"
+          ],
           "rect": [0.329, 0.13, 0.51, 0.193],
           "deadline": 15.0
         },
@@ -3546,7 +3548,9 @@
           "name": "unit_detail_ability__tab_weapon_skill",
           "zh": "武裝、技能",
           "description": "分頁「武裝、技能」",
-          "to": [],
+          "to": [
+            "unit_detail_action"
+          ],
           "rect": [0.51, 0.13, 0.693, 0.193],
           "deadline": 15.0
         },
@@ -3562,7 +3566,9 @@
           "name": "unit_detail_ability__basic_info",
           "zh": "基本資訊",
           "description": "右上「基本資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_summary"
+          ],
           "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
@@ -3594,14 +3600,20 @@
           "name": "unit_detail_ability_roster__tab_combo",
           "zh": "組合資訊",
           "description": "分頁「組合資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_state_roster"
+          ],
+          "rect": [0.329, 0.13, 0.51, 0.193],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_ability_roster__tab_weapon_skill",
           "zh": "武裝、技能",
           "description": "分頁「武裝、技能」",
-          "to": [],
+          "to": [
+            "unit_detail_action_roster"
+          ],
+          "rect": [0.51, 0.13, 0.693, 0.193],
           "deadline": 15.0
         },
         {
@@ -3609,20 +3621,27 @@
           "zh": "能力、OP",
           "description": "分頁「能力、OP」",
           "to": [],
+          "rect": [0.694, 0.13, 0.874, 0.193],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_ability_roster__basic_info",
           "zh": "基本資訊",
           "description": "右上「基本資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_summary_roster"
+          ],
+          "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_ability_roster__close",
           "zh": "關閉",
           "description": "底部「關閉」",
-          "to": [],
+          "to": [
+            "roster_list"
+          ],
+          "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
         },
         {
@@ -3632,6 +3651,7 @@
           "to": [
             "select_action_in_battle"
           ],
+          "rect": [0.509, 0.867, 0.662, 0.97],
           "deadline": 15.0
         }
       ]
@@ -3647,7 +3667,9 @@
           "name": "unit_detail_action__tab_combo",
           "zh": "組合資訊",
           "description": "分頁「組合資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_state"
+          ],
           "rect": [0.329, 0.13, 0.51, 0.193],
           "deadline": 15.0
         },
@@ -3663,7 +3685,9 @@
           "name": "unit_detail_action__tab_ability_op",
           "zh": "能力、OP",
           "description": "分頁「能力、OP」",
-          "to": [],
+          "to": [
+            "unit_detail_ability"
+          ],
           "rect": [0.692, 0.13, 0.874, 0.193],
           "deadline": 15.0
         },
@@ -3671,7 +3695,9 @@
           "name": "unit_detail_action__basic_info",
           "zh": "基本資訊",
           "description": "右上「基本資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_summary"
+          ],
           "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
@@ -3703,7 +3729,10 @@
           "name": "unit_detail_action_roster__tab_combo",
           "zh": "組合資訊",
           "description": "分頁「組合資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_state_roster"
+          ],
+          "rect": [0.329, 0.13, 0.51, 0.193],
           "deadline": 15.0
         },
         {
@@ -3711,27 +3740,37 @@
           "zh": "武裝、技能",
           "description": "分頁「武裝、技能」",
           "to": [],
+          "rect": [0.511, 0.13, 0.692, 0.193],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_action_roster__tab_ability_op",
           "zh": "能力、OP",
           "description": "分頁「能力、OP」",
-          "to": [],
+          "to": [
+            "unit_detail_ability_roster"
+          ],
+          "rect": [0.692, 0.13, 0.874, 0.193],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_action_roster__basic_info",
           "zh": "基本資訊",
           "description": "右上「基本資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_summary_roster"
+          ],
+          "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_action_roster__close",
           "zh": "關閉",
           "description": "底部「關閉」",
-          "to": [],
+          "to": [
+            "roster_list"
+          ],
+          "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
         },
         {
@@ -3741,6 +3780,7 @@
           "to": [
             "select_action_in_battle"
           ],
+          "rect": [0.509, 0.867, 0.662, 0.97],
           "deadline": 15.0
         }
       ]
@@ -3764,7 +3804,9 @@
           "name": "unit_detail_state__tab_weapon_skill",
           "zh": "武裝、技能",
           "description": "分頁「武裝、技能」",
-          "to": [],
+          "to": [
+            "unit_detail_action"
+          ],
           "rect": [0.51, 0.13, 0.693, 0.193],
           "deadline": 15.0
         },
@@ -3772,7 +3814,9 @@
           "name": "unit_detail_state__tab_ability_op",
           "zh": "能力、OP",
           "description": "分頁「能力、OP」",
-          "to": [],
+          "to": [
+            "unit_detail_ability"
+          ],
           "rect": [0.693, 0.13, 0.874, 0.193],
           "deadline": 15.0
         },
@@ -3780,7 +3824,9 @@
           "name": "unit_detail_state__basic_info",
           "zh": "基本資訊",
           "description": "右上「基本資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_summary"
+          ],
           "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
@@ -3813,34 +3859,47 @@
           "zh": "組合資訊",
           "description": "分頁「組合資訊」",
           "to": [],
+          "rect": [0.329, 0.13, 0.51, 0.192],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_state_roster__tab_weapon_skill",
           "zh": "武裝、技能",
           "description": "分頁「武裝、技能」",
-          "to": [],
+          "to": [
+            "unit_detail_action_roster"
+          ],
+          "rect": [0.51, 0.13, 0.693, 0.193],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_state_roster__tab_ability_op",
           "zh": "能力、OP",
           "description": "分頁「能力、OP」",
-          "to": [],
+          "to": [
+            "unit_detail_ability_roster"
+          ],
+          "rect": [0.693, 0.13, 0.874, 0.193],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_state_roster__basic_info",
           "zh": "基本資訊",
           "description": "右上「基本資訊」",
-          "to": [],
+          "to": [
+            "unit_detail_summary_roster"
+          ],
+          "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
         {
           "name": "unit_detail_state_roster__close",
           "zh": "關閉",
           "description": "底部「關閉」",
-          "to": [],
+          "to": [
+            "roster_list"
+          ],
+          "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
         },
         {
@@ -3850,6 +3909,7 @@
           "to": [
             "select_action_in_battle"
           ],
+          "rect": [0.509, 0.867, 0.662, 0.97],
           "deadline": 15.0
         }
       ]
@@ -3865,7 +3925,11 @@
           "name": "unit_detail_summary__detail",
           "zh": "詳情",
           "description": "右上「詳情」",
-          "to": [],
+          "to": [
+            "unit_detail_state",
+            "unit_detail_action",
+            "unit_detail_ability"
+          ],
           "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
@@ -3913,7 +3977,12 @@
           "name": "unit_detail_summary_roster__detail",
           "zh": "詳情",
           "description": "右上「詳情」",
-          "to": [],
+          "to": [
+            "unit_detail_state_roster",
+            "unit_detail_action_roster",
+            "unit_detail_ability_roster"
+          ],
+          "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
         },
         {
@@ -3934,7 +4003,10 @@
           "name": "unit_detail_summary_roster__close",
           "zh": "關閉",
           "description": "底部「關閉」",
-          "to": [],
+          "to": [
+            "roster_list"
+          ],
+          "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
         },
         {
@@ -3944,6 +4016,7 @@
           "to": [
             "select_action_in_battle"
           ],
+          "rect": [0.509, 0.867, 0.662, 0.97],
           "deadline": 15.0
         }
       ]

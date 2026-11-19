@@ -844,6 +844,24 @@ CHART = Chart(
         UiScreen.UNIT_DETAIL_STATE: ScreenChart(
             transitions=(
                 Transition(
+                    "unit_detail_state__tab_weapon_skill",
+                    RatioRect(0.51, 0.13, 0.693, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ACTION),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_state__tab_ability_op",
+                    RatioRect(0.693, 0.13, 0.874, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ABILITY),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_state__basic_info",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (Target(UiScreen.UNIT_DETAIL_SUMMARY),),
+                    15.0,
+                ),
+                Transition(
                     "unit_detail_state__close",
                     RatioRect(0.429, 0.867, 0.58, 0.97),
                     (
@@ -860,6 +878,24 @@ CHART = Chart(
         ),
         UiScreen.UNIT_DETAIL_ACTION: ScreenChart(
             transitions=(
+                Transition(
+                    "unit_detail_action__tab_combo",
+                    RatioRect(0.329, 0.13, 0.51, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_STATE),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_action__tab_ability_op",
+                    RatioRect(0.692, 0.13, 0.874, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ABILITY),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_action__basic_info",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (Target(UiScreen.UNIT_DETAIL_SUMMARY),),
+                    15.0,
+                ),
                 Transition(
                     "unit_detail_action__close",
                     RatioRect(0.429, 0.867, 0.58, 0.972),
@@ -878,6 +914,24 @@ CHART = Chart(
         UiScreen.UNIT_DETAIL_ABILITY: ScreenChart(
             transitions=(
                 Transition(
+                    "unit_detail_ability__tab_combo",
+                    RatioRect(0.329, 0.13, 0.51, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_STATE),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_ability__tab_weapon_skill",
+                    RatioRect(0.51, 0.13, 0.693, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ACTION),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_ability__basic_info",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (Target(UiScreen.UNIT_DETAIL_SUMMARY),),
+                    15.0,
+                ),
+                Transition(
                     "unit_detail_ability__close",
                     RatioRect(0.429, 0.867, 0.58, 0.97),
                     (
@@ -894,6 +948,16 @@ CHART = Chart(
         ),
         UiScreen.UNIT_DETAIL_SUMMARY: ScreenChart(
             transitions=(
+                Transition(
+                    "unit_detail_summary__detail",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (
+                        Target(UiScreen.UNIT_DETAIL_STATE),
+                        Target(UiScreen.UNIT_DETAIL_ACTION),
+                        Target(UiScreen.UNIT_DETAIL_ABILITY),
+                    ),
+                    15.0,
+                ),
                 Transition(
                     "unit_detail_summary__close",
                     RatioRect(0.429, 0.867, 0.58, 0.97),
@@ -912,8 +976,26 @@ CHART = Chart(
         UiScreen.UNIT_DETAIL_STATE_ROSTER: ScreenChart(
             transitions=(
                 Transition(
+                    "unit_detail_state_roster__tab_weapon_skill",
+                    RatioRect(0.51, 0.13, 0.693, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ACTION_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_state_roster__tab_ability_op",
+                    RatioRect(0.693, 0.13, 0.874, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ABILITY_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_state_roster__basic_info",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (Target(UiScreen.UNIT_DETAIL_SUMMARY_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
                     "unit_detail_state_roster__close",
-                    None,
+                    RatioRect(0.347, 0.867, 0.5, 0.97),
                     (
                         Target(UiScreen.ROSTER_LIST_ALLY),
                         Target(UiScreen.ROSTER_LIST_ENEMY),
@@ -922,7 +1004,7 @@ CHART = Chart(
                 ),
                 Transition(
                     "unit_detail_state_roster__select",
-                    None,
+                    RatioRect(0.509, 0.867, 0.662, 0.97),
                     (Target(UiScreen.SELECT_ACTION_IN_BATTLE),),
                     15.0,
                 ),
@@ -931,8 +1013,26 @@ CHART = Chart(
         UiScreen.UNIT_DETAIL_ACTION_ROSTER: ScreenChart(
             transitions=(
                 Transition(
+                    "unit_detail_action_roster__tab_combo",
+                    RatioRect(0.329, 0.13, 0.51, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_STATE_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_action_roster__tab_ability_op",
+                    RatioRect(0.692, 0.13, 0.874, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ABILITY_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_action_roster__basic_info",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (Target(UiScreen.UNIT_DETAIL_SUMMARY_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
                     "unit_detail_action_roster__close",
-                    None,
+                    RatioRect(0.347, 0.867, 0.5, 0.97),
                     (
                         Target(UiScreen.ROSTER_LIST_ALLY),
                         Target(UiScreen.ROSTER_LIST_ENEMY),
@@ -941,7 +1041,7 @@ CHART = Chart(
                 ),
                 Transition(
                     "unit_detail_action_roster__select",
-                    None,
+                    RatioRect(0.509, 0.867, 0.662, 0.97),
                     (Target(UiScreen.SELECT_ACTION_IN_BATTLE),),
                     15.0,
                 ),
@@ -950,8 +1050,26 @@ CHART = Chart(
         UiScreen.UNIT_DETAIL_ABILITY_ROSTER: ScreenChart(
             transitions=(
                 Transition(
+                    "unit_detail_ability_roster__tab_combo",
+                    RatioRect(0.329, 0.13, 0.51, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_STATE_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_ability_roster__tab_weapon_skill",
+                    RatioRect(0.51, 0.13, 0.693, 0.193),
+                    (Target(UiScreen.UNIT_DETAIL_ACTION_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
+                    "unit_detail_ability_roster__basic_info",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (Target(UiScreen.UNIT_DETAIL_SUMMARY_ROSTER, "unit_detail"),),
+                    15.0,
+                ),
+                Transition(
                     "unit_detail_ability_roster__close",
-                    None,
+                    RatioRect(0.347, 0.867, 0.5, 0.97),
                     (
                         Target(UiScreen.ROSTER_LIST_ALLY),
                         Target(UiScreen.ROSTER_LIST_ENEMY),
@@ -960,7 +1078,7 @@ CHART = Chart(
                 ),
                 Transition(
                     "unit_detail_ability_roster__select",
-                    None,
+                    RatioRect(0.509, 0.867, 0.662, 0.97),
                     (Target(UiScreen.SELECT_ACTION_IN_BATTLE),),
                     15.0,
                 ),
@@ -969,8 +1087,18 @@ CHART = Chart(
         UiScreen.UNIT_DETAIL_SUMMARY_ROSTER: ScreenChart(
             transitions=(
                 Transition(
+                    "unit_detail_summary_roster__detail",
+                    RatioRect(0.774, 0.067, 0.883, 0.108),
+                    (
+                        Target(UiScreen.UNIT_DETAIL_STATE_ROSTER, "unit_detail"),
+                        Target(UiScreen.UNIT_DETAIL_ACTION_ROSTER, "unit_detail"),
+                        Target(UiScreen.UNIT_DETAIL_ABILITY_ROSTER, "unit_detail"),
+                    ),
+                    15.0,
+                ),
+                Transition(
                     "unit_detail_summary_roster__close",
-                    None,
+                    RatioRect(0.347, 0.867, 0.5, 0.97),
                     (
                         Target(UiScreen.ROSTER_LIST_ALLY),
                         Target(UiScreen.ROSTER_LIST_ENEMY),
@@ -979,7 +1107,7 @@ CHART = Chart(
                 ),
                 Transition(
                     "unit_detail_summary_roster__select",
-                    None,
+                    RatioRect(0.509, 0.867, 0.662, 0.97),
                     (Target(UiScreen.SELECT_ACTION_IN_BATTLE),),
                     15.0,
                 ),

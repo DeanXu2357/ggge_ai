@@ -87,6 +87,15 @@ def test_unit_detail_close_returns_to_the_overview_that_opened_the_page() -> Non
     )
 
 
+def test_unit_detail_pages_keep_the_caller_so_that_close_returns_to_it() -> None:
+    state = UiState(UiScreen.UNIT_DETAIL_STATE, (OpenGroup("unit_detail", ACTION),))
+    for name in ("unit_detail_state__basic_info", "unit_detail_summary__detail"):
+        state = _operation(state, name).outcomes[-1].then
+
+    assert state == UiState(UiScreen.UNIT_DETAIL_ABILITY, (OpenGroup("unit_detail", ACTION),))
+    assert _thens(state, "unit_detail_ability__close") == [UiState(ACTION)]
+
+
 def test_unit_detail_seen_from_the_overview_has_the_overview_as_the_caller() -> None:
     synced = SIM.sync(UiState(OVERVIEW), Observed(UiScreen.UNIT_DETAIL_SUMMARY))
 
@@ -138,7 +147,6 @@ def test_ally_tab_switches_to_the_enemy_roster_inside_the_battle_menu() -> None:
 
 def test_transitions_without_a_rect_give_no_operation() -> None:
     assert "select_action_in_battle__ally_unit_icon" not in _names(UiState(ACTION))
-    assert SIM.successors(UiState(STATE_ROSTER, NESTED)) == ()
     assert SIM.successors(UiState(UiScreen.ROSTER_LIST_ENEMY, (MENU_FROM_ACTION,))) == ()
 
 

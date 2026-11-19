@@ -398,6 +398,19 @@ def test_real_unit_detail_close_returns_to_the_overview_that_opened_the_page() -
     )
 
 
+def test_real_unit_detail_pages_keep_the_caller_so_that_close_returns_to_it() -> None:
+    sim = StageUiSim(load_stages(REAL_STAGES))
+    stack = (OpenGroup("unit_detail", UiScreen.SELECT_ACTION_IN_BATTLE),)
+    state = UiState(UiScreen.UNIT_DETAIL_STATE, stack)
+    for name in ("unit_detail_state__basic_info", "unit_detail_summary__detail"):
+        state = _operation(sim, state, name).outcomes[-1].then
+
+    assert state == UiState(UiScreen.UNIT_DETAIL_ABILITY, stack)
+    assert _operation(sim, state, "unit_detail_ability__close").outcomes == (
+        Outcome("select_action_in_battle", UiState(UiScreen.SELECT_ACTION_IN_BATTLE)),
+    )
+
+
 def test_real_unit_detail_close_with_an_unknown_caller_reaches_every_battle_screen() -> None:
     sim = StageUiSim(load_stages(REAL_STAGES))
 
