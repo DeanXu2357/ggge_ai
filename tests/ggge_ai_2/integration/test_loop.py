@@ -37,10 +37,11 @@ from ggge_ai_2.uisim.contract import (
     UiState,
 )
 from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import ButtonDef, CallerGroup, ScreenDef, Stages
+from ggge_ai_2.uisim.stages import ButtonDef, CallerGroup, ScreenDef, Stages, load_stages
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 from tests.ggge_ai_2.fakes.uisim import FakeUiSim
 
+REAL_STAGES = Path(__file__).resolve().parents[3] / "assets" / "ui_stages" / "stages.json"
 LIST = UiState(UiScreen.STORY_STAGE_LIST)
 INFO = UiState(UiScreen.SORTIE_PREP)
 DEADLINE = 3.0
@@ -406,6 +407,18 @@ def test_lost_belief_offers_every_screen():
     lost = replace(seen(LIST, 1.0), ui_basis=UiBasis(UiSource.LOST, 1))
 
     assert agent.candidates(lost) == frozenset(Screen)
+
+
+def test_a_screen_that_the_unit_detail_closes_to_offers_every_page_of_it():
+    agent = make_agent(FakeStream([]), {}, ScriptedController([], goals=[]))
+    agent.uisim = StageUiSim(load_stages(REAL_STAGES))
+
+    assert {
+        Screen.UNIT_DETAIL_STATE,
+        Screen.UNIT_DETAIL_ACTION,
+        Screen.UNIT_DETAIL_ABILITY,
+        Screen.UNIT_DETAIL_SUMMARY,
+    } <= agent.candidates(seen(UiState(UiScreen.PLAYER_PHASE_OVERVIEW), 1.0))
 
 
 def test_sense_logs_a_screen_outside_the_candidates(caplog: pytest.LogCaptureFixture):
