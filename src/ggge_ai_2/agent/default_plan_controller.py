@@ -6,7 +6,7 @@ from typing import ClassVar, Protocol
 
 from ggge_ai_2.agent.belief import Belief
 from ggge_ai_2.agent.contract import Evidence, Plan, Step
-from ggge_ai_2.agent.ui_steps import first_move, operation_step
+from ggge_ai_2.agent.ui_steps import first_move, operation_step, screen_history
 from ggge_ai_2.uisim.contract import UiScreen, UiSim
 
 
@@ -64,11 +64,11 @@ class UiShiftPlan:
     def still_valid(self, belief: Belief, evidence: Evidence) -> bool:
         return (
             belief.ui.screen is not self.goal
-            and first_move(self.uisim, belief.ui, self.goal) is not None
+            and first_move(self.uisim, belief.ui, screen_history(belief), self.goal) is not None
         )
 
     def next(self, belief: Belief, evidence: Evidence) -> Step:
-        move = first_move(self.uisim, belief.ui, self.goal)
+        move = first_move(self.uisim, belief.ui, screen_history(belief), self.goal)
         assert move is not None, "the main loop takes a step only from a valid plan"
         operation, _ = move
         return operation_step(operation, belief, self.uisim, self.screen)

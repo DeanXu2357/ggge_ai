@@ -6,11 +6,10 @@ import pytest
 
 from ggge_ai_2.uisim.contract import (
     DangerBand,
-    Observed,
-    OpenGroup,
     Operation,
     Outcome,
     RatioRect,
+    ScreenHistory,
     UiAutoMode,
     UiScreen,
     UiState,
@@ -65,8 +64,10 @@ def _sim(*screens: ScreenDef, groups: tuple[CallerGroup, ...] = ()) -> StageUiSi
     )
 
 
-def _operation(sim: StageUiSim, state: UiState, name: str) -> Operation:
-    return next(op for op in sim.successors(state) if op.name == name)
+def _operation(
+    sim: StageUiSim, state: UiState, name: str, history: ScreenHistory = ()
+) -> Operation:
+    return next(op for op in sim.successors(state, history) if op.name == name)
 
 
 def _outcome_names(operation: Operation) -> list[str]:
@@ -137,7 +138,7 @@ def test_out_of_scope_targets_are_dropped() -> None:
         ),
     )
 
-    operations = sim.successors(UiState(UiScreen.BATTLE_PREP_ATTACK))
+    operations = sim.successors(UiState(UiScreen.BATTLE_PREP_ATTACK), ())
 
     assert [op.name for op in operations] == ["mixed"]
     assert _outcome_names(operations[0]) == ["select_skill_in_battle"]
@@ -155,7 +156,7 @@ def test_forbidden_and_rectless_buttons_are_skipped() -> None:
         ),
     )
 
-    operations = sim.successors(UiState(UiScreen.BATTLE_PREP_ATTACK))
+    operations = sim.successors(UiState(UiScreen.BATTLE_PREP_ATTACK), ())
 
     assert [op.name for op in operations] == ["kept"]
 
@@ -200,15 +201,12 @@ def test_auto_toggle_moves_to_the_next_mode_in_the_cycle(
 
     assert operation.gesture == UiTap((0.5, 0.5))
     assert operation.outcomes == (Outcome(label, UiState(UiScreen.BATTLE_PREP_ATTACK, auto=then)),)
-    assert sim.advance(state, operation.outcomes[0]) == UiState(
-        UiScreen.BATTLE_PREP_ATTACK, auto=then
-    )
 
 
 def test_auto_toggle_needs_a_known_auto_state() -> None:
     sim = _sim(_screen("battle_prep_attack", (_button("battle_prep_attack__auto"),)))
 
-    assert sim.successors(UiState(UiScreen.BATTLE_PREP_ATTACK)) == ()
+    assert sim.successors(UiState(UiScreen.BATTLE_PREP_ATTACK), ()) == ()
 
 
 def _overview_sim() -> StageUiSim:
@@ -251,7 +249,7 @@ def test_unit_list_toggle_taps_the_button_where_the_state_puts_it(
 def test_unit_list_toggle_needs_a_known_unit_list_state() -> None:
     sim = _overview_sim()
 
-    names = [op.name for op in sim.successors(UiState(UiScreen.PLAYER_PHASE_OVERVIEW))]
+    names = [op.name for op in sim.successors(UiState(UiScreen.PLAYER_PHASE_OVERVIEW), ())]
 
     assert "player_phase_overview__unit_list" not in names
 
@@ -278,15 +276,6 @@ def test_unit_list_stays_on_the_same_screen_and_is_unknown_on_another() -> None:
 
     assert same.unit_list is UiUnitList.CLOSED
     assert other.unit_list is None
-
-
-def test_sync_takes_the_observed_unit_list() -> None:
-    sim = _overview_sim()
-    state = UiState(UiScreen.PLAYER_PHASE_OVERVIEW, unit_list=UiUnitList.OPEN)
-
-    synced = sim.sync(state, Observed(UiScreen.PLAYER_PHASE_OVERVIEW, unit_list=UiUnitList.CLOSED))
-
-    assert synced == UiState(UiScreen.PLAYER_PHASE_OVERVIEW, unit_list=UiUnitList.CLOSED)
 
 
 def test_real_unit_list_toggle_on_the_overview() -> None:
@@ -316,7 +305,7 @@ def test_wait_operation_lists_the_game_moves_then_the_stay() -> None:
     )
     state = UiState(UiScreen.NON_PLAYER_PHASE_BATTLE_VIEW)
 
-    (operation,) = sim.successors(state)
+    (operation,) = sim.successors(state, ())
 
     assert operation.name == "non_player_phase_battle_view__wait"
     assert operation.gesture is None
@@ -359,56 +348,42 @@ def test_real_start_battle_outcomes() -> None:
     ]
 
 
-def test_real_battle_menu_opens_with_the_caller() -> None:
+def test_real_battle_menu_close_returns_to_the_screen_that_opened_the_menu() -> None:
     sim = StageUiSim(load_stages(REAL_STAGES))
-    state = UiState(UiScreen.SELECT_WEAPON_IN_BATTLE)
+    history = (UiScreen.SELECT_WEAPON_IN_BATTLE,)
 
-    operation = _operation(sim, state, "select_weapon_in_battle__battle_menu")
-
-    assert [outcome.then.stack for outcome in operation.outcomes] == [
-        (OpenGroup("battle_menu", UiScreen.SELECT_WEAPON_IN_BATTLE),)
-    ]
-
-
-def test_real_battle_menu_close_returns_to_the_caller() -> None:
-    sim = StageUiSim(load_stages(REAL_STAGES))
-    state = UiState(
-        UiScreen.BATTLE_MAIN_SETTING,
-        (OpenGroup("battle_menu", UiScreen.SELECT_WEAPON_IN_BATTLE),),
+    operation = _operation(
+        sim, UiState(UiScreen.BATTLE_MAIN_SETTING), "battle_main_setting__close", history
     )
-
-    operation = _operation(sim, state, "battle_main_setting__close")
 
     assert operation.outcomes == (
         Outcome("select_weapon_in_battle", UiState(UiScreen.SELECT_WEAPON_IN_BATTLE)),
     )
 
 
-def test_real_unit_detail_close_returns_to_the_overview_that_opened_the_page() -> None:
+def test_real_unit_detail_close_returns_to_the_overview_although_two_groups_open_the_page() -> None:
     sim = StageUiSim(load_stages(REAL_STAGES))
-    state = UiState(
-        UiScreen.UNIT_DETAIL_SUMMARY,
-        (OpenGroup("unit_detail", UiScreen.PLAYER_PHASE_OVERVIEW),),
-    )
+    history = (UiScreen.PLAYER_PHASE_OVERVIEW,)
 
-    operation = _operation(sim, state, "unit_detail_summary__close")
+    operation = _operation(
+        sim, UiState(UiScreen.UNIT_DETAIL_SUMMARY), "unit_detail_summary__close", history
+    )
 
     assert operation.outcomes == (
         Outcome("player_phase_overview", UiState(UiScreen.PLAYER_PHASE_OVERVIEW)),
     )
 
 
-def test_real_unit_detail_pages_keep_the_caller_so_that_close_returns_to_it() -> None:
+def test_real_detail_opens_the_tab_seen_last_and_its_close_returns_to_the_opener() -> None:
     sim = StageUiSim(load_stages(REAL_STAGES))
-    stack = (OpenGroup("unit_detail", UiScreen.SELECT_ACTION_IN_BATTLE),)
-    state = UiState(UiScreen.UNIT_DETAIL_STATE, stack)
-    for name in ("unit_detail_state__basic_info", "unit_detail_summary__detail"):
-        state = _operation(sim, state, name).outcomes[-1].then
+    action, state = UiScreen.SELECT_ACTION_IN_BATTLE, UiScreen.UNIT_DETAIL_STATE
+    summary = UiScreen.UNIT_DETAIL_SUMMARY
 
-    assert state == UiState(UiScreen.UNIT_DETAIL_ABILITY, stack)
-    assert _operation(sim, state, "unit_detail_ability__close").outcomes == (
-        Outcome("select_action_in_battle", UiState(UiScreen.SELECT_ACTION_IN_BATTLE)),
-    )
+    detail = _operation(sim, UiState(summary), "unit_detail_summary__detail", (action, state))
+    close = _operation(sim, UiState(state), "unit_detail_state__close", (action, state, summary))
+
+    assert [outcome.then for outcome in detail.outcomes] == [UiState(state)]
+    assert [outcome.then for outcome in close.outcomes] == [UiState(action)]
 
 
 def test_real_unit_detail_close_with_an_unknown_caller_reaches_every_battle_screen() -> None:
@@ -434,8 +409,6 @@ DETAIL_ACTION = UiScreen.DROP_REWARD_RESULT
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 MENU = UiScreen.BATTLE_MAIN_SETTING
 SETTINGS = UiScreen.BATTLE_SETTINGS_IN_BATTLE
-MENU_FROM_OVERVIEW = OpenGroup("battle_menu", OVERVIEW)
-DETAIL_FROM_ROSTER = OpenGroup("unit_detail", ROSTER)
 
 
 def _detail_screen(name: UiScreen, tab: UiScreen) -> ScreenDef:
@@ -489,144 +462,45 @@ def _nested_sim() -> StageUiSim:
     )
 
 
-def _thens(sim: StageUiSim, state: UiState, name: str) -> list[UiState]:
-    return [outcome.then for outcome in _operation(sim, state, name).outcomes]
+def _thens(
+    sim: StageUiSim, state: UiState, name: str, history: ScreenHistory = ()
+) -> list[UiState]:
+    return [outcome.then for outcome in _operation(sim, state, name, history).outcomes]
 
 
-def test_push_opens_the_group_of_a_plain_entry_with_the_screen_before() -> None:
-    assert _thens(_nested_sim(), UiState(OVERVIEW), "menu") == [
-        UiState(MENU, (MENU_FROM_OVERVIEW,))
-    ]
+def test_return_to_the_screen_that_opened_the_group_gives_only_that_screen() -> None:
+    history = (OVERVIEW, MENU, ROSTER, DETAIL_STATE)
+
+    operation = _operation(_nested_sim(), UiState(DETAIL_ACTION), "close", history)
+
+    assert operation.outcomes == (Outcome(ROSTER.value, UiState(ROSTER)),)
 
 
-def test_push_takes_the_group_named_by_the_target_on_top_of_an_open_group() -> None:
-    state = UiState(ROSTER, (MENU_FROM_OVERVIEW,))
-
-    assert _thens(_nested_sim(), state, "card") == [
-        UiState(DETAIL_STATE, (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER)),
-        UiState(DETAIL_ACTION, (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER)),
-    ]
-
-
-def test_push_skips_a_plain_entry_of_two_groups() -> None:
-    assert _thens(_nested_sim(), UiState(UiScreen.BATTLE_PREP_ATTACK), "plain_detail") == [
-        UiState(DETAIL_STATE)
-    ]
-
-
-def test_push_from_a_screen_of_the_group_has_an_unknown_caller() -> None:
-    assert _thens(_nested_sim(), UiState(SETTINGS), "close") == [
-        UiState(MENU, (OpenGroup("battle_menu", None),))
-    ]
-
-
-def test_moving_inside_the_top_group_keeps_the_stack() -> None:
-    sim = _nested_sim()
-    nested = (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER)
-
-    assert _thens(sim, UiState(MENU, (MENU_FROM_OVERVIEW,)), "settings") == [
-        UiState(SETTINGS, (MENU_FROM_OVERVIEW,))
-    ]
-    assert _thens(sim, UiState(DETAIL_STATE, nested), "tab") == [UiState(DETAIL_ACTION, nested)]
-
-
-def test_return_to_caller_gives_only_the_caller_and_pops_its_group() -> None:
-    state = UiState(DETAIL_ACTION, (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER))
-
-    operation = _operation(_nested_sim(), state, "close")
-
-    assert operation.outcomes == (Outcome(ROSTER.value, UiState(ROSTER, (MENU_FROM_OVERVIEW,))),)
-
-
-def test_return_to_an_unknown_caller_gives_every_target() -> None:
-    state = UiState(MENU, (OpenGroup("battle_menu", None),))
-
-    assert _thens(_nested_sim(), state, "close") == [
+def test_return_without_the_opening_screen_in_the_history_gives_every_target() -> None:
+    assert _thens(_nested_sim(), UiState(MENU), "close") == [
         UiState(UiScreen.SELECT_WEAPON_IN_BATTLE),
         UiState(OVERVIEW),
         UiState(UiScreen.BATTLE_PREP_ATTACK),
     ]
 
 
-def test_pop_clears_the_groups_that_do_not_hold_the_target() -> None:
-    state = UiState(MENU, (MENU_FROM_OVERVIEW,))
+def test_card_opens_the_detail_page_seen_last() -> None:
+    history = (OVERVIEW, MENU, ROSTER, DETAIL_ACTION)
 
-    assert _thens(_nested_sim(), state, "give_up") == [UiState(UiScreen.BATTLE_SCORE_RESULT)]
+    assert _thens(_nested_sim(), UiState(ROSTER), "card", history) == [UiState(DETAIL_ACTION)]
 
 
-def test_nested_path_through_two_groups_returns_to_the_first_caller() -> None:
+def test_nested_path_through_two_groups_returns_to_the_first_opener() -> None:
     sim = _nested_sim()
-    state = UiState(OVERVIEW)
-    visited: list[UiState] = []
+    state, history = UiState(OVERVIEW), ()
+    visited: list[UiScreen] = []
 
     for name in ("menu", "squad", "card", "tab", "close", "back", "close"):
-        outcome = _operation(sim, state, name).outcomes[0]
-        state = sim.advance(state, outcome)
-        visited.append(state)
+        then = _operation(sim, state, name, history).outcomes[0].then
+        state, history = then, (*history, state.screen)
+        visited.append(state.screen)
 
-    nested = (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER)
-    assert visited == [
-        UiState(MENU, (MENU_FROM_OVERVIEW,)),
-        UiState(ROSTER, (MENU_FROM_OVERVIEW,)),
-        UiState(DETAIL_STATE, nested),
-        UiState(DETAIL_ACTION, nested),
-        UiState(ROSTER, (MENU_FROM_OVERVIEW,)),
-        UiState(MENU, (MENU_FROM_OVERVIEW,)),
-        UiState(OVERVIEW),
-    ]
-
-
-def test_sync_takes_the_stack_of_the_outcome_with_the_observed_screen() -> None:
-    state = UiState(ROSTER, (MENU_FROM_OVERVIEW,))
-
-    synced = _nested_sim().sync(state, Observed(DETAIL_STATE, auto=UiAutoMode.FULL))
-
-    assert synced == UiState(
-        DETAIL_STATE, (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER), UiAutoMode.FULL
-    )
-
-
-def test_sync_equals_the_outcome_that_advance_gives() -> None:
-    sim = _nested_sim()
-    state = UiState(ROSTER, (MENU_FROM_OVERVIEW,))
-
-    for operation in sim.successors(state):
-        for outcome in operation.outcomes:
-            then = sim.advance(state, outcome)
-            assert sim.sync(state, Observed(then.screen, then.auto)) == then
-
-
-def test_sync_on_the_same_screen_keeps_the_stack() -> None:
-    state = UiState(DETAIL_STATE, (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER))
-
-    assert _nested_sim().sync(state, Observed(DETAIL_STATE)) == state
-
-
-def test_sync_outside_the_outcomes_pushes_the_only_group_of_an_entry() -> None:
-    state = UiState(UiScreen.SELECT_WEAPON_IN_BATTLE, auto=UiAutoMode.MANUAL)
-
-    synced = _nested_sim().sync(state, Observed(MENU, auto=UiAutoMode.SEMI))
-
-    assert synced == UiState(
-        MENU, (OpenGroup("battle_menu", UiScreen.SELECT_WEAPON_IN_BATTLE),), UiAutoMode.SEMI
-    )
-
-
-def test_sync_outside_the_outcomes_does_not_push_an_entry_of_two_groups() -> None:
-    state = UiState(UiScreen.SELECT_WEAPON_IN_BATTLE)
-
-    assert _nested_sim().sync(state, Observed(DETAIL_STATE)) == UiState(DETAIL_STATE)
-
-
-def test_sync_outside_the_outcomes_pops_to_the_group_that_holds_the_screen() -> None:
-    sim = _nested_sim()
-    nested = UiState(DETAIL_ACTION, (MENU_FROM_OVERVIEW, DETAIL_FROM_ROSTER))
-    menu = UiState(SETTINGS, (MENU_FROM_OVERVIEW,))
-
-    assert sim.sync(nested, Observed(MENU)) == UiState(MENU, (MENU_FROM_OVERVIEW,))
-    assert sim.sync(menu, Observed(UiScreen.BATTLE_SCORE_RESULT)) == UiState(
-        UiScreen.BATTLE_SCORE_RESULT
-    )
+    assert visited == [MENU, ROSTER, DETAIL_STATE, DETAIL_ACTION, ROSTER, MENU, OVERVIEW]
 
 
 def test_danger_band_holds_the_forbidden_button_rect() -> None:

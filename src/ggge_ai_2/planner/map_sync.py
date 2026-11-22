@@ -9,7 +9,7 @@ from ggge_ai_2.actuator.contract import Rect, ScreenPoint, Swipe
 from ggge_ai_2.agent.belief import Belief
 from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step
 from ggge_ai_2.agent.trace import traced
-from ggge_ai_2.agent.ui_steps import danger_rects, first_move, operation_step
+from ggge_ai_2.agent.ui_steps import danger_rects, first_move, operation_step, screen_history
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     Faction,
@@ -35,9 +35,8 @@ from ggge_ai_2.mapparser.contract import (
 )
 from ggge_ai_2.uisim.contract import (
     DangerBand,
-    Observed,
     Operation,
-    Outcome,
+    ScreenHistory,
     UiScreen,
     UiSim,
     UiState,
@@ -122,7 +121,7 @@ class MapSyncPlanner:
     def next(self, belief: Belief, evidence: Evidence) -> Step:
         assert belief.as_of is not None, "the main loop plans only on a sensed belief"
         if belief.ui.screen is not OVERVIEW:
-            move = first_move(_WayBack(self.uisim), belief.ui, OVERVIEW)
+            move = first_move(_WayBack(self.uisim), belief.ui, screen_history(belief), OVERVIEW)
             if move is None:
                 return WAIT
             return operation_step(move[0], belief, self.uisim, self.screen)
@@ -130,7 +129,11 @@ class MapSyncPlanner:
         # fewer cells.
         if belief.ui.unit_list is UiUnitList.OPEN:
             toggle = next(
-                (op for op in self.uisim.successors(belief.ui) if op.name == UNIT_LIST_TOGGLE),
+                (
+                    op
+                    for op in self.uisim.successors(belief.ui, screen_history(belief))
+                    if op.name == UNIT_LIST_TOGGLE
+                ),
                 None,
             )
             if toggle is not None:
@@ -212,18 +215,12 @@ class MapSyncPlanner:
 class _WayBack:
     uisim: UiSim
 
-    def successors(self, state: UiState) -> Sequence[Operation]:
+    def successors(self, state: UiState, history: ScreenHistory) -> Sequence[Operation]:
         return [
             operation
-            for operation in self.uisim.successors(state)
+            for operation in self.uisim.successors(state, history)
             if operation.name.endswith(("__back", "__close"))
         ]
-
-    def advance(self, state: UiState, outcome: Outcome) -> UiState:
-        return self.uisim.advance(state, outcome)
-
-    def sync(self, state: UiState, observed: Observed) -> UiState:
-        return self.uisim.sync(state, observed)
 
     def danger_band(self, state: UiState) -> DangerBand:
         return self.uisim.danger_band(state)

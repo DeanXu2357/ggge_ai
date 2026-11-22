@@ -7,7 +7,7 @@ from typing import Protocol, Self
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapparser.contract import MapReading
 from ggge_ai_2.stream.contract import StillWindow
-from ggge_ai_2.uisim.contract import Observed, Outcome, UiScreen, UiSim, UiState
+from ggge_ai_2.uisim.contract import Outcome, UiScreen, UiState
 
 
 class DomainState(Protocol):
@@ -45,7 +45,7 @@ class SeenScreen:
 @dataclass(frozen=True)
 class Sensed:
     still: StillWindow
-    observed: Observed | None
+    observed: UiState | None
     reading: MapReading | None
     screen_lock: ScreenLock | None = None
     passing: Passing | None = None
@@ -63,7 +63,7 @@ class Belief:
     passing: Passing | None = None
     seen: tuple[SeenScreen, ...] = ()
 
-    def update(self, sensed: Sensed, uisim: UiSim) -> Belief:
+    def update(self, sensed: Sensed) -> Belief:
         if sensed.screen_lock is not None:
             return replace(self, screen_lock=sensed.screen_lock, passing=None, as_of=sensed.still)
         if sensed.passing is not None:
@@ -71,7 +71,7 @@ class Belief:
 
         ui, ui_basis, seen = self.ui, self.ui_basis, self.seen
         if sensed.observed is not None:
-            ui = uisim.sync(self.ui, sensed.observed)
+            ui = sensed.observed
             ui_basis = UiBasis(UiSource.SEEN, sensed.still.frame_seq)
             if not seen or seen[-1].screen is not sensed.observed.screen:
                 seen = (*seen, SeenScreen(sensed.observed.screen, sensed.still.frame_seq))

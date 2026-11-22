@@ -84,24 +84,15 @@ class UiUnitList(StrEnum):
 
 
 @dataclass(frozen=True)
-class OpenGroup:
-    group: str
-    caller: UiScreen | None
-
-
-@dataclass(frozen=True)
 class UiState:
     screen: UiScreen
-    stack: tuple[OpenGroup, ...] = ()
     auto: UiAutoMode | None = None
     unit_list: UiUnitList | None = None
 
 
-@dataclass(frozen=True)
-class Observed:
-    screen: UiScreen
-    auto: UiAutoMode | None = None
-    unit_list: UiUnitList | None = None
+# The screens seen before the current screen, oldest first. A screen that stays on view has one
+# entry.
+ScreenHistory = tuple[UiScreen, ...]
 
 
 @dataclass(frozen=True)
@@ -141,10 +132,6 @@ class Operation:
 
 
 class UiSim(Protocol):
-    def successors(self, state: UiState) -> Sequence[Operation]: ...
-
-    def advance(self, state: UiState, outcome: Outcome) -> UiState: ...
-
-    def sync(self, state: UiState, observed: Observed) -> UiState: ...
+    def successors(self, state: UiState, history: ScreenHistory) -> Sequence[Operation]: ...
 
     def danger_band(self, state: UiState) -> DangerBand: ...

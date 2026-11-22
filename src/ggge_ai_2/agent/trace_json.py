@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.agent.belief import Belief
+from ggge_ai_2.agent.belief import Belief, SeenScreen
 from ggge_ai_2.agent.contract import MapReadingRecord, MapTap
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapparser.contract import (
@@ -32,7 +32,7 @@ from ggge_ai_2.mapparser.contract import (
     UnitReading,
 )
 from ggge_ai_2.stream.contract import StillWindow
-from ggge_ai_2.uisim.contract import OpenGroup, UiAutoMode, UiScreen, UiState, UiUnitList
+from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState, UiUnitList
 
 Json = dict[str, Any]
 
@@ -122,28 +122,27 @@ def encode_belief(belief: Belief) -> Json:
     ui = belief.ui
     return {
         "screen": ui.screen.value,
-        "stack": [
-            [group.group, None if group.caller is None else group.caller.value]
-            for group in ui.stack
-        ],
         "auto": None if ui.auto is None else ui.auto.value,
         "unit_list": None if ui.unit_list is None else ui.unit_list.value,
         "as_of": None if belief.as_of is None else _encode_still(belief.as_of),
+        "seen": [[seen.screen.value, seen.frame_seq] for seen in belief.seen],
     }
 
 
 def decode_ui(data: Json) -> tuple[UiState, StillWindow | None]:
     ui = UiState(
         UiScreen(data["screen"]),
-        tuple(
-            OpenGroup(group, None if caller is None else UiScreen(caller))
-            for group, caller in data["stack"]
-        ),
         None if data["auto"] is None else UiAutoMode(data["auto"]),
         None if data["unit_list"] is None else UiUnitList(data["unit_list"]),
     )
     as_of = data["as_of"]
     return ui, None if as_of is None else _decode_still(as_of)
+
+
+def decode_seen(data: Json) -> tuple[SeenScreen, ...]:
+    return tuple(
+        SeenScreen(UiScreen(screen), frame_seq) for screen, frame_seq in data.get("seen", ())
+    )
 
 
 def encode_gesture(gesture: object) -> Json | None:

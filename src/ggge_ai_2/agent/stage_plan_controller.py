@@ -16,7 +16,7 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.stage_survey import differences, stage_data
-from ggge_ai_2.agent.ui_steps import first_move, operation_step
+from ggge_ai_2.agent.ui_steps import first_move, operation_step, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData, StageStore
@@ -116,14 +116,15 @@ class StagePlan:
             return None
         if screen in GREEDY_BUTTONS:
             operations = {
-                operation.name: operation for operation in self.uisim.successors(belief.ui)
+                operation.name: operation
+                for operation in self.uisim.successors(belief.ui, screen_history(belief))
             }
             if self.fallback:
                 return operations.get(FALLBACK_WEAPON_BUTTON)
             return operations.get(GREEDY_BUTTONS[screen])
         if screen is self.goal:
             return None
-        move = first_move(self.uisim, belief.ui, self.goal)
+        move = first_move(self.uisim, belief.ui, screen_history(belief), self.goal)
         return None if move is None else move[0]
 
 

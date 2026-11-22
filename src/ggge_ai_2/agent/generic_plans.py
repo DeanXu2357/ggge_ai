@@ -8,7 +8,7 @@ from typing import ClassVar, Protocol
 from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock
 from ggge_ai_2.agent.contract import Evidence, Step
-from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.agent.ui_steps import operation_step, screen_history
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiSim
 
 
@@ -124,6 +124,10 @@ class AutoOffPlan:
     def _toggle(self, belief: Belief) -> Operation | None:
         name = f"{belief.ui.screen.value}__auto"
         return next(
-            (operation for operation in self.uisim.successors(belief.ui) if operation.name == name),
+            (
+                operation
+                for operation in self.uisim.successors(belief.ui, screen_history(belief))
+                if operation.name == name
+            ),
             None,
         )

@@ -18,7 +18,6 @@ class StepRecord:
     time: float
     interpreted: str | None
     believed: str
-    stack: tuple[str, ...]
     auto: str | None
     passing: str | None
     expected: tuple[str, ...]

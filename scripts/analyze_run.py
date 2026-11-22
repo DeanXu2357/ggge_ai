@@ -30,7 +30,7 @@ import numpy as np
 
 from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
-from ggge_ai_2.agent.trace_json import decode_record, decode_ui, encode_gesture
+from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
@@ -171,7 +171,11 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
         )
     ui, as_of = decode_ui(given["belief"])
     belief = Belief(
-        ui, UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq), NullDomain(), as_of
+        ui,
+        UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
+        NullDomain(),
+        as_of,
+        seen=decode_seen(given["belief"]),
     )
     evidence = Evidence(tuple(replay.records))
     step = replay.planner.next(belief, evidence)

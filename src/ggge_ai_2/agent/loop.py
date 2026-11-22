@@ -11,13 +11,12 @@ from ggge_ai_2.agent.clock import Instant, now
 from ggge_ai_2.agent.contract import Evidence, MapTap, Plan, PlanController, Step
 from ggge_ai_2.agent.map_reading_history import MapReadingHistory
 from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
+from ggge_ai_2.agent.ui_steps import screen_history
 from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.mapparser.contract import MapReading
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (
-    Observed,
-    OpenGroup,
     UiAutoMode,
     UiScreen,
     UiSim,
@@ -90,7 +89,7 @@ class Agent[P: Plan]:
             if sensed.reading is not None:
                 self.map_readings.insert(sensed.still, sensed.reading, sensed.phase, sensed.turn)
             evidence = Evidence(self.map_readings.records)
-            self.belief = self.belief.update(sensed, self.uisim)
+            self.belief = self.belief.update(sensed)
 
             if self.plan_controller.goal_reached(self.belief):
                 if plan is not None:
@@ -181,7 +180,7 @@ class Agent[P: Plan]:
         screen_lock = None if situation is None else locks.get(situation.screen)
         passing = None if situation is None else PASSING_SCREENS.get(situation.screen)
         readable = screen_lock is None and passing is None
-        observed = _situation_to_observed(situation) if readable else None
+        observed = _situation_to_ui(situation) if readable else None
         reading = None if situation is None or situation.map is None else map_reading(situation.map)
         self._reading = reading
         log.info(
@@ -208,7 +207,7 @@ class Agent[P: Plan]:
         if belief.ui_basis.source is not UiSource.SEEN:
             return frozenset(Screen)
         nexts = {belief.ui.screen.value}
-        for operation in self.uisim.successors(belief.ui):
+        for operation in self.uisim.successors(belief.ui, screen_history(belief)):
             nexts.update(outcome.then.screen.value for outcome in operation.outcomes)
         # TODO: This is a temporary solution until the OpenCV work is complete. A swipe on
         #     the map can become a long press and open the unit detail. No operation leads
@@ -217,7 +216,7 @@ class Agent[P: Plan]:
         unit_detail = UiState(UiScreen.UNIT_DETAIL_SUMMARY)
         if any(
             outcome.then.screen is belief.ui.screen
-            for operation in self.uisim.successors(unit_detail)
+            for operation in self.uisim.successors(unit_detail, ())
             for outcome in operation.outcomes
         ):
             nexts.update(
@@ -293,7 +292,6 @@ class Agent[P: Plan]:
             time=frame.captured_at,
             interpreted=None if self._situation is None else self._situation.screen.value,
             believed=ui.screen.value,
-            stack=tuple(_open_group_text(open_group) for open_group in ui.stack),
             auto=None if ui.auto is None else ui.auto.value,
             passing=None if passing is None else passing.value,
             expected=()
@@ -332,12 +330,6 @@ def _gesture_text(gesture: Gesture | MapTap, width: int, height: int) -> str:
     return f"swipe {ratio(gesture.start)}->{ratio(gesture.end)} {gesture.duration:.2f}s"
 
 
-def _open_group_text(open_group: OpenGroup) -> str:
-    if open_group.caller is None:
-        return open_group.group
-    return f"{open_group.group}@{open_group.caller.value}"
-
-
 def _cycle_summary(entry: StepRecord) -> str:
     action = "None" if entry.step is None else entry.step
     if entry.gesture is not None:
@@ -352,9 +344,9 @@ def _reading(situation: Situation | None) -> tuple[Screen, AutoMode | None] | No
     return None if situation is None else (situation.screen, situation.auto)
 
 
-def _situation_to_observed(situation: Situation | None) -> Observed | None:
+def _situation_to_ui(situation: Situation | None) -> UiState | None:
     if situation is None:
         return None
     auto = None if situation.auto is None else UiAutoMode(situation.auto.value)
     unit_list = None if situation.unit_list is None else UiUnitList(situation.unit_list.value)
-    return Observed(UiScreen(situation.screen.value), auto, unit_list)
+    return UiState(UiScreen(situation.screen.value), auto, unit_list)

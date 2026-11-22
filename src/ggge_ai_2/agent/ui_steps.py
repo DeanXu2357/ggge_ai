@@ -10,6 +10,7 @@ from ggge_ai_2.uisim.contract import (
     Operation,
     Outcome,
     RatioPoint,
+    ScreenHistory,
     UiKey,
     UiScreen,
     UiSim,
@@ -37,7 +38,7 @@ def operation_step(
             gesture = Key(code)
         case None:
             gesture = None
-    expected = tuple(replace(belief, ui=uisim.advance(belief.ui, o)) for o in operation.outcomes)
+    expected = tuple(replace(belief, ui=outcome.then) for outcome in operation.outcomes)
     band = danger_rects(uisim, belief, screen)
     return Step(operation.name, gesture, band, operation.deadline, expected)
 
@@ -55,17 +56,27 @@ def danger_rects(uisim: UiSim, belief: Belief, screen: tuple[int, int]) -> tuple
     )
 
 
-def first_move(uisim: UiSim, state: UiState, goal: UiScreen) -> tuple[Operation, Outcome] | None:
+def screen_history(belief: Belief) -> ScreenHistory:
+    screens = tuple(seen.screen for seen in belief.seen)
+    if screens and screens[-1] is belief.ui.screen:
+        return screens[:-1]
+    return screens
+
+
+def first_move(
+    uisim: UiSim, state: UiState, history: ScreenHistory, goal: UiScreen
+) -> tuple[Operation, Outcome] | None:
     firsts: dict[UiState, tuple[Operation, Outcome] | None] = {state: None}
-    frontier = deque([state])
+    frontier = deque([(state, history)])
     while frontier:
-        current = frontier.popleft()
+        current, past = frontier.popleft()
         if current.screen is goal:
             return firsts[current]
-        for operation in uisim.successors(current):
+        for operation in uisim.successors(current, past):
             for outcome in operation.outcomes:
-                then = uisim.advance(current, outcome)
+                then = outcome.then
                 if then not in firsts:
                     firsts[then] = firsts[current] or (operation, outcome)
-                    frontier.append(then)
+                    moved = then.screen is not current.screen
+                    frontier.append((then, (*past, current.screen) if moved else past))
     return None
