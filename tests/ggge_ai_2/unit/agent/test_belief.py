@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiBasis, UiSource
+from ggge_ai_2.agent.belief import (
+    Belief,
+    Passing,
+    ScreenLock,
+    SeenScreen,
+    Sensed,
+    UiBasis,
+    UiSource,
+)
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import Observed, UiScreen, UiState
 from tests.ggge_ai_2.fakes.domain import FakeDomain
@@ -70,3 +78,21 @@ def test_readable_frame_after_a_passing_frame_clears_the_passing():
 
     assert after.passing is None
     assert after.ui == LIST
+
+
+def test_seen_records_each_change_of_the_seen_screen_with_its_first_frame():
+    belief = start()
+    for seq, screen in (
+        (1, UiScreen.STORY_STAGE_LIST),
+        (2, UiScreen.STORY_STAGE_LIST),
+        (3, UiScreen.PLAYER_PHASE_OVERVIEW),
+        (4, UiScreen.STORY_STAGE_LIST),
+    ):
+        belief = belief.update(sensed(seq, Observed(screen)), FakeUiSim())
+    belief = belief.update(sensed(5), FakeUiSim())
+
+    assert belief.seen == (
+        SeenScreen(UiScreen.STORY_STAGE_LIST, 1),
+        SeenScreen(UiScreen.PLAYER_PHASE_OVERVIEW, 3),
+        SeenScreen(UiScreen.STORY_STAGE_LIST, 4),
+    )

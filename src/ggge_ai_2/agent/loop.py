@@ -236,7 +236,8 @@ class Agent[P: Plan]:
         still = belief.as_of
         in_time = still is not None and still.since <= predicted.deadline
         same = any(
-            replace(expected, as_of=belief.as_of, ui_basis=belief.ui_basis) == belief
+            replace(expected, as_of=belief.as_of, ui_basis=belief.ui_basis, seen=belief.seen)
+            == belief
             for expected in predicted.beliefs
         )
         log.info(
