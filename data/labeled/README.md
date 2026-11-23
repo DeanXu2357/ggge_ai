@@ -172,6 +172,37 @@ come from device runs in `data/runs/` and from device screenshots in
   - `terrain`: the terrain icons in the box, from left to right: `air`
     (cloud), `ground` (mountain), `space` (planet), `surface` (waves) and
     `underwater` (water). `null` when the box is outside the frame.
+- The reading blocks of the unit detail pages, one key for each block of
+  'ModelReadingBlock'. A missing key means that the user has not ruled the
+  frame. A `null` block means that the frame does not show the block. In a
+  block, a field is `null` when the block does not show it, for example the
+  level of an enemy unit.
+  - `total_power`: the number after "總戰鬥力" above the cards of the three
+    tabs.
+  - `mech_condition`: the current condition of the mech on the summary page:
+    `level` (LV, only on a unit of the player), `hp`, `en`, `movement` (移動力)
+    and `power` (戰鬥力).
+  - `pilot_condition`: the current condition of the pilot on the summary
+    page: `level`, `sp`, `mp` and `mp_max`, `state` (the word after MP, for
+    example 一般), `damage` (the percent of 'DAMAGE+x%'), `power` (戰鬥力),
+    `support_attack` (the count of bullet icons after "支援"),
+    `support_defense` (the count of shield icons after "支援") and
+    `chance_step` (the count of CS icons under "CHANCE STEP LIMIT"). One icon
+    is one count. The text "5/5" after an icon is not read. A page without
+    the "支援" row has 0 for both support counts.
+  - `mech_parameters`: the left column of the three tabs, next to the mech
+    card: `level` (the LV on the card), `hp`, `en`, `movement` (移動力),
+    `attack` (攻擊力), `defense` (防禦力) and `mobility` (機動力).
+  - `pilot_parameters`: the left column next to the pilot card: `level`,
+    `ranged` (射擊值), `melee` (格鬥值), `awaken` (覺醒值), `defense`
+    (守備值), `reaction` (反應值) and `sp`.
+
+  A field of `mech_parameters` or `pilot_parameters`, other than `level`,
+  is `{"value": n, "kind": k}`. The tabs show a number with a bonus in turn
+  as the total and as the bonus. `kind` tells which one the frame shows:
+  `total` (no mark: the number has no bonus), `raised_total` (▲: the total
+  with the bonus) or `bonus` (+: the bonus only). A number that fades in or
+  out is read as the frame shows it.
 
 ## Later work
 
