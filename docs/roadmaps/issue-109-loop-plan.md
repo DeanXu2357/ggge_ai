@@ -17,7 +17,7 @@
   `a6ee5b7` 切出。
 - 實機跑到探查完畢：UC HARD 1 的 run `20261116-150140` 存出 25×20 的地圖與 18 台單位。
   ［確認，2026-11-18］使用者確認探查已能拿到正常的相對位置。
-- 測試：`tests/ggge_ai_2` 4027 個通過、8 個失敗。8 個失敗都列在 §5：AUTO 光暈 2 個、省電變暗 3 個、
+- 測試：`tests/ggge_ai_2` 4032 個通過、8 個失敗。8 個失敗都列在 §5：AUTO 光暈 2 個、省電變暗 3 個、
   名稱遮罩 3 個。
 
 #109 驗收條件：
@@ -81,7 +81,7 @@
     （`to_group`），進入群組的特性每個群組分開設定（`recall_entry`）。有上次的進入點時停在那裡；沒有時接受任何
     一個入口，再由畫面歷程記住，這段用邏輯做。群組成員先留在群組的陣列裡，改動較小。
   - ［確認，2026-11-23］uisim 的資料不另外記畫面上的元件；轉移用的操作元件由實例從按鈕算出。
-  - ［確認，2026-11-23］screen model 也要用 JSON 記錄，不用 Python 的元件定義。［提案］合併 uisim 之後另外做。
+  - ［確認，2026-11-23］screen model 用 JSON 記錄（`assets/screen_model/screens.json`），不用 Python 的元件定義。
   - ［確認，2026-11-19］部隊名單版的分頁鈕與「基本資訊」先沿用戰鬥中版的位置，「關閉」「選擇」從 #547 量。
     之後用實機測試補確定的位置與標記資料。
 - 搜尋（2026-11-22）：
@@ -249,6 +249,14 @@
   - `roster_list_enemy` 的按鈕照我軍分頁，沒有位置，所以目前沒有操作。
   - `__auto`、`__unit_list` 仍由按鈕名稱的後綴判斷。
   - `scripts/render_ui_graph.py` 把 JSON 畫成轉移圖，並和一個 git ref 比較改動的按鈕與群組。
+- screen model 改用 JSON（2026-11-23）：
+  - 定義放在自己的檔案，不放進 uisim 的 `stages.json`：screen model 和 uisim 是不同的物件，各自擁有自己的資料。
+  - 原本 3 個 Python 檔的 why 註解，原文搬進各畫面的 `note`（英文）；載入時不讀 `note`。
+  - 載入時先做合法性檢查：畫面名稱是 `ModelScreen`、元件名稱是 `ModelElement`、沒有未知的欄位、旗標是 true 或
+    false、`map` 只有 `chevrons`、每個畫面至少一個條件、每個 `ModelScreen` 剛好一份定義。
+  - 沒有檢查 `content` 的值：值的種類由各元件的偵測器決定（例如 `TopLeftTitle`、`RoundButton`），screen model
+    的合約不知道。`content` 打錯字時，那個條件永遠不成立。
+  - `DefinitionScreenModel` 不再有預設的定義，呼叫方傳入 `load_definitions(SCREENS)`。
 - mapgeom：最後一張 `View` 接不上任何一張時，輸出最近一張較早 `View` 所在的那一群，`current` 是 None。
   單位佔住的每一格都確定是佔用時，才輸出這台單位；被畫面邊緣切到的單位，要等另一張 `View` 看到整台。
 - 探查與關卡資料（2026-11-12）：
