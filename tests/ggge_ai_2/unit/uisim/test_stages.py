@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from ggge_ai_2.uisim.chart import (
     AutoButton,
     Gesture,
@@ -12,7 +14,14 @@ from ggge_ai_2.uisim.chart import (
     UnitListButton,
 )
 from ggge_ai_2.uisim.contract import RatioRect, UiScreen
-from ggge_ai_2.uisim.stages import chart_from_stages, load_chart
+from ggge_ai_2.uisim.stages import (
+    InvalidModel,
+    InvalidStages,
+    chart_from_stages,
+    check_model,
+    check_stages,
+    load_chart,
+)
 
 REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
 RECT = [0.1, 0.2, 0.3, 0.4]
@@ -116,3 +125,100 @@ def test_a_group_holds_its_entry_and_inside_screens_and_recalls_only_when_set() 
 
 def test_real_file_defines_every_ui_screen() -> None:
     assert set(load_chart(REAL_STAGES).screens) == set(UiScreen)
+
+
+def _every_ui_screen(*screens: dict[str, Any]) -> list[dict[str, Any]]:
+    given = {screen["name"] for screen in screens}
+    return [*screens, *(_screen(s.value) for s in UiScreen if s.value not in given)]
+
+
+def test_check_stages_lists_every_name_that_the_file_does_not_define() -> None:
+    stages = _stages(
+        _screen(
+            PREP.value,
+            _button("go", to=["nowhere"]),
+            _button("open", to_group="no_group"),
+            game_to=["elsewhere"],
+        ),
+        groups={"detail": {"zh": "", "entry": ["missing"], "inside": []}},
+    )
+
+    with pytest.raises(InvalidStages) as raised:
+        check_stages(stages)
+
+    assert raised.value.problems == (
+        "go: 'to' names the unknown screen 'nowhere'",
+        "open: 'to_group' names the unknown group 'no_group'",
+        "battle_prep_attack: 'game_to' names the unknown screen 'elsewhere'",
+        "group 'detail' names the unknown screen 'missing'",
+    )
+
+
+def test_check_stages_needs_exactly_one_of_to_and_to_group() -> None:
+    both = _button("both", to=[], to_group="detail")
+    neither = _button("neither")
+    stages = _stages(
+        _screen(PREP.value, both, neither),
+        _screen(DETAIL.value),
+        groups={"detail": {"zh": "", "entry": [DETAIL.value], "inside": []}},
+    )
+
+    with pytest.raises(InvalidStages) as raised:
+        check_stages(stages)
+
+    assert raised.value.problems == (
+        "both: needs exactly one of 'to' and 'to_group'",
+        "neither: needs exactly one of 'to' and 'to_group'",
+    )
+
+
+def test_check_stages_rejects_an_unknown_gesture_and_a_screen_in_two_groups() -> None:
+    stages = _stages(
+        _screen(PREP.value, _button("pinch", to=[], gesture="pinch")),
+        _screen(DETAIL.value),
+        groups={
+            "one": {"zh": "", "entry": [DETAIL.value], "inside": []},
+            "two": {"zh": "", "entry": [PREP.value], "inside": [DETAIL.value]},
+        },
+    )
+
+    with pytest.raises(InvalidStages) as raised:
+        check_stages(stages)
+
+    assert raised.value.problems == (
+        "pinch: unknown gesture 'pinch'",
+        "'battle_prep_detail' is in more than one group: one, two",
+    )
+
+
+def test_check_model_rejects_a_move_that_leaves_the_ui_screens() -> None:
+    stages = _stages(
+        *_every_ui_screen(
+            _screen(PREP.value, _button("start", to=["battle_clear_view"])),
+            _screen(INFO.value, game_to=["mech_enhance"]),
+        ),
+        _screen("battle_clear_view", _button("tap", to=["home"]), kind="animation"),
+        _screen("home"),
+        _screen("mech_enhance"),
+        groups={"detail": {"zh": "", "entry": [DETAIL.value], "inside": ["home"]}},
+    )
+
+    with pytest.raises(InvalidModel) as raised:
+        check_model(stages)
+
+    assert raised.value.problems == (
+        "battle_info_preview: the game leads to 'mech_enhance', which is not a UiScreen",
+        "start: leads to 'home', which is not a UiScreen",
+        "group 'detail' holds 'home', which is not a UiScreen",
+    )
+
+
+def test_check_model_rejects_a_ui_screen_that_the_file_does_not_define() -> None:
+    stages = _stages(*(_screen(s.value) for s in UiScreen if s is not SCORE))
+
+    with pytest.raises(InvalidModel) as raised:
+        check_model(stages)
+
+    assert raised.value.problems == (
+        "'battle_score_result' is a UiScreen without a screen in the file",
+    )

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +24,98 @@ _SCREEN_VALUES = frozenset(screen.value for screen in UiScreen)
 Raw = Mapping[str, Any]
 
 
+class InvalidStages(Exception):
+    def __init__(self, problems: Sequence[str]) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = tuple(problems)
+
+
+class InvalidModel(Exception):
+    def __init__(self, problems: Sequence[str]) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = tuple(problems)
+
+
 def load_chart(path: Path) -> Chart:
-    return chart_from_stages(json.loads(path.read_text(encoding="utf-8")))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    check_stages(data)
+    check_model(data)
+    return chart_from_stages(data)
+
+
+def check_stages(data: Raw) -> None:
+    names = [raw["name"] for raw in data["screens"]]
+    screens = set(names)
+    groups: Mapping[str, Raw] = data["caller_groups"]
+    gestures = {gesture.value for gesture in Gesture}
+    problems = [
+        f"'{name}' names more than one screen" for name in sorted(screens) if names.count(name) > 1
+    ]
+    for raw in data["screens"]:
+        for button in raw["buttons"]:
+            name = button["name"]
+            if ("to" in button) == ("to_group" in button):
+                problems.append(f"{name}: needs exactly one of 'to' and 'to_group'")
+            problems += [
+                f"{name}: 'to' names the unknown screen '{target}'"
+                for target in button.get("to", ())
+                if target not in screens
+            ]
+            if "to_group" in button and button["to_group"] not in groups:
+                problems.append(
+                    f"{name}: 'to_group' names the unknown group '{button['to_group']}'"
+                )
+            if button.get("gesture", Gesture.TAP.value) not in gestures:
+                problems.append(f"{name}: unknown gesture '{button['gesture']}'")
+        problems += [
+            f"{raw['name']}: 'game_to' names the unknown screen '{target}'"
+            for target in raw.get("game_to", ())
+            if target not in screens
+        ]
+    owners: dict[str, list[str]] = {}
+    for group, raw in groups.items():
+        for member in dict.fromkeys((*raw["entry"], *raw["inside"])):
+            if member not in screens:
+                problems.append(f"group '{group}' names the unknown screen '{member}'")
+            owners.setdefault(member, []).append(group)
+    problems += [
+        f"'{member}' is in more than one group: {', '.join(names)}"
+        for member, names in owners.items()
+        if len(names) > 1
+    ]
+    if problems:
+        raise InvalidStages(problems)
+
+
+def check_model(data: Raw) -> None:
+    screens: dict[str, Raw] = {raw["name"]: raw for raw in data["screens"]}
+    groups: Mapping[str, Raw] = data["caller_groups"]
+    problems = [
+        f"'{screen.value}' is a UiScreen without a screen in the file"
+        for screen in UiScreen
+        if screen.value not in screens
+    ]
+    for name in sorted(_SCREEN_VALUES & screens.keys()):
+        raw = screens[name]
+        for button in raw["buttons"]:
+            problems += [
+                f"{button['name']}: leads to '{target}', which is not a UiScreen"
+                for target in _resolve(_button_targets(button, groups), screens, groups)
+                if target not in _SCREEN_VALUES
+            ]
+        problems += [
+            f"{name}: the game leads to '{target}', which is not a UiScreen"
+            for target in _resolve(raw.get("game_to", ()), screens, groups)
+            if target not in _SCREEN_VALUES
+        ]
+    problems += [
+        f"group '{group}' holds '{member}', which is not a UiScreen"
+        for group, raw in groups.items()
+        for member in (*raw["entry"], *raw["inside"])
+        if member not in _SCREEN_VALUES
+    ]
+    if problems:
+        raise InvalidModel(problems)
 
 
 def chart_from_stages(data: Raw) -> Chart:
