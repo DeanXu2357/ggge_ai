@@ -14,6 +14,13 @@ from ggge_ai_2.interpreter.contract import AutoMode
 LABELED = Path(__file__).resolve().parents[2] / "data" / "labeled"
 CASES = LABELED / "cases.jsonl"
 FRAMES = LABELED / "frames"
+UNIT_DETAIL_BLOCKS = (
+    "total_power",
+    "mech_condition",
+    "pilot_condition",
+    "mech_parameters",
+    "pilot_parameters",
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,9 @@ class Case:
     # None also when the user has not ruled the mark; 'tap_mark_ruled' tells the two apart.
     tap_mark: TapMarkLabel | None
     tap_mark_ruled: bool
+    # The reading blocks of a unit detail page, by block name. None when the user has not
+    # ruled the frame.
+    unit_detail: dict[str, object] | None
 
 
 @functools.cache
@@ -88,6 +98,11 @@ def _case(row: dict[str, object]) -> Case:
         enemy_panel=cast(dict[str, dict[str, object]] | None, row.get("enemy_panel")),
         tap_mark=_tap_mark(cast(dict[str, Any] | None, row.get("tap_mark"))),
         tap_mark_ruled="tap_mark" in row,
+        unit_detail=(
+            {block: row[block] for block in UNIT_DETAIL_BLOCKS}
+            if UNIT_DETAIL_BLOCKS[0] in row
+            else None
+        ),
     )
 
 

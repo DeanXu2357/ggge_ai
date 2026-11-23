@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from ggge_ai_2.unitdetailparser.contract import MechCondition, PilotCondition, PilotState
+from ggge_ai_2.unitdetailparser.glyphs import (
+    Box,
+    crop,
+    ink_mask,
+    ink_score,
+    read_glyphs,
+    similarity,
+    templates,
+    white_score,
+)
+
+
+@dataclass(frozen=True)
+class SummaryLayout:
+    mech_level: Box | None
+    hp: Box
+    en: Box
+    movement: Box
+    pilot_level: Box | None
+    sp: Box
+    support: Box
+
+
+# A unit of the player has an LV line at the top of the mech block and of the pilot block,
+# so the lines below move down. An enemy unit has no LV line.
+ENEMY = SummaryLayout(
+    mech_level=None,
+    hp=(1205, 152, 1330, 183),
+    en=(1205, 215, 1330, 245),
+    movement=(1280, 286, 1330, 319),
+    pilot_level=None,
+    sp=(1960, 215, 2045, 245),
+    support=(1830, 283, 2045, 325),
+)
+PLAYER = SummaryLayout(
+    mech_level=(1205, 162, 1330, 192),
+    hp=(1205, 219, 1330, 249),
+    en=(1205, 282, 1330, 312),
+    movement=(1280, 353, 1330, 386),
+    pilot_level=(1960, 224, 2045, 255),
+    sp=(1960, 282, 2045, 312),
+    support=(1830, 348, 2045, 397),
+)
+# Without the LV line, the blue HP bar fills this strip.
+HP_BAR_STRIP: Box = (1130, 188, 1320, 200)
+HP_BAR_HUES = (95, 125)
+BAR_SATURATION = 120
+BAR_VALUE = 150
+HP_BAR_SHARE = 0.5
+
+MECH_POWER: Box = (340, 660, 560, 736)
+PILOT_POWER: Box = (1385, 660, 1700, 736)
+MP: Box = (1780, 610, 1870, 650)
+STATE: Box = (1880, 612, 2000, 648)
+DAMAGE: Box = (1726, 692, 1984, 725)
+CHANCE_STEP: Box = (1830, 180, 2045, 212)
+
+# OpenCV hues (0 to 179) of the icons. The support attack icon has a red ring, the support
+# defense icon a blue ring, and the chance step icon is an orange disc.
+SUPPORT_ATTACK_HUES = ((170, 179), (0, 10))
+SUPPORT_DEFENSE_HUES = ((95, 125),)
+CHANCE_STEP_HUES = ((8, 22),)
+ICON_SATURATION = 120
+ICON_VALUE = 120
+SUPPORT_ICON_HEIGHT = 30
+CHANCE_ICON_HEIGHT = 15
+STATE_HUES = (40, 80)
+STATE_SATURATION = 100
+STATE_VALUE = 120
+STATE_SCORE = 0.6
+# The damage text is a light gray on a darker gray box: brighter than the middle of the box.
+DAMAGE_LIFT = 12
+
+
+def layout(image: np.ndarray) -> SummaryLayout:
+    hsv = cv2.cvtColor(crop(image, HP_BAR_STRIP), cv2.COLOR_BGR2HSV)
+    bar = (
+        (hsv[:, :, 0] >= HP_BAR_HUES[0])
+        & (hsv[:, :, 0] <= HP_BAR_HUES[1])
+        & (hsv[:, :, 1] >= BAR_SATURATION)
+        & (hsv[:, :, 2] >= BAR_VALUE)
+    )
+    return ENEMY if bar.mean() >= HP_BAR_SHARE else PLAYER
+
+
+def _digits(labels: list[str] | None) -> int | None:
+    if not labels or not all(label.isdigit() for label in labels):
+        return None
+    return int("".join(labels))
+
+
+def _dark_number(image: np.ndarray, box: Box | None) -> int | None:
+    if box is None:
+        return None
+    mask = ink_mask(ink_score(crop(image, box)))
+    return None if mask is None else _digits(read_glyphs(mask, "column"))
+
+
+def _white_labels(image: np.ndarray, box: Box, font: str) -> list[str] | None:
+    mask = ink_mask(white_score(crop(image, box)))
+    return None if mask is None else read_glyphs(mask, font)
+
+
+def icon_count(image: np.ndarray, box: Box, hues: tuple[tuple[int, int], ...], height: int) -> int:
+    """Count the icons of one color. Icons side by side touch, so a wide shape is several
+    icons: each icon is about as wide as it is tall."""
+    hsv = cv2.cvtColor(crop(image, box), cv2.COLOR_BGR2HSV)
+    hue = hsv[:, :, 0]
+    inside = np.zeros(hue.shape, bool)
+    for low, high in hues:
+        inside |= (hue >= low) & (hue <= high)
+    mask = (inside & (hsv[:, :, 1] >= ICON_SATURATION) & (hsv[:, :, 2] >= ICON_VALUE)).astype(
+        np.uint8
+    )
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    return sum(round(w / h) for _, _, w, h, _ in stats[1:count] if h >= height)
+
+
+def read_mp(image: np.ndarray) -> tuple[int | None, int | None]:
+    labels = _white_labels(image, MP, "mp")
+    if not labels or labels.count("slash") != 1:
+        return None, None
+    split = labels.index("slash")
+    return _digits(labels[:split]), _digits(labels[split + 1 :])
+
+
+def state_mask(image: np.ndarray) -> np.ndarray:
+    hsv = cv2.cvtColor(crop(image, STATE), cv2.COLOR_BGR2HSV)
+    mask = (
+        (hsv[:, :, 0] >= STATE_HUES[0])
+        & (hsv[:, :, 0] <= STATE_HUES[1])
+        & (hsv[:, :, 1] >= STATE_SATURATION)
+        & (hsv[:, :, 2] >= STATE_VALUE)
+    )
+    return (mask * 255).astype(np.uint8)
+
+
+def read_state(image: np.ndarray) -> PilotState | None:
+    found = state_mask(image)
+    scores = {
+        state: similarity(found, template)
+        for state in PilotState
+        if (template := templates("state").get(state.name.lower())) is not None
+    }
+    best = max(scores, key=lambda state: scores[state], default=None)
+    return best if best is not None and scores[best] >= STATE_SCORE else None
+
+
+def damage_mask(image: np.ndarray) -> np.ndarray | None:
+    value = crop(image, DAMAGE).max(axis=2).astype(np.int32)
+    return ink_mask(np.clip(value - int(np.median(value)) - DAMAGE_LIFT, 0, None))
+
+
+def read_damage(image: np.ndarray) -> int | None:
+    mask = damage_mask(image)
+    labels = None if mask is None else read_glyphs(mask, "damage", split=False)
+    if not labels or "plus" not in labels or labels[-1] != "percent":
+        return None
+    return _digits(labels[labels.index("plus") + 1 : -1])
+
+
+def read_mech_condition(image: np.ndarray) -> MechCondition:
+    found = layout(image)
+    return MechCondition(
+        level=_dark_number(image, found.mech_level),
+        hp=_dark_number(image, found.hp),
+        en=_dark_number(image, found.en),
+        movement=_dark_number(image, found.movement),
+        power=_digits(_white_labels(image, MECH_POWER, "power")),
+    )
+
+
+def read_pilot_condition(image: np.ndarray) -> PilotCondition:
+    found = layout(image)
+    mp, mp_max = read_mp(image)
+    return PilotCondition(
+        level=_dark_number(image, found.pilot_level),
+        sp=_dark_number(image, found.sp),
+        mp=mp,
+        mp_max=mp_max,
+        state=read_state(image),
+        damage=read_damage(image),
+        power=_digits(_white_labels(image, PILOT_POWER, "power")),
+        support_attack=icon_count(image, found.support, SUPPORT_ATTACK_HUES, SUPPORT_ICON_HEIGHT),
+        support_defense=icon_count(image, found.support, SUPPORT_DEFENSE_HUES, SUPPORT_ICON_HEIGHT),
+        chance_step=icon_count(image, CHANCE_STEP, CHANCE_STEP_HUES, CHANCE_ICON_HEIGHT),
+    )
