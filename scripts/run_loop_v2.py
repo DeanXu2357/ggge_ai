@@ -46,6 +46,7 @@ from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.contract import Stream
@@ -188,7 +189,9 @@ def main() -> int:
         return 2
     interpreter = PowerSaveCueInterpreter(
         LoggedInterpreter(
-            ElementFirstInterpreter(DETECTORS, DefinitionScreenModel(), OpenCvMapParser())
+            ElementFirstInterpreter(
+                DETECTORS, DefinitionScreenModel(load_definitions(SCREENS)), OpenCvMapParser()
+            )
         )
     )
     # Warning: the AUTO and unit list cues serve only the LLM interpreter. Remove them

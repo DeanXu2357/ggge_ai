@@ -39,6 +39,7 @@ from ggge_ai_2.mapparser.region import read_region
 from ggge_ai_2.mapparser.topview import CELL, TopView, top_view
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.contract import Frame, StillWindow
@@ -46,7 +47,7 @@ from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.stages import load_chart
 
 Row = dict[str, Any]
-MODEL = DefinitionScreenModel()
+MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 ENEMY = (60, 60, 255)
 NPC_ALLY = (255, 160, 0)
 CONTROLLED = (0, 220, 0)

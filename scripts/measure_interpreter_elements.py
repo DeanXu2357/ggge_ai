@@ -24,8 +24,9 @@ from ggge_ai_2.interpreter.elements.top_left_title import title_ious
 from ggge_ai_2.interpreter.elements.turn_box import turn_box_white_share
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 
-MODEL = DefinitionScreenModel()
+MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 
 
 def scores(image):

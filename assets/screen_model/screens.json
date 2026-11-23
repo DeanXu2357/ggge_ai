@@ -1,0 +1,141 @@
+{
+  "screens": [
+    {
+      "screen": "player_phase_overview",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "player_phase"}
+      ],
+      "phase": true,
+      "auto": true,
+      "unit_list": true,
+      "map": {"chevrons": true},
+      "note": "The definition does not use the lit menu key of section 2.4 rule 3. With AUTO on, the menu key is dark on this screen too (4 of 4 labeled frames)."
+    },
+    {
+      "screen": "select_action_in_battle",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "unit_move"}
+      ],
+      "auto": true,
+      "map": {"chevrons": false}
+    },
+    {
+      "screen": "select_weapon_in_battle",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "select_weapon"}
+      ],
+      "auto": true,
+      "map": {"chevrons": false}
+    },
+    {
+      "screen": "select_weapon_in_battle_response",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "battle_prep_response"},
+        {"element": "round_button", "content": "select_action"}
+      ]
+    },
+    {
+      "screen": "select_weapon_in_attack_prepare",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "battle_prep_attack"},
+        {"element": "round_button", "content": "select_action"}
+      ],
+      "auto": true
+    },
+    {
+      "screen": "battle_prep_attack",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "battle_prep_attack"},
+        {"element": "round_button", "content": "start_battle"}
+      ],
+      "phase": true,
+      "auto": true,
+      "note": "The user ruled that the map is not read on the battle prep screens, although they show the grid. These screens show a damage preview over the map."
+    },
+    {
+      "screen": "battle_prep_response_attack",
+      "needs": [
+        {"element": "turn_box"},
+        {"element": "top_left_title", "content": "battle_prep_response"},
+        {"element": "round_button", "content": "start_battle"}
+      ],
+      "phase": true,
+      "auto": true,
+      "note": "The user ruled that the map is not read on the battle prep screens, although they show the grid. These screens show a damage preview over the map."
+    },
+    {
+      "screen": "battle_info_preview",
+      "needs": [
+        {"element": "fast_forward"},
+        {"element": "tap_to_next"}
+      ],
+      "auto": true
+    },
+    {
+      "screen": "unit_detail_summary",
+      "needs": [
+        {"element": "unit_detail_detail_button"},
+        {"element": "unit_detail_close_button"},
+        {"element": "unit_detail_title"},
+        {"element": "unit_detail_mech_panel"},
+        {"element": "unit_detail_pilot_panel"},
+        {"element": "unit_detail_box_weapons"},
+        {"element": "unit_detail_box_abilities"},
+        {"element": "unit_detail_box_parts"},
+        {"element": "unit_detail_box_pilot_skills"},
+        {"element": "unit_detail_box_pilot_abilities"}
+      ],
+      "note": "The buttons also match the other tabs of the unit detail and 'mech_normal_info'. The title also matches the other tabs. Only the blocks are particular to the summary tab."
+    },
+    {
+      "screen": "unit_detail_state",
+      "needs": [
+        {"element": "overlay_frame"},
+        {"element": "unit_detail_title"},
+        {"element": "unit_detail_mech_card"},
+        {"element": "unit_detail_pilot_card"},
+        {"element": "unit_detail_tabs", "content": "state"},
+        {"element": "unit_detail_bottom", "content": "close"}
+      ]
+    },
+    {
+      "screen": "unit_detail_action",
+      "needs": [
+        {"element": "overlay_frame"},
+        {"element": "unit_detail_title"},
+        {"element": "unit_detail_mech_card"},
+        {"element": "unit_detail_pilot_card"},
+        {"element": "unit_detail_tabs", "content": "action"},
+        {"element": "unit_detail_bottom", "content": "close"}
+      ]
+    },
+    {
+      "screen": "unit_detail_ability",
+      "needs": [
+        {"element": "overlay_frame"},
+        {"element": "unit_detail_title"},
+        {"element": "unit_detail_mech_card"},
+        {"element": "unit_detail_pilot_card"},
+        {"element": "unit_detail_tabs", "content": "ability"},
+        {"element": "unit_detail_bottom", "content": "close"}
+      ]
+    },
+    {
+      "screen": "unit_detail_state_roster",
+      "needs": [
+        {"element": "overlay_frame"},
+        {"element": "unit_detail_title"},
+        {"element": "unit_detail_mech_card"},
+        {"element": "unit_detail_pilot_card"},
+        {"element": "unit_detail_tabs", "content": "state"},
+        {"element": "unit_detail_bottom", "content": "roster"}
+      ]
+    }
+  ]
+}

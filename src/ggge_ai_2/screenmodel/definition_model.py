@@ -12,12 +12,11 @@ from ggge_ai_2.screenmodel.contract import (
     SeenElement,
 )
 from ggge_ai_2.screenmodel.definition import ScreenDefinition
-from ggge_ai_2.screenmodel.screens import DEFINITIONS
 
 
 @dataclass(frozen=True)
 class DefinitionScreenModel:
-    definitions: tuple[ScreenDefinition, ...] = DEFINITIONS
+    definitions: tuple[ScreenDefinition, ...]
 
     def judge(self, elements: Sequence[SeenElement]) -> ScreenJudgment:
         matched = [definition for definition in self.definitions if definition.matches(elements)]

@@ -5,9 +5,10 @@ import pytest
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.screenmodel.contract import ModelScreen, ScreenJudgment
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from tests.ggge_ai_2.dataset import cases, load_image
 
-MODEL = DefinitionScreenModel()
+MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 SCREENS = [definition.screen for definition in MODEL.definitions]
 
 # Frames of another screen that the definition of a screen matches. The user rules on each row.
