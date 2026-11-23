@@ -12,6 +12,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenEdge,
     SeenMap,
     SeenMarker,
+    SeenMechCondition,
     SeenMechPanel,
     SeenPanelIcon,
     SeenPilotPanel,
@@ -45,12 +46,20 @@ from ggge_ai_2.screenmodel.contract import (
     ModelAutoMode,
     ModelElement,
     ModelPhase,
+    ModelReadingBlock,
     ModelScreen,
     ModelUnitList,
     ScreenJudgment,
     SeenElement,
 )
 from ggge_ai_2.stream.contract import Frame
+from ggge_ai_2.unitdetailparser.contract import PilotState as DetailPilotState
+from ggge_ai_2.unitdetailparser.contract import (
+    MechCondition,
+    PilotCondition,
+    ReadingBlock,
+    UnitDetailReading,
+)
 
 FRAME = Frame(np.zeros((1080, 2340, 3), np.uint8), captured_at=1.0, seq=7)
 TURN = SeenElement(ModelElement.TURN_BOX, "3", (150, 5, 800, 112))
@@ -98,13 +107,29 @@ class MockMapParser:
         return self.reading
 
 
+@dataclass
+class MockUnitDetailParser:
+    reading: UnitDetailReading
+    blocks: list[frozenset[ReadingBlock]] = field(default_factory=list[frozenset[ReadingBlock]])
+
+    def parse(self, frame: Frame, blocks: frozenset[ReadingBlock]) -> UnitDetailReading:
+        self.blocks.append(blocks)
+        return self.reading
+
+
+EMPTY_DETAIL = UnitDetailReading(None, None, None, None, None)
+
+
 def _interpreter(
-    model: MockScreenModel, parser: MockMapParser | None = None
+    model: MockScreenModel,
+    parser: MockMapParser | None = None,
+    detail: MockUnitDetailParser | None = None,
 ) -> ElementFirstInterpreter:
     return ElementFirstInterpreter(
         (FakeDetector((TURN, TITLE)), FakeDetector(()), FakeDetector((BAND,))),
         model,
         parser or MockMapParser(EMPTY_READING),
+        detail or MockUnitDetailParser(EMPTY_DETAIL),
     )
 
 
@@ -234,3 +259,43 @@ def test_keeps_the_mask_of_each_name_on_the_panels() -> None:
     assert enemy is not None and enemy.mech.name is not None and enemy.pilot.name is not None
     assert enemy.mech.name.mask is mech_name
     assert enemy.pilot.name.mask is pilot_name
+
+
+def test_reads_the_unit_detail_blocks_that_the_screen_model_gives() -> None:
+    summary = ScreenJudgment(
+        ModelScreen.UNIT_DETAIL_SUMMARY,
+        frozenset({ModelScreen.UNIT_DETAIL_SUMMARY}),
+        None,
+        None,
+        None,
+        None,
+        (),
+        None,
+        frozenset({ModelReadingBlock.MECH_CONDITION, ModelReadingBlock.PILOT_CONDITION}),
+    )
+    detail = MockUnitDetailParser(
+        UnitDetailReading(
+            None,
+            MechCondition(None, 60595, 1786, 4, 14422),
+            PilotCondition(None, 15, 0, 12, DetailPilotState.NORMAL, 0, 2842, 1, 0, 1),
+            None,
+            None,
+        )
+    )
+
+    situation = _interpreter(MockScreenModel(summary), detail=detail).interpret(FRAME, frozenset())
+
+    assert detail.blocks == [frozenset({ReadingBlock.MECH_CONDITION, ReadingBlock.PILOT_CONDITION})]
+    assert situation is not None
+    assert situation.mech_condition == SeenMechCondition(None, 60595, 1786, 4, 14422)
+    assert situation.pilot_condition is not None
+    assert situation.pilot_condition.state is SeenPilotState.NORMAL
+
+
+def test_reads_no_unit_detail_when_the_screen_model_gives_no_block() -> None:
+    detail = MockUnitDetailParser(EMPTY_DETAIL)
+
+    situation = _interpreter(MockScreenModel(OVERVIEW), detail=detail).interpret(FRAME, frozenset())
+
+    assert detail.blocks == []
+    assert situation is not None and situation.mech_condition is None

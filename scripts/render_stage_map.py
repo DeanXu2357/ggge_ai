@@ -35,6 +35,7 @@ from ggge_ai_2.mapparser.border import read_border
 from ggge_ai_2.mapparser.contract import CellReading, ViewCell
 from ggge_ai_2.mapparser.lattice import read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
+from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.mapparser.region import read_region
 from ggge_ai_2.mapparser.topview import CELL, TopView, top_view
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
@@ -147,7 +148,9 @@ def add_last_reading(run_dir: Path, rows: list[Row], records: list[MapReadingRec
     image = cv2.imread(str(run_dir / "stream" / f"{seq:06d}.png"))
     if image is None:
         return
-    interpreter = ElementFirstInterpreter(DETECTORS, MODEL, OpenCvMapParser())
+    interpreter = ElementFirstInterpreter(
+        DETECTORS, MODEL, OpenCvMapParser(), OpenCvUnitDetailParser()
+    )
     situation = interpreter.interpret(Frame(image, sense["still_until"], seq), frozenset())
     if situation is None or situation.map is None:
         return

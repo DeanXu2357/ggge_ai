@@ -45,6 +45,7 @@ from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
 from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
+from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
@@ -190,7 +191,10 @@ def main() -> int:
     interpreter = PowerSaveCueInterpreter(
         LoggedInterpreter(
             ElementFirstInterpreter(
-                DETECTORS, DefinitionScreenModel(load_definitions(SCREENS)), OpenCvMapParser()
+                DETECTORS,
+                DefinitionScreenModel(load_definitions(SCREENS)),
+                OpenCvMapParser(),
+                OpenCvUnitDetailParser(),
             )
         )
     )

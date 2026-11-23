@@ -191,6 +191,68 @@ class SeenMap:
     tap_mark: SeenTapMark | None
 
 
+class SeenParameterKind(StrEnum):
+    # No mark: the number has no bonus.
+    TOTAL = "total"
+    # The ▲ mark: the total with the bonus.
+    RAISED_TOTAL = "raised_total"
+    # The + mark: the bonus only.
+    BONUS = "bonus"
+
+
+# The tabs of the unit detail show a number with a bonus in turn as the total and as the
+# bonus. 'kind' tells which one the frame shows.
+@dataclass(frozen=True)
+class SeenParameter:
+    value: int
+    kind: SeenParameterKind
+
+
+@dataclass(frozen=True)
+class SeenMechCondition:
+    level: int | None
+    hp: int | None
+    en: int | None
+    movement: int | None
+    power: int | None
+
+
+@dataclass(frozen=True)
+class SeenPilotCondition:
+    level: int | None
+    sp: int | None
+    mp: int | None
+    mp_max: int | None
+    state: SeenPilotState | None
+    damage: int | None
+    power: int | None
+    support_attack: int | None
+    support_defense: int | None
+    chance_step: int | None
+
+
+@dataclass(frozen=True)
+class SeenMechParameters:
+    level: int | None
+    hp: SeenParameter | None
+    en: SeenParameter | None
+    movement: SeenParameter | None
+    attack: SeenParameter | None
+    defense: SeenParameter | None
+    mobility: SeenParameter | None
+
+
+@dataclass(frozen=True)
+class SeenPilotParameters:
+    level: int | None
+    ranged: SeenParameter | None
+    melee: SeenParameter | None
+    awaken: SeenParameter | None
+    defense: SeenParameter | None
+    reaction: SeenParameter | None
+    sp: SeenParameter | None
+
+
 @dataclass(frozen=True)
 class Situation:
     frame_seq: int
@@ -200,6 +262,11 @@ class Situation:
     unit_list: UnitList | None = None
     turn: int | None = None
     map: SeenMap | None = None
+    total_power: int | None = None
+    mech_condition: SeenMechCondition | None = None
+    pilot_condition: SeenPilotCondition | None = None
+    mech_parameters: SeenMechParameters | None = None
+    pilot_parameters: SeenPilotParameters | None = None
 
 
 class Interpreter(Protocol):
