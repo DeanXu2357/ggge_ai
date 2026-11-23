@@ -17,7 +17,7 @@
   `a6ee5b7` 切出。
 - 實機跑到探查完畢：UC HARD 1 的 run `20261116-150140` 存出 25×20 的地圖與 18 台單位。
   ［確認，2026-11-18］使用者確認探查已能拿到正常的相對位置。
-- 測試：`tests/ggge_ai_2` 4042 個通過、8 個失敗。8 個失敗都列在 §5：AUTO 光暈 2 個、省電變暗 3 個、
+- 測試：`tests/ggge_ai_2` 4050 個通過、8 個失敗。8 個失敗都列在 §5：AUTO 光暈 2 個、省電變暗 3 個、
   名稱遮罩 3 個。
 
 #109 驗收條件：
@@ -79,6 +79,31 @@
     資料來源以外的差異要另外討論（§4 的比對）。
   - ［確認，2026-11-19］部隊名單版的分頁鈕與「基本資訊」先沿用戰鬥中版的位置，「關閉」「選擇」從 #547 量。
     之後用實機測試補確定的位置與標記資料。
+- 搜尋（2026-11-22）：
+  - ［確認］`first_move` 是在 uisim 模型上的搜尋，有自己的合約（`uisearch/contract.py`）。各 planner 由外部注入
+    `UiSearch`，依需要取用 `first_move` 或 `shortest_moves`。
+  - ［確認］`uisearch` 的實作只依賴 uisim 的合約，具體的 uisim 在實作初始化時注入。
+  - ［確認］目標是一個 `UiScreen`。
+  - ［確認］用回傳結果的聯集做顯式的錯誤處理。pyright strict 會擋下沒判斷型別就取用欄位、`match` 漏掉情況的寫法。
+  - ［確認］到不了是建模錯誤：拿到 `Unreachable` 時停止 run 並記錄。已經在目標是另一種要處理的錯誤。等待也是合法
+    的操作（像 `sleep(2)`），所以「到不了」不能拿來代表「要等待」；`MapSyncPlanner` 允許 uisim 產生的等待操作。
+  - ［確認］planner 用必填的參數過濾允許的操作。黑名單等第二階段和 danger band 一起做。
+  - 命名重疊：遊戲的「待機」按鈕叫 `select_action_in_battle__wait`、`select_weapon_in_battle__wait`，點了會結束
+    這台單位的行動。uisim 產生的等待叫 `{畫面}__wait`，沒有手勢。目前名稱沒有重複，只能靠有沒有手勢分辨。
+- danger band（第二階段）：
+  - ［確認，2026-11-22］另外做。使用者的方向：planner 知道自己不能做什麼，自己排除，uisim 不需要定義 danger
+    band；danger band 剩下的可能只有按鈕位置與觸發範圍，可以併進 successors。
+  - 現況：danger band 只有 `ap_recovery_overlay` 的「鑽石」列；`series_intro_anime` 的禁止點擊在過場畫面上，
+    uisim 查不到。actuator 用 band 當最後一道防線：任何手勢碰到就丟 `GestureBlocked`，點地圖、滑地圖也受保護。
+  - ［提案］`Operation` 加觸發範圍；「鑽石」列成操作（它現在的 `to` 是空的）；`forbidden` 從資料拿掉；每一步的
+    band 改成「這個畫面上沒被允許的操作的觸發範圍」。agent 建立搜尋時注入固定的排除名單（鑽石），planner
+    繞不過去。鑽石是付費貨幣，禁止的規則只放在各 planner 的過濾時，漏寫的 planner 會花掉鑽石。
+  - ［提案］過濾改成操作名稱的黑名單（純資料）。uisim 合約加 `operation_names()`；黑名單有模型不存在的名稱時報錯。
+    白名單型的 planner 用「全部名稱減掉允許的名稱」算出黑名單。代價：預設全部允許，模型新增的危險按鈕在加進名單
+    之前，每個 planner 都能按。`MapSyncPlanner` 本質上是白名單（只往回走）：寫成黑名單要列出所有推進遊戲的按鈕，
+    否則 BFS 會走最短的路，例如 `battle_prep_attack` 的「開戰」、`select_action_in_battle` 的「待機」都是一步到
+    總覽。
+- ［提案］接下來的順序：danger band（第二階段）→ 長按簡易視窗的轉移（§2 入口）。
 - 待做（2026-11-03 記錄）：
   - 三個內頁的進出不在 `chart_data.py`。有幀的轉移：#521→#523、#529→#531、#532→#534。
   - `mech_normal_info`、`pilot_normal_info`、`weapon_info` 的「關閉」：`stages.json` 寫回到戰鬥畫面，幀
@@ -199,6 +224,14 @@
   個畫面只保留最短的那條路。
 - plan trace 的 belief 改記 `seen`，回放時讀回來；舊的 run 沒有 `seen`，讀成空的。`steps.jsonl` 拿掉
   `stack` 欄位。
+- 搜尋（`uisearch`）：
+  - planner 拿到 `Unreachable` 時丟出 `UnreachableGoal`（`agent/contract.py`）。loop 在 `still_valid`、`think`、
+    `next` 外面接住，記下 `no path to the goal`（目標、belief 的畫面、畫面歷程），回傳 HALTED。
+  - `AlreadyAtGoal` 的處理：`UiShiftPlan.still_valid` 回傳 False；`StagePlan` 沒有操作，所以不成立；
+    `MapSyncPlanner` 繼續探查。
+  - 不限制操作的 planner 用 `ui_steps.any_operation`。`MapSyncPlanner` 的 `_way_back` 允許「返回」「關閉」與沒有
+    手勢的操作（uisim 產生的等待），所以不會用「待機」回到總覽。
+  - BFS 在產生節點時檢查目標；判斷走過只比 `UiState`，和原本的 `first_move` 一樣。
 - `chart.py` 的 `Target.group` 不再影響行為（以前用來 push 堆疊）。資料留在 `chart_data.py`，跟著下面的
   比對一起處理。
 - mapgeom：最後一張 `View` 接不上任何一張時，輸出最近一張較早 `View` 所在的那一群，`current` 是 None。
