@@ -46,6 +46,7 @@ term at its first use in each document, then use the short form.
 | response attack | 應戰 | The answer of the defender to one strike. Not 'reaction', which is the pilot value 反應值; do not use 'reaction' or 'response' alone for this concept |
 | response attack stance | 應戰姿態 | The defense the target picks in a response attack. The game UI words are 閃避 for 'dodge', 防禦 for 'defend', 防禦（盾牌）for 'shield' and 反擊 for 'counter'; the value 'none' has no game UI word, and the battle page writes 無反應 |
 | support defender | 支援防禦者 | A unit that takes a strike for a unit of its own faction. Not 'interceptor' 攔截者, a sandbox name; the game labels it 支援防禦 |
+| unit | 單位 | One mech with its pilot on the map. A reading block of the screen is not a unit: the unit detail page shows a mech block and a pilot block |
 | mech | 機體 | The machine of a unit. Do not write "unit attack" or "unit defense" for the attack and the defense of a mech |
 | pilot | 駕駛 | The character that rides the mech: 射擊值 'ranged', 格鬥值 'melee', 覺醒值 'awaken', 守備值 'defense', 反應值 'reaction'. The datamine names a pilot "character" |
 | pending ruling | 待裁 | The marker for an item that needs a ruling from the user, not more evidence. Write the English form in new text; the Chinese form stays in the frozen record |
