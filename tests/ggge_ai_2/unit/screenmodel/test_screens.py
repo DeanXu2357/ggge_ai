@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelScreen
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 from ggge_ai_2.screenmodel.screens import (
     SCREENS,
+    InvalidScreens,
+    check_screens,
     definitions_from_screens,
     load_definitions,
 )
@@ -17,6 +21,12 @@ PREVIEW = ModelScreen.BATTLE_INFO_PREVIEW
 def _screen(screen: ModelScreen | str, **fields: Any) -> dict[str, Any]:
     name = screen.value if isinstance(screen, ModelScreen) else screen
     return {"screen": name, "needs": [{"element": "turn_box"}], **fields}
+
+
+def _every_screen(*given: dict[str, Any]) -> dict[str, Any]:
+    names = {raw["screen"] for raw in given}
+    rest = [_screen(screen) for screen in ModelScreen if screen.value not in names]
+    return {"screens": [*given, *rest]}
 
 
 def test_a_screen_becomes_a_definition_with_its_needs_and_flags() -> None:
@@ -38,6 +48,59 @@ def test_a_screen_becomes_a_definition_with_its_needs_and_flags() -> None:
             map=MapRequest(chevrons=True),
         ),
         ScreenDefinition(PREVIEW, (Need(ModelElement.TURN_BOX),)),
+    )
+
+
+def test_check_lists_names_that_the_model_does_not_define() -> None:
+    data = _every_screen(
+        _screen(OVERVIEW, needs=[{"element": "turn_bx"}]),
+        _screen("game_title"),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "player_phase_overview: 'turn_bx' is not a ModelElement",
+        "'game_title' is not a ModelScreen",
+    )
+
+
+def test_check_rejects_unknown_keys_and_values_of_the_wrong_type() -> None:
+    data = _every_screen(
+        _screen(
+            OVERVIEW,
+            needs=[{"element": "turn_box", "contents": "1"}, {"element": "prompt", "content": 1}],
+            unit_lsit=True,
+            auto="yes",
+            map={"chevron": True},
+        ),
+        _screen(PREVIEW, needs=[]),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "player_phase_overview: unknown key 'unit_lsit'",
+        "player_phase_overview: a need has the unknown key 'contents'",
+        "player_phase_overview: the content of 'prompt' is not a string",
+        "player_phase_overview: 'auto' is not true or false",
+        "player_phase_overview: 'map' needs only 'chevrons', true or false",
+        "battle_info_preview: has no needs",
+    )
+
+
+def test_check_needs_exactly_one_definition_of_each_model_screen() -> None:
+    data = _every_screen(_screen(OVERVIEW), _screen(OVERVIEW))
+    data["screens"] = [raw for raw in data["screens"] if raw["screen"] != PREVIEW.value]
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "'player_phase_overview' has more than one definition",
+        "'battle_info_preview' has no definition",
     )
 
 

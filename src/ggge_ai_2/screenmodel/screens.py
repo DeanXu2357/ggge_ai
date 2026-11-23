@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -9,13 +9,65 @@ from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelScreen
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 
 SCREENS = Path(__file__).resolve().parents[3] / "assets" / "screen_model" / "screens.json"
+FLAGS = ("phase", "auto", "unit_list")
+SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "note"})
+NEED_KEYS = frozenset({"element", "content"})
+MAP_KEYS = frozenset({"chevrons"})
 
 Raw = Mapping[str, Any]
 
 
+class InvalidScreens(Exception):
+    def __init__(self, problems: Sequence[str]) -> None:
+        super().__init__("\n".join(problems))
+        self.problems = tuple(problems)
+
+
 def load_definitions(path: Path) -> tuple[ScreenDefinition, ...]:
     data = json.loads(path.read_text(encoding="utf-8"))
+    check_screens(data)
     return definitions_from_screens(data)
+
+
+def check_screens(data: Raw) -> None:
+    screens = {screen.value for screen in ModelScreen}
+    elements = {element.value for element in ModelElement}
+    names: list[str] = []
+    problems: list[str] = []
+    for raw in data["screens"]:
+        name = raw.get("screen")
+        names.append(name)
+        if name not in screens:
+            problems.append(f"'{name}' is not a ModelScreen")
+        problems += [f"{name}: unknown key '{key}'" for key in sorted(raw.keys() - SCREEN_KEYS)]
+        for need in raw.get("needs", ()):
+            problems += [
+                f"{name}: a need has the unknown key '{key}'"
+                for key in sorted(need.keys() - NEED_KEYS)
+            ]
+            if need.get("element") not in elements:
+                problems.append(f"{name}: '{need.get('element')}' is not a ModelElement")
+            if "content" in need and not isinstance(need["content"], str):
+                problems.append(f"{name}: the content of '{need.get('element')}' is not a string")
+        if not raw.get("needs"):
+            problems.append(f"{name}: has no needs")
+        problems += [
+            f"{name}: '{flag}' is not true or false"
+            for flag in FLAGS
+            if not isinstance(raw.get(flag, False), bool)
+        ]
+        if "map" in raw and (
+            raw["map"].keys() != MAP_KEYS or not isinstance(raw["map"]["chevrons"], bool)
+        ):
+            problems.append(f"{name}: 'map' needs only 'chevrons', true or false")
+    problems += [
+        f"'{name}' has more than one definition"
+        for name in sorted(screens)
+        if names.count(name) > 1
+    ]
+    problems += [f"'{name}' has no definition" for name in sorted(screens - set(names))]
+    if problems:
+        raise InvalidScreens(problems)
 
 
 def definitions_from_screens(data: Raw) -> tuple[ScreenDefinition, ...]:
