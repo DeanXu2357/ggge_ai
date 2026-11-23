@@ -52,8 +52,8 @@ from ggge_ai_2.stream.contract import Stream
 from ggge_ai_2.stream.kept import KeptStream
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import Outcome, UiScreen, UiState
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 
 SCREEN = (2340, 1080)
 PACKAGE = "com.bandainamcoent.gget_WW"
@@ -181,7 +181,7 @@ def main() -> int:
     args = parse_args()
     with args.stages.open(encoding="utf-8") as stages_file:
         raw_stages = json.load(stages_file)
-    uisim = StageUiSim(load_stages(args.stages))
+    uisim = ChartUiSim(load_chart(args.stages))
     client = anthropic.Anthropic()
     if client.api_key is None:
         print("ANTHROPIC_API_KEY is not set.", file=sys.stderr)
@@ -226,7 +226,7 @@ def play(
     serial: str,
     interpreter: Interpreter,
     fallback: Interpreter,
-    uisim: StageUiSim,
+    uisim: ChartUiSim,
     survey: StageSurvey,
     seed: int,
     trace_plans: bool,

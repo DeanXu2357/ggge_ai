@@ -35,8 +35,9 @@ from ggge_ai_2.uisim.contract import (
     UiScreen,
     UiState,
 )
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import ButtonDef, CallerGroup, ScreenDef, Stages, load_stages
+from ggge_ai_2.uisim.chart import Chart, Group, ScreenChart, Transition
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 from tests.ggge_ai_2.fakes.uisim import FakeUiSim
 
@@ -410,7 +411,7 @@ def test_lost_belief_offers_every_screen():
 
 def test_a_screen_that_the_unit_detail_closes_to_offers_every_page_of_it():
     agent = make_agent(FakeStream([]), {}, ScriptedController([], goals=[]))
-    agent.uisim = StageUiSim(load_stages(REAL_STAGES))
+    agent.uisim = ChartUiSim(load_chart(REAL_STAGES))
 
     assert {
         Screen.UNIT_DETAIL_STATE,
@@ -704,29 +705,24 @@ def test_run_log_records_the_auto_mode_value(tmp_path: Path):
     assert [json.loads(line)["auto"] for line in lines] == ["semi"]
 
 
-def _menu_stages() -> Stages:
-    def screen(name: str, *buttons: ButtonDef) -> ScreenDef:
-        return ScreenDef(name, "page", "player", buttons, ())
+def _menu_chart() -> Chart:
+    def screen(name: str, *targets: UiScreen) -> ScreenChart:
+        return ScreenChart((Transition(name, RatioRect(0.4, 0.4, 0.6, 0.6), targets, DEADLINE),))
 
-    def button(name: str, *to: str) -> ButtonDef:
-        return ButtonDef(name, to, RatioRect(0.4, 0.4, 0.6, 0.6), None, False, False, DEADLINE)
-
-    return Stages(
+    menu = frozenset({UiScreen.BATTLE_MAIN_SETTING})
+    return Chart(
         screens={
-            "player_phase_overview": screen(
-                "player_phase_overview", button("menu", "battle_main_setting")
-            ),
-            "battle_main_setting": screen(
-                "battle_main_setting",
-                button("close", "select_action_in_battle", "player_phase_overview"),
+            UiScreen.PLAYER_PHASE_OVERVIEW: screen("menu", UiScreen.BATTLE_MAIN_SETTING),
+            UiScreen.BATTLE_MAIN_SETTING: screen(
+                "close", UiScreen.SELECT_ACTION_IN_BATTLE, UiScreen.PLAYER_PHASE_OVERVIEW
             ),
         },
-        groups={"battle_menu": CallerGroup("battle_menu", ("battle_main_setting",), ())},
+        groups=(Group("battle_menu", menu, menu),),
     )
 
 
 def test_close_of_a_group_that_the_loop_saw_open_returns_to_the_screen_before():
-    uisim = StageUiSim(_menu_stages())
+    uisim = ChartUiSim(_menu_chart())
     overview = replace(start(), ui=UiState(UiScreen.PLAYER_PHASE_OVERVIEW))
     (menu,) = uisim.successors(overview.ui, ())
     plan = ScriptedPlan([operation_step(menu, overview, uisim, (1, 1)), step()])

@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from ggge_ai_2.uisim.chart import Chart, Gesture, ScreenChart, Target, Transition
-from ggge_ai_2.uisim.chart_data import CHART
+from ggge_ai_2.uisim.chart import (
+    AutoButton,
+    Chart,
+    Gesture,
+    ScreenChart,
+    Transition,
+    UnitListButton,
+)
 from ggge_ai_2.uisim.chart_sim import LONG_PRESS_SECONDS, SWIPE_SECONDS, WAIT_SECONDS, ChartUiSim
 from ggge_ai_2.uisim.contract import (
     DangerBand,
@@ -17,9 +25,12 @@ from ggge_ai_2.uisim.contract import (
     UiState,
     UiSwipe,
     UiTap,
+    UiUnitList,
 )
+from ggge_ai_2.uisim.stages import load_chart
 
-SIM = ChartUiSim(CHART)
+REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
+SIM = ChartUiSim(load_chart(REAL_STAGES))
 
 ACTION = UiScreen.SELECT_ACTION_IN_BATTLE
 WEAPON = UiScreen.SELECT_WEAPON_IN_BATTLE
@@ -189,7 +200,7 @@ def test_wait_lists_the_game_moves_then_the_stay() -> None:
 )
 def test_gesture_acts_inside_the_rect(gesture: Gesture, expected: UiGesture) -> None:
     rect = RatioRect(0.0, 0.0, 1.0, 1.0)
-    transition = Transition("scroll", rect, (Target(UiScreen.SERIES_LIST),), 5.0, gesture)
+    transition = Transition("scroll", rect, (UiScreen.SERIES_LIST,), 5.0, gesture)
     sim = ChartUiSim(Chart({UiScreen.SERIES_LIST: ScreenChart((transition,))}, ()))
 
     (operation,) = sim.successors(UiState(UiScreen.SERIES_LIST), ())
@@ -206,3 +217,80 @@ def test_danger_band_holds_the_forbidden_diamond_row() -> None:
 
 def test_danger_band_is_empty_without_forbidden_buttons() -> None:
     assert SIM.danger_band(UiState(MENU)) == DangerBand()
+
+
+RECT = RatioRect(0.25, 0.25, 0.75, 0.75)
+LOW_RECT = RatioRect(0.25, 0.75, 0.75, 0.95)
+
+
+def _overview_sim() -> ChartUiSim:
+    transitions = (
+        Transition("enemy", RECT, (OVERVIEW,), 5.0),
+        Transition("card", RECT, (ACTION,), 5.0),
+    )
+    auto = AutoButton("player_phase_overview__auto", RECT, 5.0)
+    unit_list = UnitListButton("player_phase_overview__unit_list", RECT, LOW_RECT, 5.0)
+    return ChartUiSim(Chart({OVERVIEW: ScreenChart(transitions, auto, unit_list)}, ()))
+
+
+def _overview_operation(state: UiState, name: str) -> Operation:
+    return next(op for op in _overview_sim().successors(state, ()) if op.name == name)
+
+
+@pytest.mark.parametrize(
+    ("state", "then", "point"),
+    [
+        (UiUnitList.OPEN, UiUnitList.CLOSED, (0.5, 0.5)),
+        (UiUnitList.CLOSED, UiUnitList.OPEN, (0.5, 0.85)),
+    ],
+)
+def test_unit_list_toggle_taps_the_button_where_the_state_puts_it(
+    state: UiUnitList, then: UiUnitList, point: tuple[float, float]
+) -> None:
+    before = UiState(OVERVIEW, unit_list=state)
+
+    operation = _overview_operation(before, "player_phase_overview__unit_list")
+
+    assert isinstance(operation.gesture, UiTap)
+    assert operation.gesture.point == pytest.approx(point)
+    assert operation.outcomes == (
+        Outcome(f"unit_list_{then.value}", UiState(OVERVIEW, unit_list=then)),
+    )
+
+
+def test_unit_list_toggle_needs_a_known_unit_list_state() -> None:
+    names = [op.name for op in _overview_sim().successors(UiState(OVERVIEW), ())]
+
+    assert "player_phase_overview__unit_list" not in names
+
+
+def test_auto_toggle_keeps_the_unit_list() -> None:
+    state = UiState(OVERVIEW, auto=UiAutoMode.MANUAL, unit_list=UiUnitList.CLOSED)
+
+    operation = _overview_operation(state, "player_phase_overview__auto")
+
+    assert operation.outcomes[0].then == UiState(
+        OVERVIEW, auto=UiAutoMode.FULL, unit_list=UiUnitList.CLOSED
+    )
+
+
+def test_unit_list_stays_on_the_same_screen_and_is_unknown_on_another() -> None:
+    state = UiState(OVERVIEW, unit_list=UiUnitList.CLOSED)
+
+    same = _overview_operation(state, "enemy").outcomes[0].then
+    other = _overview_operation(state, "card").outcomes[0].then
+
+    assert same.unit_list is UiUnitList.CLOSED
+    assert other.unit_list is None
+
+
+def test_real_unit_list_toggle_on_the_overview() -> None:
+    state = UiState(OVERVIEW, unit_list=UiUnitList.CLOSED)
+
+    operation = _operation(state, "player_phase_overview__unit_list")
+
+    assert isinstance(operation.gesture, UiTap)
+    assert operation.gesture.point == pytest.approx((0.847, 0.926))
+    assert [outcome.then for outcome in operation.outcomes] == [
+        UiState(OVERVIEW, unit_list=UiUnitList.OPEN)
+    ]

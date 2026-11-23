@@ -41,12 +41,12 @@ from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import UiScreen, UiState, UiUnitList
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 
 REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
-BATTLE_SIM = StageUiSim(load_stages(REAL_STAGES))
+BATTLE_SIM = ChartUiSim(load_chart(REAL_STAGES))
 SCREEN = (2340, 1080)
 STAGE = "story-1-1-hard"
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW

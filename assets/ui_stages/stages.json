@@ -394,14 +394,14 @@
       ]
     },
     {
-      "name": "roster_list",
-      "zh": "部隊清單",
+      "name": "roster_list_ally",
+      "zh": "部隊清單（我軍）",
       "kind": "overlay",
       "control": "player",
-      "description": "標題「部隊資訊」的視窗。左側有「我軍」「敵軍」分頁，右側按「部隊1」「部隊2」分列機體與駕駛卡片，卡片下有 GET SCORE，底部有「關閉」。",
+      "description": "標題「部隊資訊」的視窗，選中「我軍」分頁。左側有「我軍」「敵軍」分頁，右側按「部隊1」「部隊2」分列機體與駕駛卡片，卡片下有 GET SCORE，底部有「關閉」。",
       "buttons": [
         {
-          "name": "roster_list__tab_ally",
+          "name": "roster_list_ally__tab_ally",
           "zh": "我軍分頁",
           "description": "「我軍」分頁",
           "to": [],
@@ -409,27 +409,65 @@
           "deadline": 15.0
         },
         {
-          "name": "roster_list__tab_enemy",
+          "name": "roster_list_ally__tab_enemy",
           "zh": "敵軍分頁",
           "description": "「敵軍」分頁",
-          "to": [],
+          "to": [
+            "roster_list_enemy"
+          ],
           "rect": [0.16, 0.53, 0.235, 0.59],
           "deadline": 15.0
         },
         {
-          "name": "roster_list__mech_card",
+          "name": "roster_list_ally__mech_card",
           "zh": "機體卡片",
           "description": "清單中的一張機體或駕駛卡片",
-          "to": [],
+          "to_group": "unit_detail_roster",
           "rect": [0.288, 0.191, 0.339, 0.301],
           "deadline": 15.0
         },
         {
-          "name": "roster_list__close",
+          "name": "roster_list_ally__close",
           "zh": "關閉",
           "description": "視窗底部的「關閉」",
-          "to": [],
+          "to": [
+            "battle_main_setting"
+          ],
           "rect": [0.429, 0.867, 0.58, 0.972],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "roster_list_enemy",
+      "zh": "部隊清單（敵軍）",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題「部隊資訊」的視窗，選中「敵軍」分頁。沒有錄影幀；按鈕照「我軍」分頁，位置還沒有量。",
+      "buttons": [
+        {
+          "name": "roster_list_enemy__tab_ally",
+          "zh": "我軍分頁",
+          "description": "「我軍」分頁",
+          "to": [
+            "roster_list_ally"
+          ],
+          "deadline": 15.0
+        },
+        {
+          "name": "roster_list_enemy__mech_card",
+          "zh": "機體卡片",
+          "description": "清單中的一張機體或駕駛卡片",
+          "to_group": "unit_detail_roster",
+          "deadline": 15.0
+        },
+        {
+          "name": "roster_list_enemy__close",
+          "zh": "關閉",
+          "description": "視窗底部的「關閉」",
+          "to": [
+            "battle_main_setting"
+          ],
           "deadline": 15.0
         }
       ]
@@ -471,18 +509,14 @@
           "name": "select_weapon_in_battle__enemy_unit_icon",
           "zh": "敵方單位圖示",
           "description": "上方左側的敵方駕駛與機體方形簡圖；只有指定了目標才會出現",
-          "to": [
-            "unit_detail@select_weapon_in_battle"
-          ],
+          "to_group": "unit_detail",
           "deadline": 15.0
         },
         {
           "name": "select_weapon_in_battle__ally_unit_icon",
           "zh": "我方單位圖示",
           "description": "上方右側的我方駕駛與機體方形簡圖",
-          "to": [
-            "unit_detail@select_weapon_in_battle"
-          ],
+          "to_group": "unit_detail",
           "deadline": 3.1
         },
         {
@@ -628,27 +662,21 @@
           "name": "battle_prep_attack__enemy_unit_icon",
           "zh": "敵方單位圖示",
           "description": "上方左側的敵方駕駛與機體方形簡圖",
-          "to": [
-            "unit_detail@battle_prep_attack"
-          ],
+          "to_group": "unit_detail",
           "deadline": 15.0
         },
         {
           "name": "battle_prep_attack__ally_unit_icon",
           "zh": "我方單位圖示",
           "description": "上方右側的我方駕駛與機體方形簡圖",
-          "to": [
-            "unit_detail@battle_prep_attack"
-          ],
+          "to_group": "unit_detail",
           "deadline": 3.0
         },
         {
           "name": "battle_prep_attack__pilot_slot",
           "zh": "駕駛欄",
           "description": "底部中央的駕駛頭像與標籤",
-          "to": [
-            "select_weapon_in_attack_prepare"
-          ],
+          "to_group": "battle_prep_action",
           "rect": [0.335, 0.748, 0.488, 0.969],
           "deadline": 3.0
         },
@@ -656,9 +684,7 @@
           "name": "battle_prep_attack__pilot_list",
           "zh": "駕駛清單",
           "description": "頭像左邊的「≡」小圓鈕",
-          "to": [
-            "battle_prep_detail@battle_prep_attack"
-          ],
+          "to_group": "battle_prep_detail",
           "rect": [0.289, 0.82, 0.319, 0.886],
           "deadline": 4.5
         },
@@ -723,18 +749,14 @@
           "name": "battle_prep_response_attack__enemy_unit_icon",
           "zh": "敵方單位圖示",
           "description": "上方左側的敵方駕駛與機體方形簡圖",
-          "to": [
-            "unit_detail@battle_prep_response_attack"
-          ],
+          "to_group": "unit_detail",
           "deadline": 15.0
         },
         {
           "name": "battle_prep_response_attack__ally_unit_icon",
           "zh": "我方單位圖示",
           "description": "上方右側的我方駕駛與機體方形簡圖",
-          "to": [
-            "unit_detail@battle_prep_response_attack"
-          ],
+          "to_group": "unit_detail",
           "deadline": 3.0
         },
         {
@@ -751,9 +773,7 @@
           "name": "battle_prep_response_attack__stance_list",
           "zh": "姿態清單",
           "description": "頭像左邊的「≡」小圓鈕",
-          "to": [
-            "battle_prep_detail@battle_prep_response_attack"
-          ],
+          "to_group": "battle_prep_detail",
           "rect": [0.289, 0.821, 0.319, 0.885],
           "deadline": 3.0
         },
@@ -1434,9 +1454,7 @@
           "name": "player_phase_overview__map_unit_long_press",
           "zh": "長按地圖上的單位",
           "description": "長按鏡頭範圍內看得到的單位，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
-          "to": [
-            "unit_detail@player_phase_overview"
-          ],
+          "to_group": "unit_detail",
           "gesture": "long_press",
           "dynamic": true,
           "deadline": 15.0
@@ -1507,18 +1525,14 @@
           "name": "select_action_in_battle__enemy_unit_icon",
           "zh": "敵方單位圖示",
           "description": "上方左側的敵方駕駛與機體方形簡圖；只有指定了目標才會出現",
-          "to": [
-            "unit_detail@select_action_in_battle"
-          ],
+          "to_group": "unit_detail",
           "deadline": 15.0
         },
         {
           "name": "select_action_in_battle__ally_unit_icon",
           "zh": "我方單位圖示",
           "description": "上方右側的我方駕駛與機體方形簡圖",
-          "to": [
-            "unit_detail@select_action_in_battle"
-          ],
+          "to_group": "unit_detail",
           "deadline": 4.5
         },
         {
@@ -3650,7 +3664,8 @@
           "zh": "關閉",
           "description": "底部「關閉」",
           "to": [
-            "roster_list"
+            "roster_list_ally",
+            "roster_list_enemy"
           ],
           "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
@@ -3779,7 +3794,8 @@
           "zh": "關閉",
           "description": "底部「關閉」",
           "to": [
-            "roster_list"
+            "roster_list_ally",
+            "roster_list_enemy"
           ],
           "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
@@ -3908,7 +3924,8 @@
           "zh": "關閉",
           "description": "底部「關閉」",
           "to": [
-            "roster_list"
+            "roster_list_ally",
+            "roster_list_enemy"
           ],
           "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
@@ -4015,7 +4032,8 @@
           "zh": "關閉",
           "description": "底部「關閉」",
           "to": [
-            "roster_list"
+            "roster_list_ally",
+            "roster_list_enemy"
           ],
           "rect": [0.347, 0.867, 0.5, 0.97],
           "deadline": 15.0
@@ -4146,7 +4164,7 @@
           "zh": "部隊資訊",
           "description": "「部隊資訊」",
           "to": [
-            "roster_list"
+            "roster_list_ally"
           ],
           "rect": [0.269, 0.439, 0.376, 0.504],
           "deadline": 15.0
@@ -6364,33 +6382,27 @@
         "unit_detail_state",
         "unit_detail_action",
         "unit_detail_ability",
-        "unit_detail_summary",
-        "unit_detail_state_roster",
-        "unit_detail_action_roster",
-        "unit_detail_ability_roster",
-        "unit_detail_summary_roster"
+        "unit_detail_summary"
       ],
       "inside": [
         "mech_normal_info",
         "pilot_normal_info",
         "weapon_info"
       ],
-      "note": "總覽與三個分頁可以互相切換，三個分頁之間也可以互相切換。打開時停在上次離開的那一頁，所有來源共用這份記憶。關閉後回到打開它的畫面；從部隊清單打開時，按「選擇」會跳到該單位的行動選擇。"
+      "recall_entry": true,
+      "note": "戰鬥畫面打開的單位設置詳情。總覽與三個分頁可以互相切換，三個分頁之間也可以互相切換。打開時停在上次離開的那一頁；遊戲的這份記憶和部隊清單打開的單位設置詳情共用。關閉後回到打開它的畫面。"
     },
-    "unit_info": {
-      "zh": "單位詳情",
+    "unit_detail_roster": {
+      "zh": "單位設置詳情（部隊清單）",
       "entry": [
-        "unit_detail_state",
-        "unit_detail_action",
-        "unit_detail_ability",
-        "unit_detail_summary",
-        "mech_normal_info"
+        "unit_detail_state_roster",
+        "unit_detail_action_roster",
+        "unit_detail_ability_roster",
+        "unit_detail_summary_roster"
       ],
-      "inside": [
-        "pilot_normal_info",
-        "weapon_info"
-      ],
-      "note": "強化等戰鬥外畫面打開的視窗，跟戰鬥中的單位設置詳情分開記錄。長按和點擊進入的頁面不同，細節還沒整理。關閉後回到打開它的畫面。"
+      "inside": [],
+      "recall_entry": true,
+      "note": "部隊清單打開的單位設置詳情。分頁的切換與記憶和 unit_detail 相同。關閉後回到部隊清單；按「選擇」會跳到該單位的行動選擇。"
     },
     "ap_recovery": {
       "zh": "回復AP",
@@ -6409,9 +6421,11 @@
       ],
       "inside": [
         "battle_settings_in_battle",
-        "win_condition_overlay"
+        "win_condition_overlay",
+        "roster_list_ally",
+        "roster_list_enemy"
       ],
-      "note": "戰鬥中按右上三條橫線打開。裡面的「設定」和「勝利條件」關閉後回到戰鬥選單；戰鬥選單按「關閉」回到打開戰鬥選單之前的畫面。"
+      "note": "戰鬥中按右上三條橫線打開。裡面的「設定」和「勝利條件」關閉後回到戰鬥選單；「部隊資訊」的部隊清單按「關閉」也回到戰鬥選單；戰鬥選單按「關閉」回到打開戰鬥選單之前的畫面。"
     },
     "battle_prep_detail": {
       "zh": "戰鬥準備詳情",
@@ -6420,10 +6434,20 @@
       ],
       "inside": [],
       "note": "從戰鬥準備（攻擊）或戰鬥準備（應戰）進入，離開時回到進入它的畫面。"
+    },
+    "battle_prep_action": {
+      "zh": "戰鬥準備（攻擊）選擇行動",
+      "entry": [
+        "select_weapon_in_attack_prepare"
+      ],
+      "inside": [
+        "select_skill_in_attack_prepare"
+      ],
+      "note": "戰鬥準備（攻擊）按駕駛頭像打開。技能畫面按「返回」回到選擇行動。"
     }
   },
   "rect_description": "rect 是按鈕的範圍，[左, 上, 右, 下]，以畫面寬高的比例表示；取自錄影 20261014-234132 的按鈕框中位數。dynamic 的按鈕位置不固定，rect 只是錄影中常見的位置。沒有 rect 的按鈕還沒有量到位置。",
   "deadline_description": "deadline 是按下按鈕後，等下一個可操作畫面出現的秒數上限；取錄影中這顆按鈕最長的轉移時間乘以 1.5，最少 3 秒；沒有證據的按鈕是 15 秒。",
   "game_to_description": "game_to 是不需要點擊、由遊戲決定的轉移目標，例如敵軍回合結束後回到我軍回合總覽。",
-  "caller_groups_description": "caller_groups 是會記住呼叫者的畫面群組：從 entry 的畫面進入，inside 的畫面在群組內，按鈕的 to 包含呼叫者時，離開群組回到打開群組的畫面；to 不包含呼叫者時照 to 走。"
+  "caller_groups_description": "caller_groups 是會記住呼叫者的畫面群組：從 entry 的畫面進入，inside 的畫面在群組內。按鈕用 to_group 寫要進入的群組。recall_entry 為 true 的群組，進入時停在上次停留的入口畫面，沒有紀錄時可能是任何一個入口畫面。recall_entry 預設為 false：進入時可能是任何一個入口畫面。按鈕的 to 包含呼叫者時，離開群組回到打開群組的畫面；to 不包含呼叫者時照 to 走。"
 }

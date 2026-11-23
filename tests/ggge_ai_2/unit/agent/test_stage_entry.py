@@ -25,12 +25,12 @@ from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 
 REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
-BATTLE_SIM = StageUiSim(load_stages(REAL_STAGES))
+BATTLE_SIM = ChartUiSim(load_chart(REAL_STAGES))
 SEARCH = BfsUiSearch(BATTLE_SIM)
 SCREEN = (2340, 1080)
 GOAL = UiScreen.DROP_REWARD_RESULT

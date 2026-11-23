@@ -35,8 +35,8 @@ from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 
 SCREEN = (2340, 1080)
 STAGES = Path("assets/ui_stages/stages.json")
@@ -59,7 +59,7 @@ class NullDomain:
 class Replay:
     stage: str
     seed: int
-    uisim: StageUiSim
+    uisim: ChartUiSim
     records: list[MapReadingRecord] = field(default_factory=lambda: list[MapReadingRecord]())
     planner: MapSyncPlanner | None = None
     gap: bool = False
@@ -139,7 +139,7 @@ def code_version() -> str:
 
 
 def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
-    replay = Replay(header["stage"], header["seed"], StageUiSim(load_stages(STAGES)))
+    replay = Replay(header["stage"], header["seed"], ChartUiSim(load_chart(STAGES)))
     plans: dict[int, Row] = {}
     pending: Row | None = None
     for row in rows:

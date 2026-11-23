@@ -15,9 +15,8 @@ def recalled_targets(
     caller = _caller((*history, screen), groups)
     if caller is not None and caller in targets:
         return (caller,)
-    # The game opens a group on the page that was open last.
     if len(targets) > 1 and any(
-        all(target in group.members for target in targets) for group in groups
+        group.recall_entry and all(target in group.entry for target in targets) for group in groups
     ):
         latest = next((past for past in reversed(history) if past in targets), None)
         if latest is not None:

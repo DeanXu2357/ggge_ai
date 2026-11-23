@@ -42,8 +42,8 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.contract import Frame, StillWindow
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 
 Row = dict[str, Any]
 MODEL = DefinitionScreenModel()
@@ -65,7 +65,7 @@ def main() -> int:
         if line.startswith("{")
     ]
     header = next(row for row in rows if row["message"] == "stage")
-    replay = Replay(header["stage"], header["seed"], StageUiSim(load_stages(STAGES)))
+    replay = Replay(header["stage"], header["seed"], ChartUiSim(load_chart(STAGES)))
     pending = None
     for row in rows:
         if row["message"] == "plan input" and row["plan"] == MapSyncPlanner.__name__:
