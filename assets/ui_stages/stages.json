@@ -575,6 +575,24 @@
           ],
           "rect": [0.82, 0.726, 0.935, 0.975],
           "deadline": 6.1
+        },
+        {
+          "name": "select_weapon_in_battle__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
+        },
+        {
+          "name": "select_weapon_in_battle__enemy_panel_long_press",
+          "zh": "長按敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.2368, 0.1111, 0.415, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
         }
       ]
     },
@@ -787,6 +805,24 @@
           ],
           "rect": [0.82, 0.726, 0.935, 0.972],
           "deadline": 3.1
+        },
+        {
+          "name": "battle_prep_response_attack__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
+        },
+        {
+          "name": "battle_prep_response_attack__enemy_panel_long_press",
+          "zh": "長按敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.2368, 0.1111, 0.415, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
         }
       ]
     },
@@ -848,6 +884,24 @@
           ],
           "rect": [0.82, 0.723, 0.935, 0.969],
           "deadline": 4.6
+        },
+        {
+          "name": "select_weapon_in_battle_response__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
+        },
+        {
+          "name": "select_weapon_in_battle_response__enemy_panel_long_press",
+          "zh": "長按敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.2368, 0.1111, 0.415, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
         }
       ]
     },
@@ -911,6 +965,24 @@
           ],
           "rect": [0.82, 0.724, 0.935, 0.975],
           "deadline": 4.6
+        },
+        {
+          "name": "select_weapon_in_attack_prepare__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
+        },
+        {
+          "name": "select_weapon_in_attack_prepare__enemy_panel_long_press",
+          "zh": "長按敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.2368, 0.1111, 0.415, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
         }
       ]
     },
@@ -1451,15 +1523,6 @@
           "deadline": 4.6
         },
         {
-          "name": "player_phase_overview__map_unit_long_press",
-          "zh": "長按地圖上的單位",
-          "description": "長按鏡頭範圍內看得到的單位，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
-          "to_group": "unit_detail",
-          "gesture": "long_press",
-          "dynamic": true,
-          "deadline": 15.0
-        },
-        {
           "name": "player_phase_overview__unit_list",
           "zh": "單位列表",
           "description": "右側「單位列表」，展開或收起下方的單位卡片列。展開時是「▽ 單位列表」，在卡片列上方；收起時是「▲ 單位列表」，移到右下角。開闔只改變遮住地圖的範圍，畫面不變",
@@ -1484,6 +1547,24 @@
           "description": "左上「變更初期配置」，只在第一回合開始時出現",
           "to": [],
           "rect": [0.066, 0.233, 0.186, 0.293],
+          "deadline": 15.0
+        },
+        {
+          "name": "player_phase_overview__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
+        },
+        {
+          "name": "player_phase_overview__enemy_panel_long_press",
+          "zh": "長按敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.2368, 0.1111, 0.415, 0.2778],
+          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -1613,6 +1694,15 @@
           ],
           "rect": [0.82, 0.726, 0.935, 0.975],
           "deadline": 6.0
+        },
+        {
+          "name": "select_action_in_battle__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
+          "deadline": 15.0
         }
       ]
     },
@@ -1672,6 +1762,15 @@
           "description": "右下綠色的「發動」大按鈕",
           "to": [],
           "rect": [0.82, 0.726, 0.935, 0.975],
+          "deadline": 15.0
+        },
+        {
+          "name": "select_skill_in_battle__ally_panel_long_press",
+          "zh": "長按我方簡易視窗",
+          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "to_group": "unit_detail",
+          "rect": [0.5902, 0.1111, 0.7684, 0.2778],
+          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -3607,7 +3706,9 @@
             "select_action_in_battle",
             "select_weapon_in_battle",
             "select_skill_in_battle",
-            "player_phase_overview"
+            "player_phase_overview",
+            "select_weapon_in_attack_prepare",
+            "select_weapon_in_battle_response"
           ],
           "rect": [0.429, 0.867, 0.58, 0.97],
           "deadline": 15.0
@@ -3737,7 +3838,9 @@
             "select_action_in_battle",
             "select_weapon_in_battle",
             "select_skill_in_battle",
-            "player_phase_overview"
+            "player_phase_overview",
+            "select_weapon_in_attack_prepare",
+            "select_weapon_in_battle_response"
           ],
           "rect": [0.429, 0.867, 0.58, 0.972],
           "deadline": 15.0
@@ -3867,7 +3970,9 @@
             "select_action_in_battle",
             "select_weapon_in_battle",
             "select_skill_in_battle",
-            "player_phase_overview"
+            "player_phase_overview",
+            "select_weapon_in_attack_prepare",
+            "select_weapon_in_battle_response"
           ],
           "rect": [0.429, 0.867, 0.58, 0.97],
           "deadline": 15.0
@@ -3987,7 +4092,9 @@
             "select_action_in_battle",
             "select_weapon_in_battle",
             "select_skill_in_battle",
-            "player_phase_overview"
+            "player_phase_overview",
+            "select_weapon_in_attack_prepare",
+            "select_weapon_in_battle_response"
           ],
           "rect": [0.429, 0.867, 0.58, 0.97],
           "deadline": 15.0
