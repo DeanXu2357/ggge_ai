@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, field, fields
 from random import Random
 from typing import ClassVar
 
 from ggge_ai_2.actuator.contract import Rect, ScreenPoint, Swipe
 from ggge_ai_2.agent.belief import Belief
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step
+from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
-from ggge_ai_2.agent.ui_steps import danger_rects, first_move, operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import danger_rects, operation_step, screen_history
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     Faction,
@@ -33,13 +33,11 @@ from ggge_ai_2.mapparser.contract import (
     PanelIcon,
     UnitPanel,
 )
+from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
-    DangerBand,
     Operation,
-    ScreenHistory,
     UiScreen,
     UiSim,
-    UiState,
     UiUnitList,
 )
 
@@ -79,6 +77,7 @@ class MapSyncPlanner:
     start: int
     geometry: MapGeometry
     uisim: UiSim
+    search: UiSearch
     screen: tuple[int, int]
     rng: Random
     _last_drag: tuple[int, int] | None = field(default=None, init=False)
@@ -120,11 +119,13 @@ class MapSyncPlanner:
     @traced
     def next(self, belief: Belief, evidence: Evidence) -> Step:
         assert belief.as_of is not None, "the main loop plans only on a sensed belief"
-        if belief.ui.screen is not OVERVIEW:
-            move = first_move(_WayBack(self.uisim), belief.ui, screen_history(belief), OVERVIEW)
-            if move is None:
-                return WAIT
-            return operation_step(move[0], belief, self.uisim, self.screen)
+        match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
+            case UiMove(operation):
+                return operation_step(operation, belief, self.uisim, self.screen)
+            case Unreachable():
+                raise UnreachableGoal(belief, OVERVIEW)
+            case AlreadyAtGoal():
+                pass
         # The survey reads nothing from the unit cards, and the closed list covers
         # fewer cells.
         if belief.ui.unit_list is UiUnitList.OPEN:
@@ -211,19 +212,10 @@ class MapSyncPlanner:
 
 
 # '待機' also leads to the overview, but it ends the action of the unit.
-@dataclass(frozen=True)
-class _WayBack:
-    uisim: UiSim
-
-    def successors(self, state: UiState, history: ScreenHistory) -> Sequence[Operation]:
-        return [
-            operation
-            for operation in self.uisim.successors(state, history)
-            if operation.name.endswith(("__back", "__close"))
-        ]
-
-    def danger_band(self, state: UiState) -> DangerBand:
-        return self.uisim.danger_band(state)
+# Warning: the button '待機' is also named '__wait'. Only the wait that the uisim adds has no
+# gesture.
+def _way_back(operation: Operation) -> bool:
+    return operation.gesture is None or operation.name.endswith(("__back", "__close"))
 
 
 def _finished(judgment: MapJudgment | None) -> bool:

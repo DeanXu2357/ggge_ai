@@ -34,6 +34,7 @@ from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, en
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.stage_sim import StageUiSim
 from ggge_ai_2.uisim.stages import load_stages
 
@@ -167,7 +168,13 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
         replay.gap = True
     if replay.planner is None:
         replay.planner = MapSyncPlanner(
-            replay.stage, count, StitchMapGeometry(), replay.uisim, SCREEN, Random(replay.seed)
+            replay.stage,
+            count,
+            StitchMapGeometry(),
+            replay.uisim,
+            BfsUiSearch(replay.uisim),
+            SCREEN,
+            Random(replay.seed),
         )
     ui, as_of = decode_ui(given["belief"])
     belief = Belief(

@@ -9,6 +9,7 @@ from ggge_ai_2.agent.belief import Belief
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapparser.contract import MapReading, ViewCell
 from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.uisim.contract import UiScreen
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,13 @@ class Step:
     band: tuple[Rect, ...]
     deadline: float
     expected: tuple[Belief, ...]
+
+
+class UnreachableGoal(Exception):
+    def __init__(self, belief: Belief, goal: UiScreen) -> None:
+        super().__init__(goal.value)
+        self.belief = belief
+        self.goal = goal
 
 
 class Plan(Protocol):

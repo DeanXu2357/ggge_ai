@@ -12,7 +12,7 @@ import pytest
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
 from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapTap, Plan, Step
+from ggge_ai_2.agent.contract import Evidence, MapTap, Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.loop import MISMATCH_LIMIT, Agent, Predicted, RunResult
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.interpreter.contract import (
@@ -472,6 +472,28 @@ def test_guard_on_an_unreadable_screen_halts_and_logs_the_evidence(
     assert actuator.sent == []
     [record] = logged(caplog, "guard on an unreadable screen")
     assert record.__dict__["unreadable_since_frame_seq"] == 4
+
+
+@dataclass
+class UnreachablePlan(ScriptedPlan):
+    def next(self, belief: Belief, evidence: Evidence) -> Step:
+        raise UnreachableGoal(belief, UiScreen.SORTIE_PREP)
+
+
+def test_a_plan_without_a_path_to_its_goal_halts_and_logs_the_goal(
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.ERROR, logger="ggge_ai_2.agent.loop")
+    controller = ScriptedController([UnreachablePlan([])], goals=[False])
+    actuator = FakeActuator()
+    agent = make_agent(
+        FakeStream(still(1, 1.0)), {1: Screen.STORY_STAGE_LIST}, controller, actuator
+    )
+
+    assert agent.run() is RunResult.HALTED
+    assert actuator.sent == []
+    [record] = logged(caplog, "no path to the goal")
+    assert record.__dict__["goal"] is UiScreen.SORTIE_PREP
 
 
 def test_map_tap_taps_the_center_of_the_cell_in_the_map_of_this_cycle(

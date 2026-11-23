@@ -10,7 +10,7 @@ import pytest
 
 from ggge_ai_2.actuator.contract import Swipe
 from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step
+from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step, UnreachableGoal
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
@@ -39,6 +39,7 @@ from ggge_ai_2.mapparser.contract import (
 from ggge_ai_2.mapparser.contract import PilotState as PanelPilotState
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
 from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import UiScreen, UiState, UiUnitList
 from ggge_ai_2.uisim.stage_sim import StageUiSim
 from ggge_ai_2.uisim.stages import load_stages
@@ -171,7 +172,15 @@ class MockRandom(Random):
 
 
 def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
-    return MapSyncPlanner(STAGE, start, StitchMapGeometry(), BATTLE_SIM, SCREEN, rng or Random())
+    return MapSyncPlanner(
+        STAGE,
+        start,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        SCREEN,
+        rng or Random(),
+    )
 
 
 def board(
@@ -310,10 +319,24 @@ def test_a_survey_with_a_unit_of_unknown_control_is_not_finished():
     assert planner().still_valid(on(OVERVIEW, 1.0), evidence((1.0, unknown)))
 
 
-def test_on_a_screen_without_a_way_back_the_planner_waits():
+def test_in_the_enemy_turn_the_planner_waits_for_the_game_to_reach_the_overview():
     step = planner().next(on(UiScreen.NON_PLAYER_PHASE_BATTLE_VIEW, 1.0), evidence())
 
-    assert step.name == "map_sync_wait"
+    assert step.name == "non_player_phase_battle_view__wait"
+    assert step.gesture is None
+
+
+def test_the_planner_does_not_end_the_action_of_a_unit_to_reach_the_overview():
+    step = planner().next(on(UiScreen.SELECT_WEAPON_IN_BATTLE, 1.0), evidence())
+
+    assert step.name == "select_weapon_in_battle__back"
+
+
+def test_on_a_screen_without_a_way_back_the_planner_raises_an_unreachable_goal():
+    with pytest.raises(UnreachableGoal) as raised:
+        planner().next(on(UiScreen.STORY_STAGE_LIST, 1.0), evidence())
+
+    assert raised.value.goal is OVERVIEW
 
 
 def test_a_reading_without_cells_makes_the_planner_wait():

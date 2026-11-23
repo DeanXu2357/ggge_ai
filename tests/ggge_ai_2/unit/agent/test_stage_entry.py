@@ -23,6 +23,7 @@ from ggge_ai_2.mapparser.contract import MapReading
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState
 from ggge_ai_2.uisim.stage_sim import StageUiSim
 from ggge_ai_2.uisim.stages import load_stages
@@ -30,6 +31,7 @@ from tests.ggge_ai_2.fakes.domain import FakeDomain
 
 REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
 BATTLE_SIM = StageUiSim(load_stages(REAL_STAGES))
+SEARCH = BfsUiSearch(BATTLE_SIM)
 SCREEN = (2340, 1080)
 GOAL = UiScreen.DROP_REWARD_RESULT
 PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
@@ -118,14 +120,15 @@ def survey(
 
 
 def controller(setup: StageSurvey) -> StagePlanController:
-    return StagePlanController(GOAL, BATTLE_SIM, SCREEN, setup)
+    return StagePlanController(GOAL, BATTLE_SIM, SEARCH, SCREEN, setup)
 
 
 def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -> StagePlan:
-    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SCREEN, setup.rng)
+    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, SCREEN, setup.rng)
     return StagePlan(
         GOAL,
         BATTLE_SIM,
+        SEARCH,
         SCREEN,
         AutoOffPlan(BATTLE_SIM, SCREEN),
         TapToContinuePlan(SCREEN),

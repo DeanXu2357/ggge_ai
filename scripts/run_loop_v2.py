@@ -50,6 +50,7 @@ from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.contract import Stream
 from ggge_ai_2.stream.kept import KeptStream
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import Outcome, UiScreen, UiState
 from ggge_ai_2.uisim.stage_sim import StageUiSim
 from ggge_ai_2.uisim.stages import load_stages
@@ -238,6 +239,7 @@ def play(
         logging.getLogger("ggge_ai_2.agent.trace").setLevel(logging.DEBUG)
     stop = Event()
     stop_on_interrupt(stop)
+    search = BfsUiSearch(uisim)
     logging.getLogger(__name__).info(
         "stage",
         extra={
@@ -258,7 +260,9 @@ def play(
             interpreter=interpreter,
             fallback=fallback,
             uisim=uisim,
-            plan_controller=StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, SCREEN, survey),
+            plan_controller=StagePlanController(
+                UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey
+            ),
             belief=Belief(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
                 ui_basis=UiBasis(UiSource.ASSUMED),
@@ -274,7 +278,9 @@ def play(
         if clear is RunResult.DONE:
             agent = replace(
                 agent,
-                plan_controller=StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, SCREEN),
+                plan_controller=StagePlanController(
+                    UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN
+                ),
                 belief=agent.belief,
                 stop=agent.stop,
             )

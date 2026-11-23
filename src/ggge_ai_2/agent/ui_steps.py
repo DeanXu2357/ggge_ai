@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import replace
 
 from ggge_ai_2.actuator.contract import Gesture, Key, Rect, ScreenPoint, Swipe, Tap
@@ -8,13 +7,10 @@ from ggge_ai_2.agent.belief import Belief
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.uisim.contract import (
     Operation,
-    Outcome,
     RatioPoint,
     ScreenHistory,
     UiKey,
-    UiScreen,
     UiSim,
-    UiState,
     UiSwipe,
     UiTap,
 )
@@ -63,20 +59,5 @@ def screen_history(belief: Belief) -> ScreenHistory:
     return screens
 
 
-def first_move(
-    uisim: UiSim, state: UiState, history: ScreenHistory, goal: UiScreen
-) -> tuple[Operation, Outcome] | None:
-    firsts: dict[UiState, tuple[Operation, Outcome] | None] = {state: None}
-    frontier = deque([(state, history)])
-    while frontier:
-        current, past = frontier.popleft()
-        if current.screen is goal:
-            return firsts[current]
-        for operation in uisim.successors(current, past):
-            for outcome in operation.outcomes:
-                then = outcome.then
-                if then not in firsts:
-                    firsts[then] = firsts[current] or (operation, outcome)
-                    moved = then.screen is not current.screen
-                    frontier.append((then, (*past, current.screen) if moved else past))
-    return None
+def any_operation(operation: Operation) -> bool:
+    return True

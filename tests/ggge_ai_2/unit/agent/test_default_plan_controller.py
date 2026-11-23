@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+import pytest
+
 from ggge_ai_2.actuator.contract import Tap
 from ggge_ai_2.agent.belief import Belief, Passing, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, Step
+from ggge_ai_2.agent.contract import Evidence, Step, UnreachableGoal
 from ggge_ai_2.agent.default_plan_controller import PlanReflex, ReflexPlan, UiShiftPlan
 from ggge_ai_2.agent.generic_plans import PassingWaitPlan
-from ggge_ai_2.agent.ui_steps import first_move, operation_step
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import DangerBand, Operation, Outcome, UiScreen, UiState, UiTap
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 from tests.ggge_ai_2.fakes.uisim import FakeUiSim
@@ -80,9 +83,26 @@ def test_shift_plan_step_is_the_step_of_its_first_operation():
         bands={UiScreen.STORY_STAGE_LIST: DangerBand()},
         operations={UiScreen.STORY_STAGE_LIST: (operation,)},
     )
-    plan = UiShiftPlan(PREP.screen, uisim, (2340, 1080))
-    move = first_move(uisim, LIST, (), PREP.screen)
-    assert move is not None
+    plan = UiShiftPlan(PREP.screen, uisim, BfsUiSearch(uisim), (2340, 1080))
 
     assert plan.still_valid(belief(), NO_READINGS)
-    assert plan.next(belief(), NO_READINGS) == operation_step(move[0], belief(), uisim, plan.screen)
+    assert plan.next(belief(), NO_READINGS) == operation_step(
+        operation, belief(), uisim, plan.screen
+    )
+
+
+def test_shift_plan_on_its_goal_is_not_valid():
+    uisim = FakeUiSim()
+    plan = UiShiftPlan(LIST.screen, uisim, BfsUiSearch(uisim), (2340, 1080))
+
+    assert not plan.still_valid(belief(), NO_READINGS)
+
+
+def test_shift_plan_without_a_path_to_its_goal_raises_an_unreachable_goal():
+    uisim = FakeUiSim()
+    plan = UiShiftPlan(PREP.screen, uisim, BfsUiSearch(uisim), (2340, 1080))
+
+    with pytest.raises(UnreachableGoal) as raised:
+        plan.still_valid(belief(), NO_READINGS)
+
+    assert raised.value.goal is PREP.screen

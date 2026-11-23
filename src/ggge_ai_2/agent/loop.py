@@ -8,7 +8,14 @@ from threading import Event
 from ggge_ai_2.actuator.contract import Actuator, Dispatch, Gesture, GestureBlocked, Key, Tap
 from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiSource
 from ggge_ai_2.agent.clock import Instant, now
-from ggge_ai_2.agent.contract import Evidence, MapTap, Plan, PlanController, Step
+from ggge_ai_2.agent.contract import (
+    Evidence,
+    MapTap,
+    Plan,
+    PlanController,
+    Step,
+    UnreachableGoal,
+)
 from ggge_ai_2.agent.map_reading_history import MapReadingHistory
 from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
 from ggge_ai_2.agent.ui_steps import screen_history
@@ -104,18 +111,30 @@ class Agent[P: Plan]:
                 mismatches = mismatches + 1 if matched is False else 0
             effect_failed = mismatches >= MISMATCH_LIMIT
 
-            plan_invalid = plan is not None and not plan.still_valid(self.belief, evidence)
+            try:
+                plan_invalid = plan is not None and not plan.still_valid(self.belief, evidence)
 
-            if plan is None or effect_failed or plan_invalid:
-                if plan is not None:
-                    history.append(self.plan_controller.review(plan, self.belief))
-                plan = self.plan_controller.think(self.belief, evidence, history)
-                mismatches = 0
-                if plan is None:
-                    self._record(predicted, matched, None)
-                    return RunResult.HALTED
+                if plan is None or effect_failed or plan_invalid:
+                    if plan is not None:
+                        history.append(self.plan_controller.review(plan, self.belief))
+                    plan = self.plan_controller.think(self.belief, evidence, history)
+                    mismatches = 0
+                    if plan is None:
+                        self._record(predicted, matched, None)
+                        return RunResult.HALTED
 
-            step = plan.next(self.belief, evidence)
+                step = plan.next(self.belief, evidence)
+            except UnreachableGoal as unreachable:
+                log.error(
+                    "no path to the goal",
+                    extra={
+                        "goal": unreachable.goal,
+                        "believed_ui": unreachable.belief.ui,
+                        "history": screen_history(unreachable.belief),
+                    },
+                )
+                self._record(predicted, matched, None)
+                return RunResult.HALTED
             try:
                 self.guard(step, self.belief)
             except UnreadableScreen as unreadable:

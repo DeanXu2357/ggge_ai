@@ -8,7 +8,7 @@ from enum import StrEnum
 from random import Random
 
 from ggge_ai_2.agent.belief import Belief, UiSource
-from ggge_ai_2.agent.contract import Evidence, Plan, Step
+from ggge_ai_2.agent.contract import Evidence, Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPlan,
     PassingWaitPlan,
@@ -16,10 +16,11 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.stage_survey import differences, stage_data
-from ggge_ai_2.agent.ui_steps import first_move, operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import any_operation, operation_step, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData, StageStore
+from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ class StageSurvey:
 class StagePlan:
     goal: UiScreen
     uisim: UiSim
+    search: UiSearch
     screen: tuple[int, int]
     auto_off: AutoOffPlan
     tap_to_continue: TapToContinuePlan
@@ -122,16 +124,20 @@ class StagePlan:
             if self.fallback:
                 return operations.get(FALLBACK_WEAPON_BUTTON)
             return operations.get(GREEDY_BUTTONS[screen])
-        if screen is self.goal:
-            return None
-        move = first_move(self.uisim, belief.ui, screen_history(belief), self.goal)
-        return None if move is None else move[0]
+        match self.search.first_move(belief.ui, screen_history(belief), self.goal, any_operation):
+            case UiMove(operation):
+                return operation
+            case AlreadyAtGoal():
+                return None
+            case Unreachable():
+                raise UnreachableGoal(belief, self.goal)
 
 
 @dataclass(frozen=True)
 class StagePlanController:
     goal: UiScreen
     uisim: UiSim
+    search: UiSearch
     screen: tuple[int, int]
     stage_survey: StageSurvey | None = None
 
@@ -165,6 +171,7 @@ class StagePlanController:
         plan = StagePlan(
             self.goal,
             self.uisim,
+            self.search,
             self.screen,
             auto_off,
             TapToContinuePlan(self.screen),
@@ -210,7 +217,7 @@ class StagePlanController:
                 return StageEntry.PASSED, None
             start = len(evidence.map_readings)
             sync = MapSyncPlanner(
-                setup.stage, start, setup.geometry, self.uisim, self.screen, setup.rng
+                setup.stage, start, setup.geometry, self.uisim, self.search, self.screen, setup.rng
             )
             return StageEntry.PASSED, sync
         return entry, None
