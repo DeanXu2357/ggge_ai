@@ -1,0 +1,111 @@
+<title>stages.json 轉移圖</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: one reading column for the tables, full-width scroll boxes for the diagrams. */
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --fg: #1c2330;
+    --muted: #5b6577;
+    --line: #d9dee6;
+    --accent: #2f7ef5;
+    --added: #1f8a4c;
+    --removed: #d0383d;
+    --changed: #2f7ef5;
+    --same: #7a8496;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --font-code: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12161d; --panel: #1a2029; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3441;
+      --accent: #5a9bff; --added: #3fbf74; --removed: #ff6b6f; --changed: #5a9bff; --same: #8a94a6;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12161d; --panel: #1a2029; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3441;
+    --accent: #5a9bff; --added: #3fbf74; --removed: #ff6b6f; --changed: #5a9bff; --same: #8a94a6;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.6;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 32px 48px;
+  }
+  main { display: grid; gap: 40px; max-width: 1200px; margin: 0 auto; }
+  header { display: grid; gap: 8px; }
+  h1 { font-size: 1.75rem; margin: 0; text-wrap: balance; }
+  h2 { font-size: 1.2rem; margin: 0 0 12px; text-wrap: balance; }
+  p { margin: 0; color: var(--muted); max-width: 70ch; }
+  code { font-family: var(--font-code); font-size: 0.85em; overflow-wrap: anywhere; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 0.9rem; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .swatch { display: inline-block; width: 28px; height: 0; border-top: 3px solid var(--accent); }
+  .swatch.dash { border-top: 2px dashed var(--muted); }
+  .box { display: inline-block; width: 18px; height: 12px; border: 3px solid var(--fg); border-radius: 2px; }
+  .box.outside { border: 2px dashed var(--removed); }
+  .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 0.9rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 0.8rem; letter-spacing: 0.04em; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 500; border: 1px solid currentColor; white-space: nowrap; }
+  .pill.added { color: var(--added); }
+  .pill.removed { color: var(--removed); }
+  .pill.changed { color: var(--changed); }
+  .pill.same { color: var(--same); }
+  ul.outside { margin: 0; padding-left: 20px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .diagram pre { margin: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+<main>
+  <header>
+    <h1>stages.json 轉移圖</h1>
+    <p>第一版群組改動，還沒提交。和 <code>{{BASE}}</code> 比較，有 {{CHANGED}} 條轉移是新增的或改了目標。只畫模型範圍（<code>UiScreen</code>）內的畫面出發的轉移，過場已經展開。</p>
+    <div class="legend">
+      <span><i class="swatch"></i>這次新增或改了目標的轉移</span>
+      <span><i class="swatch dash"></i>遊戲決定的轉移（<code>game_to</code>）</span>
+      <span><i class="box"></i>群組的入口畫面</span>
+      <span><i class="box outside"></i>模型外的畫面</span>
+      <span>箭頭指到群組框：按鈕用 <code>to_group</code></span>
+    </div>
+  </header>
+  <section>
+    <h2>改動的按鈕</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>狀態</th><th>按鈕</th><th>原本的目標</th><th>現在的目標</th></tr></thead>
+        <tbody>
+{{BUTTON_ROWS}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section>
+    <h2>群組</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>狀態</th><th>群組</th><th>entry</th><th>inside</th><th>recall_entry</th></tr></thead>
+        <tbody>
+{{GROUP_ROWS}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section>
+    <h2>指到模型外的轉移</h2>
+    <p>建模檢查會報出這些轉移。</p>
+    <ul class="outside">
+{{OUTSIDE_ROWS}}
+    </ul>
+  </section>
+{{DIAGRAMS}}
+</main>
