@@ -91,6 +91,7 @@
         {"element": "unit_detail_box_pilot_skills"},
         {"element": "unit_detail_box_pilot_abilities"}
       ],
+      "reading_blocks": ["mech_condition", "pilot_condition"],
       "note": "The buttons also match the other tabs of the unit detail and 'mech_normal_info'. The title also matches the other tabs. Only the blocks are particular to the summary tab."
     },
     {
@@ -102,7 +103,8 @@
         {"element": "unit_detail_pilot_card"},
         {"element": "unit_detail_tabs", "content": "state"},
         {"element": "unit_detail_bottom", "content": "close"}
-      ]
+      ],
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
     },
     {
       "screen": "unit_detail_action",
@@ -113,7 +115,8 @@
         {"element": "unit_detail_pilot_card"},
         {"element": "unit_detail_tabs", "content": "action"},
         {"element": "unit_detail_bottom", "content": "close"}
-      ]
+      ],
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
     },
     {
       "screen": "unit_detail_ability",
@@ -124,7 +127,8 @@
         {"element": "unit_detail_pilot_card"},
         {"element": "unit_detail_tabs", "content": "ability"},
         {"element": "unit_detail_bottom", "content": "close"}
-      ]
+      ],
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
     },
     {
       "screen": "unit_detail_state_roster",
@@ -135,7 +139,8 @@
         {"element": "unit_detail_pilot_card"},
         {"element": "unit_detail_tabs", "content": "state"},
         {"element": "unit_detail_bottom", "content": "roster"}
-      ]
+      ],
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
     }
   ]
 }

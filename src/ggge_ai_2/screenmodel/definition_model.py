@@ -30,6 +30,7 @@ class DefinitionScreenModel:
             unit_list=_unit_list(elements) if found is not None and found.unit_list else None,
             occlusion=tuple(seen.box for seen in elements),
             map=None if found is None else found.map,
+            reading_blocks=frozenset() if found is None else found.reading_blocks,
         )
 
 

@@ -82,6 +82,14 @@ class ModelUnitList(StrEnum):
     CLOSED = "closed"
 
 
+class ModelReadingBlock(StrEnum):
+    TOTAL_POWER = "total_power"
+    MECH_CONDITION = "mech_condition"
+    PILOT_CONDITION = "pilot_condition"
+    MECH_PARAMETERS = "mech_parameters"
+    PILOT_PARAMETERS = "pilot_parameters"
+
+
 @dataclass(frozen=True)
 class SeenElement:
     element: ModelElement
@@ -105,6 +113,7 @@ class ScreenJudgment:
     unit_list: ModelUnitList | None
     occlusion: tuple[Rect, ...]
     map: MapRequest | None
+    reading_blocks: frozenset[ModelReadingBlock]
 
 
 class ScreenModel(Protocol):

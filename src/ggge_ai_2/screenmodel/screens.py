@@ -5,12 +5,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelScreen
+from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelReadingBlock, ModelScreen
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 
 SCREENS = Path(__file__).resolve().parents[3] / "assets" / "screen_model" / "screens.json"
 FLAGS = ("phase", "auto", "unit_list")
-SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "note"})
+SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "reading_blocks", "note"})
 NEED_KEYS = frozenset({"element", "content"})
 MAP_KEYS = frozenset({"chevrons"})
 
@@ -32,6 +32,7 @@ def load_definitions(path: Path) -> tuple[ScreenDefinition, ...]:
 def check_screens(data: Raw) -> None:
     screens = {screen.value for screen in ModelScreen}
     elements = {element.value for element in ModelElement}
+    reading_blocks = {block.value for block in ModelReadingBlock}
     names: list[str] = []
     problems: list[str] = []
     for raw in data["screens"]:
@@ -60,6 +61,22 @@ def check_screens(data: Raw) -> None:
             raw["map"].keys() != MAP_KEYS or not isinstance(raw["map"]["chevrons"], bool)
         ):
             problems.append(f"{name}: 'map' needs only 'chevrons', true or false")
+        blocks = raw.get("reading_blocks", [])
+        # isinstance on 'blocks' would narrow it to a list of unknown items, which pyright
+        # strict rejects. The check reads the key again so that 'blocks' stays Any.
+        if not isinstance(raw.get("reading_blocks", []), list):
+            problems.append(f"{name}: 'reading_blocks' is not a list")
+        else:
+            problems += [
+                f"{name}: '{block}' is not a ModelReadingBlock"
+                for block in blocks
+                if block not in reading_blocks
+            ]
+            problems += [
+                f"{name}: '{block}' is in 'reading_blocks' more than one time"
+                for block in sorted(set(blocks))
+                if blocks.count(block) > 1
+            ]
     problems += [
         f"'{name}' has more than one definition"
         for name in sorted(screens)
@@ -83,4 +100,7 @@ def _definition(raw: Raw) -> ScreenDefinition:
         auto=raw.get("auto", False),
         unit_list=raw.get("unit_list", False),
         map=None if "map" not in raw else MapRequest(chevrons=raw["map"]["chevrons"]),
+        reading_blocks=frozenset(
+            ModelReadingBlock(block) for block in raw.get("reading_blocks", ())
+        ),
     )

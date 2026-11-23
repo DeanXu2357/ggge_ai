@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelScreen
+from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelReadingBlock, ModelScreen
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 from ggge_ai_2.screenmodel.screens import (
     SCREENS,
@@ -16,6 +16,7 @@ from ggge_ai_2.screenmodel.screens import (
 
 OVERVIEW = ModelScreen.PLAYER_PHASE_OVERVIEW
 PREVIEW = ModelScreen.BATTLE_INFO_PREVIEW
+SUMMARY = ModelScreen.UNIT_DETAIL_SUMMARY
 
 
 def _screen(screen: ModelScreen | str, **fields: Any) -> dict[str, Any]:
@@ -49,6 +50,17 @@ def test_a_screen_becomes_a_definition_with_its_needs_and_flags() -> None:
         ),
         ScreenDefinition(PREVIEW, (Need(ModelElement.TURN_BOX),)),
     )
+
+
+def test_a_screen_lists_the_reading_blocks_that_it_shows() -> None:
+    raw = _screen(SUMMARY, reading_blocks=["mech_condition", "pilot_condition"])
+
+    [definition] = definitions_from_screens({"screens": [raw]})
+
+    assert definition.reading_blocks == {
+        ModelReadingBlock.MECH_CONDITION,
+        ModelReadingBlock.PILOT_CONDITION,
+    }
 
 
 def test_check_lists_names_that_the_model_does_not_define() -> None:
@@ -88,6 +100,22 @@ def test_check_rejects_unknown_keys_and_values_of_the_wrong_type() -> None:
         "player_phase_overview: 'auto' is not true or false",
         "player_phase_overview: 'map' needs only 'chevrons', true or false",
         "battle_info_preview: has no needs",
+    )
+
+
+def test_check_rejects_reading_blocks_that_are_unknown_repeated_or_not_a_list() -> None:
+    data = _every_screen(
+        _screen(SUMMARY, reading_blocks=["mech_condition", "mech_status", "mech_condition"]),
+        _screen(PREVIEW, reading_blocks="total_power"),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "unit_detail_summary: 'mech_status' is not a ModelReadingBlock",
+        "unit_detail_summary: 'mech_condition' is in 'reading_blocks' more than one time",
+        "battle_info_preview: 'reading_blocks' is not a list",
     )
 
 

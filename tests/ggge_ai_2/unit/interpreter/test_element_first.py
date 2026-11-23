@@ -65,6 +65,7 @@ OVERVIEW = ScreenJudgment(
     ModelUnitList.CLOSED,
     ((150, 5, 800, 112), (195, 960, 1240, 1020)),
     MapRequest(chevrons=True),
+    frozenset(),
 )
 EMPTY_READING = MapReading({}, frozenset(), (), {}, {}, None, None)
 
@@ -140,6 +141,7 @@ def test_gives_no_situation_and_reads_no_map_when_the_screen_model_judges_no_scr
         None,
         (),
         None,
+        frozenset(),
     )
 
     assert _interpreter(MockScreenModel(undecided), parser).interpret(FRAME, frozenset()) is None
@@ -166,6 +168,7 @@ def test_reads_no_map_when_the_screen_model_asks_for_none() -> None:
         None,
         (),
         None,
+        frozenset(),
     )
 
     situation = _interpreter(MockScreenModel(prep), parser).interpret(FRAME, frozenset())
