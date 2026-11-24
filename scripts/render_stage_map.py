@@ -25,14 +25,14 @@ import cv2
 import numpy as np
 
 from analyze_run import STAGES, NullDomain, Replay, replay_step
-from ggge_ai_2.agent.belief import Belief, MapReadingRecord, UiBasis, UiSource
+from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.border import read_border
-from ggge_ai_2.mapparser.contract import CellReading, ViewCell
+from ggge_ai_2.mapparser.contract import CellReading, MapReading, ViewCell
 from ggge_ai_2.mapparser.lattice import read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
@@ -86,10 +86,10 @@ def main() -> int:
         UiBasis(UiSource.SEEN, None),
         NullDomain(),
         None,
-        map_readings=tuple(replay.records),
+        history=tuple(replay.records),
     )
     judgment = planner.judgment(surveyed)
-    records = replay.records[planner.start :]
+    records = [record for record in replay.records if record.still.frame_seq > planner.start]
     # Warning: '_record_taps' is private to the planner. The script reads it only to give each
     # view the tap number that the survey gave it.
     taps = planner._record_taps  # pyright: ignore[reportPrivateUsage]
@@ -130,7 +130,7 @@ def main() -> int:
     if args.views:
         for member in sorted(placement):
             dx, dy = placement[member]
-            cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in records[member].reading.units)
+            cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in map_of(records[member]).units)
             print(
                 records[member].still.frame_seq,
                 "shift",
@@ -143,7 +143,12 @@ def main() -> int:
     return 0
 
 
-def add_last_reading(run_dir: Path, rows: list[Row], records: list[MapReadingRecord]) -> None:
+def map_of(record: Sensed) -> MapReading:
+    assert record.map is not None, "the replay keeps only senses with a map"
+    return record.map
+
+
+def add_last_reading(run_dir: Path, rows: list[Row], records: list[Sensed]) -> None:
     """Add the reading on which the survey ended. The survey ends in 'still_valid', and no
     'next' call traces that reading, so it is read again from its kept frame."""
     saved = next((i for i, row in enumerate(rows) if row["message"] == "stage data saved"), None)
@@ -164,13 +169,13 @@ def add_last_reading(run_dir: Path, rows: list[Row], records: list[MapReadingRec
         return
     still = StillWindow(sense["still_since"], sense["still_until"], seq)
     records.append(
-        MapReadingRecord(still, map_reading(situation.map), situation.phase, situation.turn)
+        Sensed(still, phase=situation.phase, turn=situation.turn, map=map_reading(situation.map))
     )
 
 
 def paste(
     run_dir: Path,
-    records: list[MapReadingRecord],
+    records: list[Sensed],
     placement: dict[int, tuple[int, int]],
     width: int,
     height: int,
@@ -187,7 +192,7 @@ def paste(
         view, to_lattice = found
         dx, dy = placement[member]
         count = 0
-        for cell, seen in record.reading.cells.items():
+        for cell, seen in map_of(record).cells.items():
             x, y = cell[0] + dx, cell[1] + dy
             if (
                 seen is CellReading.UNREADABLE

@@ -1,8 +1,8 @@
 """A probe on 'Plan.next' that logs its input and its output at the DEBUG level.
 
-The judgment of mapgeom is a function of the map readings of the belief, so the log is enough
-to replay it offline. The map readings only grow, so each input keeps only the newest one. The
-values are in the JSON form of 'trace_json'.
+The judgment of mapgeom is a function of the senses with a map in the history of the belief,
+so the log is enough to replay it offline. The history only grows, so each input keeps only the
+newest sense with a map. The values are in the JSON form of 'trace_json'.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def traced[P](
         if not log.isEnabledFor(logging.DEBUG):
             return next_step(plan, belief)
         name = type(plan).__name__
-        records = belief.map_readings
+        records = [sensed for sensed in belief.history if sensed.map is not None]
         log.debug(
             "plan input",
             extra={

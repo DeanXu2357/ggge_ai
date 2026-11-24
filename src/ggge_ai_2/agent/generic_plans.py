@@ -93,6 +93,9 @@ class AutoOffPlan:
         )
 
     def next(self, belief: Belief) -> Step:
+        # Warning: this assert depends on the sense step of the loop, not on the belief contract.
+        # A plan must not know how the loop fills the belief. Do not copy this pattern. Remove
+        # it when the belief contract states the time of the belief.
         assert belief.as_of is not None, "the main loop plans only on a sensed belief"
         if (
             self._phase is AutoOffPhase.PENDING

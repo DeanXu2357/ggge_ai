@@ -13,9 +13,9 @@ import pytest
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
 from ggge_ai_2.agent.belief import (
     Belief,
-    MapReadingRecord,
     Passing,
     ScreenLock,
+    Sensed,
     UiBasis,
     UiSource,
 )
@@ -149,15 +149,13 @@ class MockInterpreter:
 class ScriptedPlan:
     steps: list[Step]
     valid: list[bool] = field(default_factory=list)
-    given: list[tuple[MapReadingRecord, ...]] = field(
-        default_factory=list[tuple[MapReadingRecord, ...]]
-    )
+    given: list[tuple[Sensed, ...]] = field(default_factory=list[tuple[Sensed, ...]])
 
     def still_valid(self, belief: Belief) -> bool:
         return self.valid.pop(0) if self.valid else True
 
     def next(self, belief: Belief) -> Step:
-        self.given.append(belief.map_readings)
+        self.given.append(belief.history)
         return self.steps.pop(0)
 
 
@@ -167,9 +165,7 @@ class ScriptedController:
     goals: list[bool]
     checked: list[Belief] = field(default_factory=list)
     thought: list[tuple[Belief, tuple[object, ...]]] = field(default_factory=list)
-    given: list[tuple[MapReadingRecord, ...]] = field(
-        default_factory=list[tuple[MapReadingRecord, ...]]
-    )
+    given: list[tuple[Sensed, ...]] = field(default_factory=list[tuple[Sensed, ...]])
     reviewed: list[Plan] = field(default_factory=list)
 
     def goal_reached(self, belief: Belief) -> bool:
@@ -178,7 +174,7 @@ class ScriptedController:
 
     def think(self, belief: Belief, history: Sequence[object]) -> Plan | None:
         self.thought.append((belief, tuple(history)))
-        self.given.append(belief.map_readings)
+        self.given.append(belief.history)
         return self.plans.pop(0)
 
     def review(self, plan: Plan, belief: Belief) -> object:
@@ -240,16 +236,17 @@ def test_every_map_of_a_situation_goes_into_the_history_with_its_phase_and_turn(
 
     assert agent.run() is RunResult.DONE
     assert [
-        (record.still, record.reading, record.phase, record.turn)
-        for record in agent.belief.map_readings
+        (record.still, record.map, record.phase, record.turn)
+        for record in agent.belief.history
+        if record.map is not None
     ] == [(window(2, 11.0), READING, Phase.PLAYER, 3)]
 
 
-def readings(records: tuple[MapReadingRecord, ...]) -> list[tuple[StillWindow, MapReading]]:
-    return [(record.still, record.reading) for record in records]
+def readings(records: tuple[Sensed, ...]) -> list[tuple[StillWindow, MapReading | None]]:
+    return [(record.still, record.map) for record in records if record.map is not None]
 
 
-def test_the_plan_gets_the_map_readings_up_to_this_cycle_in_the_belief():
+def test_the_plan_gets_the_history_up_to_this_cycle_in_the_belief():
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 21.0)])
     shows = dict.fromkeys(range(1, 4), Screen.PLAYER_PHASE_OVERVIEW)
     plan = ScriptedPlan([step(), step()])
@@ -261,7 +258,7 @@ def test_the_plan_gets_the_map_readings_up_to_this_cycle_in_the_belief():
     assert [readings(records) for records in plan.given] == [[], [(window(2, 11.0), READING)]]
 
 
-def test_think_gets_the_map_readings_up_to_this_cycle_in_the_belief():
+def test_think_gets_the_history_up_to_this_cycle_in_the_belief():
     plan = ScriptedPlan([step()], valid=[False])
     controller = ScriptedController([plan, None], goals=[False, False])
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
@@ -283,7 +280,7 @@ def test_sense_asks_the_fallback_when_the_interpreter_recognizes_no_screen():
     sensed = make_agent(stream, {}, ScriptedController([], goals=[]), fallback=fallback).sense()
 
     assert sensed is not None
-    assert sensed.observed is not None and sensed.observed.screen is UiScreen.SORTIE_PREP
+    assert sensed.screen is UiScreen.SORTIE_PREP
 
 
 def test_sense_does_not_ask_the_fallback_when_the_interpreter_recognizes_the_screen():
@@ -307,7 +304,7 @@ def test_sense_settles_on_the_second_of_two_equal_interpretations(
 
     assert sensed is not None
     assert sensed.still == StillWindow(1.4, 1.8, 3)
-    assert sensed.observed is not None and sensed.observed.screen is UiScreen.SORTIE_PREP
+    assert sensed.screen is UiScreen.SORTIE_PREP
     [unsettled] = logged(caplog, "sense unsettled")
     assert unsettled.__dict__["frame_seq"] == 2
     assert unsettled.__dict__["first"] == (Screen.STORY_STAGE_LIST, None)
@@ -326,7 +323,7 @@ def test_different_auto_values_do_not_settle():
 
     assert sensed is not None
     assert sensed.still == StillWindow(1.4, 1.8, 3)
-    assert sensed.observed is not None and sensed.observed.auto is UiAutoMode.SEMI
+    assert sensed.auto is UiAutoMode.SEMI
 
 
 def test_stop_request_during_unsettled_frames_ends_the_loop():
@@ -354,7 +351,10 @@ def test_lock_screen_reaches_the_belief_as_a_screen_lock():
 
     assert agent.run() is RunResult.DONE
     assert controller.checked[0] == replace(
-        start(), screen_lock=ScreenLock.ICON, as_of=window(1, 1.0)
+        start(),
+        screen_lock=ScreenLock.ICON,
+        as_of=window(1, 1.0),
+        history=(Sensed(window(1, 1.0), screen_lock=ScreenLock.ICON),),
     )
 
 
@@ -366,8 +366,8 @@ def test_sense_reports_a_pass_through_frame_as_passing_and_not_as_a_screen():
     clear, loading = agent.sense(), agent.sense()
 
     assert clear is not None and loading is not None
-    assert (clear.passing, clear.observed) == (Passing.TAP_TO_CONTINUE, None)
-    assert (loading.passing, loading.observed) == (Passing.WAIT, None)
+    assert (clear.passing, clear.screen) == (Passing.TAP_TO_CONTINUE, None)
+    assert (loading.passing, loading.screen) == (Passing.WAIT, None)
 
 
 def test_passing_cycle_keeps_the_earlier_prediction_for_the_next_screen(

@@ -6,7 +6,6 @@ from ggge_ai_2.agent.belief import (
     Belief,
     Passing,
     ScreenLock,
-    SeenScreen,
     Sensed,
     UiBasis,
     UiSource,
@@ -24,7 +23,9 @@ def window(seq: int) -> StillWindow:
 
 
 def sensed(seq: int, observed: UiState | None = None) -> Sensed:
-    return Sensed(window(seq), observed, None)
+    if observed is None:
+        return Sensed(window(seq))
+    return Sensed(window(seq), observed.screen, auto=observed.auto, unit_list=observed.unit_list)
 
 
 def start(ui: UiState = UiState(UiScreen.STAGE_CHOSEN)) -> Belief:
@@ -50,10 +51,12 @@ def test_unreadable_frames_keep_the_ui_and_the_first_lost_frame():
 
 def test_locked_frame_records_the_lock_and_keeps_the_rest_of_the_belief():
     seen = start().update(sensed(1, UiState(UiScreen.STORY_STAGE_LIST)))
-    lock = Sensed(window(2), None, None, ScreenLock.ICON)
+    lock = Sensed(window(2), screen_lock=ScreenLock.ICON)
     locked = seen.update(lock)
 
-    assert locked == replace(seen, screen_lock=ScreenLock.ICON, as_of=window(2))
+    assert locked == replace(
+        seen, screen_lock=ScreenLock.ICON, as_of=window(2), history=(*seen.history, lock)
+    )
 
 
 def test_readable_frame_after_a_lock_clears_the_lock():
@@ -65,10 +68,12 @@ def test_readable_frame_after_a_lock_clears_the_lock():
 
 def test_passing_frame_records_the_passing_and_keeps_the_rest_of_the_belief():
     seen = start().update(sensed(1, UiState(UiScreen.STORY_STAGE_LIST)))
-    loading = Sensed(window(2), None, None, passing=Passing.WAIT)
+    loading = Sensed(window(2), passing=Passing.WAIT)
     passing = seen.update(loading)
 
-    assert passing == replace(seen, passing=Passing.WAIT, as_of=window(2))
+    assert passing == replace(
+        seen, passing=Passing.WAIT, as_of=window(2), history=(*seen.history, loading)
+    )
 
 
 def test_readable_frame_after_a_passing_frame_clears_the_passing():
@@ -79,19 +84,15 @@ def test_readable_frame_after_a_passing_frame_clears_the_passing():
     assert after.ui == LIST
 
 
-def test_seen_records_each_change_of_the_seen_screen_with_its_first_frame():
-    belief = start()
-    for seq, screen in (
-        (1, UiScreen.STORY_STAGE_LIST),
-        (2, UiScreen.STORY_STAGE_LIST),
-        (3, UiScreen.PLAYER_PHASE_OVERVIEW),
-        (4, UiScreen.STORY_STAGE_LIST),
-    ):
-        belief = belief.update(sensed(seq, UiState(screen)))
-    belief = belief.update(sensed(5))
-
-    assert belief.seen == (
-        SeenScreen(UiScreen.STORY_STAGE_LIST, 1),
-        SeenScreen(UiScreen.PLAYER_PHASE_OVERVIEW, 3),
-        SeenScreen(UiScreen.STORY_STAGE_LIST, 4),
+def test_every_sense_goes_into_the_history_in_time_order():
+    senses = (
+        sensed(1, LIST),
+        Sensed(window(2), screen_lock=ScreenLock.ICON),
+        Sensed(window(3), passing=Passing.WAIT),
+        sensed(4),
     )
+    belief = start()
+    for item in senses:
+        belief = belief.update(item)
+
+    assert belief.history == senses

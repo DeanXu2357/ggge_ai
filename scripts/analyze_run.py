@@ -28,7 +28,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.belief import Belief, MapReadingRecord, UiBasis, UiSource
+from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
@@ -59,7 +59,7 @@ class Replay:
     stage: str
     seed: int
     uisim: ChartUiSim
-    records: list[MapReadingRecord] = field(default_factory=lambda: list[MapReadingRecord]())
+    records: list[Sensed] = field(default_factory=lambda: list[Sensed]())
     planner: MapSyncPlanner | None = None
     gap: bool = False
 
@@ -159,30 +159,37 @@ def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
     return cycles
 
 
+def replay_history(screens: tuple[Sensed, ...], records: list[Sensed]) -> tuple[Sensed, ...]:
+    """Return the history of a belief from the trace. The trace keeps the changes of the screen
+    and the senses with a map, not every sense."""
+    return tuple(sorted([*screens, *records], key=lambda sensed: sensed.still.frame_seq))
+
+
 def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     count, newest = given["readings"], given["newest"]
     if newest is not None and count == len(replay.records) + 1:
         replay.records.append(decode_record(newest))
     elif newest is not None and count != len(replay.records):
         replay.gap = True
+    ui, as_of = decode_ui(given["belief"])
     if replay.planner is None:
+        # The first traced input is the frame that started the survey.
+        assert as_of is not None, "the main loop plans only on a sensed belief"
         replay.planner = MapSyncPlanner(
             replay.stage,
-            count,
+            as_of.frame_seq,
             StitchMapGeometry(),
             replay.uisim,
             BfsUiSearch(replay.uisim),
             SCREEN,
             Random(replay.seed),
         )
-    ui, as_of = decode_ui(given["belief"])
     belief = Belief(
         ui,
         UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
         NullDomain(),
         as_of,
-        seen=decode_seen(given["belief"]),
-        map_readings=tuple(replay.records),
+        history=replay_history(decode_seen(given["belief"]), replay.records),
     )
     step = replay.planner.next(belief)
     judgment = replay.planner.judgment(belief)
@@ -287,8 +294,8 @@ def flag(cycles: list[Row]) -> None:
             reading = cycle["_reading"]
             mark = (
                 None
-                if reading is None or reading.reading.tap_mark is None
-                else list(reading.reading.tap_mark.cell)
+                if reading is None or reading.map is None or reading.map.tap_mark is None
+                else list(reading.map.tap_mark.cell)
             )
             if mark != tapped:
                 flags.append(
@@ -299,7 +306,7 @@ def flag(cycles: list[Row]) -> None:
 def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
     """Draw the units, the tap mark and the gesture of the cycle on its frame. The full frame
     of --keep-frames is used when it is there, else the small frame of the cycle line."""
-    record: MapReadingRecord | None = cycle.pop("_reading", None)
+    record: Sensed | None = cycle.pop("_reading", None)
     image = cv2.imread(str(run_dir / "stream" / f"{cycle['frame_seq']:06d}.png"))
     if image is None:
         image = cv2.imread(str(run_dir / "frames" / cycle["frame"]))
@@ -316,8 +323,12 @@ def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
         points = np.array([at(corner) for corner in corners], np.int32)
         cv2.polylines(image, [points], True, color, max(1, round(width * scale)))
 
-    if record is not None and record.still.frame_seq == cycle["frame_seq"]:
-        reading = record.reading
+    if (
+        record is not None
+        and record.map is not None
+        and record.still.frame_seq == cycle["frame_seq"]
+    ):
+        reading = record.map
         for unit in reading.units:
             place = reading.places.get(unit.pos)
             if place is not None:

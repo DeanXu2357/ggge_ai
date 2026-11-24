@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from ggge_ai_2.agent.belief import Belief, MapReadingRecord, UiBasis, UiSource
+from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.trace_json import decode_record, decode_ui
@@ -34,13 +34,11 @@ def belief() -> Belief:
         ui_basis=UiBasis(UiSource.SEEN),
         domain=FakeDomain(),
         as_of=StillWindow(1.0, 2.0, 7),
-        map_readings=(RECORD,),
+        history=(RECORD,),
     )
 
 
-RECORD = MapReadingRecord(
-    StillWindow(1.0, 2.0, 7), MapReading({}, frozenset(), (), {}, {}, None, None), None, None
-)
+RECORD = Sensed(StillWindow(1.0, 2.0, 7), map=MapReading({}, frozenset(), (), {}, {}, None, None))
 
 
 def test_the_trace_logs_the_input_and_the_output_of_next(caplog: pytest.LogCaptureFixture):

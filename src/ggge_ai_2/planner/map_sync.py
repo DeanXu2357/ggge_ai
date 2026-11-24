@@ -6,7 +6,7 @@ from random import Random
 from typing import ClassVar
 
 from ggge_ai_2.actuator.contract import Rect, ScreenPoint, Swipe
-from ggge_ai_2.agent.belief import Belief, MapReadingRecord
+from ggge_ai_2.agent.belief import Belief, Sensed
 from ggge_ai_2.agent.contract import MapTap, Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step, screen_history
@@ -73,7 +73,8 @@ class MapSyncPlanner:
     SWIPE_JITTER: ClassVar[int] = 125
 
     stage: str
-    # The number of map readings in the belief before the survey.
+    # The frame number of the belief that started the survey. The survey reads only the
+    # senses of later frames.
     start: int
     geometry: MapGeometry
     uisim: UiSim
@@ -98,11 +99,11 @@ class MapSyncPlanner:
         return _finished(self.judgment(belief))
 
     def judgment(self, belief: Belief) -> MapJudgment | None:
-        records = belief.map_readings[self.start :]
-        # The map readings only grow, so their count names them. The loop asks 'still_valid'
+        records = self._surveyed(belief)
+        # The surveyed senses only grow, so their count names them. The loop asks 'still_valid'
         # and 'next' on one belief in each cycle, and a judgment joins every view again.
         while len(self._record_taps) < len(records):
-            mark = records[len(self._record_taps)].reading.tap_mark
+            mark = _map(records[len(self._record_taps)]).tap_mark
             if self._pending_tap is not None:
                 cell, tap = self._pending_tap
                 self._pending_tap = None
@@ -118,6 +119,9 @@ class MapSyncPlanner:
 
     @traced
     def next(self, belief: Belief) -> Step:
+        # Warning: this assert depends on the sense step of the loop, not on the belief contract.
+        # A plan must not know how the loop fills the belief. Do not copy this pattern. Remove
+        # it when the belief contract states the time of the belief.
         assert belief.as_of is not None, "the main loop plans only on a sensed belief"
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
@@ -139,13 +143,16 @@ class MapSyncPlanner:
             )
             if toggle is not None:
                 return operation_step(toggle, belief, self.uisim, self.screen)
-        records = belief.map_readings[self.start :]
+        records = self._surveyed(belief)
+        # Warning: this check depends on the sense step of the loop: it compares the newest
+        # sense with the time of the belief. Do not copy this pattern. Replace it when the
+        # belief contract tells whether the newest sense shows a map.
         if not records or records[-1].still != belief.as_of:
             return WAIT
         judgment = self.judgment(belief)
         if judgment is None:
             return WAIT
-        latest = records[-1].reading
+        latest = _map(records[-1])
         if judgment.current is None:
             if self._last_drag is None:
                 return WAIT
@@ -183,6 +190,13 @@ class MapSyncPlanner:
         self._tapped_before_swipe = False
         drag = (-move[0] * self.CELL_PIXELS, -move[1] * self.CELL_PIXELS)
         return self._swipe(belief, latest, drag)
+
+    def _surveyed(self, belief: Belief) -> list[Sensed]:
+        return [
+            sensed
+            for sensed in belief.history
+            if sensed.map is not None and sensed.still.frame_seq > self.start
+        ]
 
     def _swipe(self, belief: Belief, latest: MapReading, drag: tuple[int, int]) -> Step:
         area = self.SWIPE_AREA
@@ -325,10 +339,15 @@ def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
     return unknown_briefs + unknown_control + open_sides + uncertain
 
 
-def view_of(record: MapReadingRecord, stage: str, tap: int | None = None) -> View:
+def _map(sensed: Sensed) -> MapReading:
+    assert sensed.map is not None, "the survey keeps only senses with a map"
+    return sensed.map
+
+
+def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
     """Return the view of the record. 'tap' is the number of the tap that put the mark of
     the reading, or None when the mark is not from a numbered tap."""
-    reading = record.reading
+    reading = _map(record)
     units: list[ViewUnit] = []
     # mapgeom joins whole units only. A cut unit shows whole in a view from another place.
     for unit in (unit for unit in reading.units if not unit.cropped):

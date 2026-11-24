@@ -193,7 +193,6 @@ class Agent[P: Plan]:
         screen_lock = None if situation is None else locks.get(situation.screen)
         passing = None if situation is None else PASSING_SCREENS.get(situation.screen)
         readable = screen_lock is None and passing is None
-        observed = _situation_to_ui(situation) if readable else None
         reading = None if situation is None or situation.map is None else map_reading(situation.map)
         self._reading = reading
         log.info(
@@ -206,14 +205,17 @@ class Agent[P: Plan]:
                 "recognized": situation is not None,
             },
         )
+        observed = _situation_to_ui(situation) if readable else None
         return Sensed(
             still,
-            observed,
-            reading,
-            screen_lock,
-            passing,
-            None if situation is None else situation.phase,
-            None if situation is None else situation.turn,
+            screen=None if observed is None else observed.screen,
+            screen_lock=screen_lock,
+            passing=passing,
+            auto=None if observed is None else observed.auto,
+            unit_list=None if observed is None else observed.unit_list,
+            phase=None if situation is None else situation.phase,
+            turn=None if situation is None else situation.turn,
+            map=reading,
         )
 
     def candidates(self, belief: Belief) -> frozenset[Screen]:
@@ -248,13 +250,7 @@ class Agent[P: Plan]:
         still = belief.as_of
         in_time = still is not None and still.since <= predicted.deadline
         same = any(
-            replace(
-                expected,
-                as_of=belief.as_of,
-                ui_basis=belief.ui_basis,
-                seen=belief.seen,
-                map_readings=belief.map_readings,
-            )
+            replace(expected, as_of=belief.as_of, ui_basis=belief.ui_basis, history=belief.history)
             == belief
             for expected in predicted.beliefs
         )

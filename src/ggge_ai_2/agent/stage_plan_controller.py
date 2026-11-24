@@ -213,7 +213,11 @@ class StagePlanController:
             stored = setup.store.load(setup.stage, setup.app_version)
             if stored is not None and not setup.resurvey:
                 return StageEntry.PASSED, None
-            start = len(belief.map_readings)
+            # Warning: the survey start depends on the sense step of the loop, not on the belief
+            # contract. The controller must not know how the loop fills the belief. Do not copy
+            # this pattern. Replace it when the belief contract gives a position in the history.
+            assert belief.as_of is not None, "the main loop thinks only on a sensed belief"
+            start = belief.as_of.frame_seq
             sync = MapSyncPlanner(
                 setup.stage, start, setup.geometry, self.uisim, self.search, self.screen, setup.rng
             )

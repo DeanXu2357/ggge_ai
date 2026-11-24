@@ -8,7 +8,7 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.agent.belief import Belief, MapReadingRecord, ScreenLock, UiBasis, UiSource
+from ggge_ai_2.agent.belief import Belief, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
 from ggge_ai_2.agent.stage_plan_controller import (
     StageEntry,
@@ -69,13 +69,13 @@ def still(at: float) -> StillWindow:
     return StillWindow(at - 0.5, at, int(at))
 
 
-def readings(*times: float) -> tuple[MapReadingRecord, ...]:
+def readings(*times: float) -> tuple[Sensed, ...]:
     empty = MapReading({}, frozenset(), (), {}, {}, None, None)
-    return tuple(MapReadingRecord(still(at), empty, None, None) for at in times)
+    return tuple(Sensed(still(at), map=empty) for at in times)
 
 
-def given(belief: Belief, readings: tuple[MapReadingRecord, ...]) -> Belief:
-    return replace(belief, map_readings=readings)
+def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
+    return replace(belief, history=history)
 
 
 def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
