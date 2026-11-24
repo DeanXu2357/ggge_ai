@@ -82,44 +82,65 @@ class MapSyncPlanner:
     screen: tuple[int, int]
     rng: Random
     _last_drag: tuple[int, int] | None = field(default=None, init=False)
-    _judged: tuple[int, MapJudgment | None] | None = field(default=None, init=False)
-    # The planner numbers each tap on an empty cell. The reading after the tap must show the
+    _judgment: MapJudgment | None = field(default=None, init=False)
+    # The planner numbers each tap on an empty cell. Each cycle sends one action, so only the
+    # sense right after the tap shows the effect of the tap alone. That sense must show the
     # mark on the tapped cell; then each later reading that shows a mark carries the number
-    # until the next tap moves the mark or a tap on an enemy removes it.
+    # until the next tap moves the mark, a tap on an enemy removes it, or a sense off the
+    # overview or without a map comes. The screens that select an action or a weapon open only
+    # after a tap on one of our units. A sense without a map is a screen that covers the map,
+    # such as the unit detail. It is not known if the mark stays after such screens, so the
+    # planner treats the mark as gone.
     _taps: int = field(default=0, init=False)
-    _pending_tap: tuple[tuple[int, int], int] | None = field(default=None, init=False)
+    # The tapped cell, the number of the tap, and the history index of the sense after it.
+    _pending_tap: tuple[tuple[int, int], int, int] | None = field(default=None, init=False)
     _live_tap: int | None = field(default=None, init=False)
+    _sensed: int = field(default=0, init=False)
     _record_taps: list[int | None] = field(default_factory=lambda: list[int | None](), init=False)
     _tapped_before_swipe: bool = field(default=False, init=False)
 
+    @property
+    def judgment(self) -> MapJudgment | None:
+        return self._judgment
+
     def still_valid(self, belief: Belief) -> bool:
-        return not self.finished(belief)
+        return not self.finished()
 
-    def finished(self, belief: Belief) -> bool:
-        return _finished(self.judgment(belief))
+    def finished(self) -> bool:
+        judgment = self._judgment
+        if judgment is None or not judgment.complete():
+            return False
+        return all(
+            unit.controllable is not None and (unit.controllable or _complete(unit.brief))
+            for unit in judgment.units.values()
+        )
 
-    def judgment(self, belief: Belief) -> MapJudgment | None:
-        records = self._surveyed(belief)
-        # The surveyed senses only grow, so their count names them. The loop asks 'still_valid'
-        # and 'next' on one belief in each cycle, and a judgment joins every view again.
-        while len(self._record_taps) < len(records):
-            mark = _map(records[len(self._record_taps)]).tap_mark
-            if self._pending_tap is not None:
-                cell, tap = self._pending_tap
+    def _judge(self, belief: Belief) -> None:
+        surveyed = len(self._record_taps)
+        while self._sensed < len(belief.history):
+            index, sensed = self._sensed, belief.history[self._sensed]
+            self._sensed += 1
+            mark = None if sensed.map is None else sensed.map.tap_mark
+            if self._pending_tap is not None and self._pending_tap[2] == index:
+                cell, tap, _ = self._pending_tap
                 self._pending_tap = None
                 self._live_tap = tap if mark is not None and mark.cell == cell else None
-            self._record_taps.append(None if mark is None else self._live_tap)
-        if self._judged is None or self._judged[0] != len(records):
-            views = [
-                view_of(record, self.stage, tap)
-                for record, tap in zip(records, self._record_taps, strict=True)
-            ]
-            self._judged = (len(records), self.geometry.judge(views))
-        return self._judged[1]
+            if sensed.screen is not OVERVIEW or sensed.map is None:
+                self._live_tap = None
+            if sensed.map is not None and sensed.still.frame_seq > self.start:
+                self._record_taps.append(None if mark is None else self._live_tap)
+        if len(self._record_taps) == surveyed:
+            return
+        views = [
+            view_of(record, self.stage, tap)
+            for record, tap in zip(self._surveyed(belief), self._record_taps, strict=True)
+        ]
+        self._judgment = self.geometry.judge(views)
 
     @traced
     def next(self, belief: Belief) -> Step:
-        if belief.ui is None:
+        self._judge(belief)
+        if belief.ui is None or self.finished():
             return WAIT
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
@@ -144,7 +165,7 @@ class MapSyncPlanner:
         records = self._surveyed(belief)
         if not records or records[-1].still != belief.current_still:
             return WAIT
-        judgment = self.judgment(belief)
+        judgment = self._judgment
         if judgment is None:
             return WAIT
         latest = _map(records[-1])
@@ -178,7 +199,7 @@ class MapSyncPlanner:
             cell = _mark_cell(latest, move)
             if cell is not None:
                 self._taps += 1
-                self._pending_tap = (cell, self._taps)
+                self._pending_tap = (cell, self._taps, len(belief.history))
                 self._tapped_before_swipe = True
                 band = danger_rects(self.uisim, belief, self.screen)
                 return Step("map_sync_tap_empty", MapTap(cell), band, self.TAP_DEADLINE, (belief,))
@@ -225,17 +246,6 @@ class MapSyncPlanner:
 # gesture.
 def _way_back(operation: Operation) -> bool:
     return operation.gesture is None or operation.name.endswith(("__back", "__close"))
-
-
-def _finished(judgment: MapJudgment | None) -> bool:
-    if judgment is None or judgment.uncertain:
-        return False
-    if judgment.columns.size() is None or judgment.rows.size() is None:
-        return False
-    return all(
-        unit.controllable is not None and (unit.controllable or _complete(unit.brief))
-        for unit in judgment.units.values()
-    )
 
 
 def _complete(brief: UnitBrief | None) -> bool:

@@ -164,7 +164,7 @@ def on(screen: UiScreen, at: float) -> Belief:
 
 
 def history(*readings: tuple[float, MapReading]) -> tuple[Sensed, ...]:
-    return tuple(Sensed(still(at), map=item) for at, item in readings)
+    return tuple(Sensed(still(at), OVERVIEW, map=item) for at, item in readings)
 
 
 def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
@@ -320,19 +320,28 @@ def test_with_every_visible_enemy_known_the_planner_swipes_toward_an_open_side()
 def test_a_survey_with_both_axes_closed_and_every_enemy_known_is_finished():
     done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
 
-    assert not planner().still_valid(given(on(OVERVIEW, 1.0), history((1.0, done))))
+    plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, done)))
+    plan.next(belief)
+
+    assert not plan.still_valid(belief)
 
 
 def test_a_survey_with_an_enemy_without_a_brief_is_not_finished():
     open_enemy = full_map((unit((1, 1), enemy_selected=True), unit((3, 2))), panel(6))
 
-    assert planner().still_valid(given(on(OVERVIEW, 1.0), history((1.0, open_enemy))))
+    plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, open_enemy)))
+    plan.next(belief)
+
+    assert plan.still_valid(belief)
 
 
 def test_a_survey_with_a_unit_of_unknown_control_is_not_finished():
     unknown = full_map((unit((1, 1), enemy_selected=True), unit((3, 2), None)), panel(7))
 
-    assert planner().still_valid(given(on(OVERVIEW, 1.0), history((1.0, unknown))))
+    plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, unknown)))
+    plan.next(belief)
+
+    assert plan.still_valid(belief)
 
 
 def test_in_the_enemy_turn_the_planner_waits_for_the_game_to_reach_the_overview():
@@ -369,10 +378,13 @@ def test_the_planner_judges_only_the_readings_after_the_survey_start():
     every_side = frozenset(Edge)
     before = board(4, 3, (unit((1, 1)), unit((0, 2))), every_side)
     after = board(4, 3, (unit((1, 1), enemy_selected=True),), every_side, enemy_panel=panel(8))
-    both = history((1.0, before), (2.0, after))
+    both = given(on(OVERVIEW, 2.0), history((1.0, before), (2.0, after)))
+    from_start, after_start = planner(start=0), planner(start=1)
+    from_start.next(both)
+    after_start.next(both)
 
-    assert planner(start=0).still_valid(given(on(OVERVIEW, 2.0), both))
-    assert not planner(start=1).still_valid(given(on(OVERVIEW, 2.0), both))
+    assert from_start.still_valid(both)
+    assert not after_start.still_valid(both)
 
 
 def test_the_planner_does_not_tap_the_selected_enemy_again():
@@ -462,13 +474,49 @@ def test_a_view_without_units_joins_by_the_mark_of_the_numbered_tap():
     moved = replace(moved, tap_mark=TapMarkReading((0, 1), None))
 
     swipe = plan.next(given(on(OVERVIEW, 2.0), history((1.0, start), (2.0, marked))))
-    judgment = plan.judgment(
-        given(on(OVERVIEW, 3.0), history((1.0, start), (2.0, marked), (3.0, moved)))
-    )
+    plan.next(given(on(OVERVIEW, 3.0), history((1.0, start), (2.0, marked), (3.0, moved))))
+    judgment = plan.judgment
 
     assert isinstance(swipe.gesture, Swipe)
     assert judgment is not None and judgment.current is not None
     assert view_of(record(marked), STAGE, 1).tap_mark == TapMark(tap.gesture.cell, 1)
+
+
+def test_a_mark_that_the_sense_right_after_the_tap_does_not_show_gets_no_number():
+    plan = planner()
+    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
+    tap = plan.next(given(on(OVERVIEW, 1.0), history((1.0, start))))
+    assert isinstance(tap.gesture, MapTap)
+    marked = replace(start, tap_mark=TapMarkReading(tap.gesture.cell, None))
+    moved = replace(board(6, 3), tap_mark=TapMarkReading((0, 1), None))
+    without_map = Sensed(still(2.0), OVERVIEW)
+    senses = (*history((1.0, start)), without_map, *history((3.0, marked)))
+
+    swipe = plan.next(given(on(OVERVIEW, 3.0), senses))
+    plan.next(given(on(OVERVIEW, 4.0), (*senses, *history((4.0, moved)))))
+    judgment = plan.judgment
+
+    assert isinstance(swipe.gesture, Swipe)
+    assert judgment is not None and judgment.current is None
+
+
+@pytest.mark.parametrize("screen", [UiScreen.UNIT_DETAIL_STATE, UiScreen.SELECT_ACTION_IN_BATTLE])
+def test_after_a_sense_off_the_overview_the_mark_of_the_tap_has_no_number(screen: UiScreen):
+    plan = planner()
+    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
+    tap = plan.next(given(on(OVERVIEW, 1.0), history((1.0, start))))
+    assert isinstance(tap.gesture, MapTap)
+    marked = replace(start, tap_mark=TapMarkReading(tap.gesture.cell, None))
+    moved = replace(board(6, 3), tap_mark=TapMarkReading((0, 1), None))
+    senses = history((1.0, start), (2.0, marked))
+
+    swipe = plan.next(given(on(OVERVIEW, 2.0), senses))
+    off = Sensed(still(3.0), screen, map=None if screen is UiScreen.UNIT_DETAIL_STATE else marked)
+    plan.next(given(on(OVERVIEW, 4.0), (*senses, off, *history((4.0, moved)))))
+    judgment = plan.judgment
+
+    assert isinstance(swipe.gesture, Swipe)
+    assert judgment is not None and judgment.current is None
 
 
 def test_a_swipe_starts_on_the_empty_cell_nearest_the_centre():

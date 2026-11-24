@@ -107,13 +107,20 @@ def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
 def board(hp: int = 5000, uncertain: frozenset[geo.MapCell] = frozenset()) -> geo.MapJudgment:
     enemy = geo.MapUnit(False, geo.Faction.ENEMY, brief(1, hp))
     sortie = geo.MapUnit(True, None, None)
+    occupied = {(1, 1), (2, 0)}
+    cells = {
+        (x, y): geo.CellContent.OCCUPIED if (x, y) in occupied else geo.CellContent.EMPTY
+        for x in range(4)
+        for y in range(3)
+        if (x, y) not in uncertain
+    }
     return geo.MapJudgment(
         stage=None,
         turn=1,
         phase=geo.ViewPhase.PLAYER,
         columns=geo.Axis(4, True, True),
         rows=geo.Axis(3, True, True),
-        cells={},
+        cells=cells,
         uncertain=uncertain,
         unit_cells={(1, 1): 0, (2, 0): 1},
         units={0: enemy, 1: sortie},
@@ -225,10 +232,12 @@ def test_a_resurvey_surveys_a_stage_with_data():
 
 
 def test_an_unfinished_survey_goes_on_after_a_rethink():
-    setup = survey(MockStageStore(), board(uncertain=frozenset({(3, 2)})))
+    setup = survey(MockStageStore(), replace(board(uncertain=frozenset({(3, 2)})), current=None))
     previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
 
-    plan = controller(setup).think(given(on(OVERVIEW, at=1.0), readings(1.0)), [previous])
+    plan = controller(setup).think(belief, [previous])
 
     assert plan is not None
     assert plan.survey is previous.survey
@@ -237,11 +246,11 @@ def test_an_unfinished_survey_goes_on_after_a_rethink():
 def test_a_finished_survey_of_a_stage_without_data_saves_it():
     store = MockStageStore()
     setup = survey(store, board())
+    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
 
-    plan = controller(setup).think(
-        given(on(OVERVIEW, at=1.0), readings(1.0)),
-        [stage_plan(StageEntry.PASSED, setup, surveying=True)],
-    )
+    plan = controller(setup).think(belief, [previous])
 
     saved = store.load(STAGE, APP_VERSION)
     assert saved is not None
@@ -254,12 +263,12 @@ def test_a_finished_resurvey_that_differs_logs_an_error(caplog: pytest.LogCaptur
     store = MockStageStore()
     store.save(stage_data(board(5000), STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, board(5100), resurvey=True)
+    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
 
     with caplog.at_level(logging.INFO):
-        controller(setup).think(
-            given(on(OVERVIEW, at=1.0), readings(1.0)),
-            [stage_plan(StageEntry.PASSED, setup, surveying=True)],
-        )
+        controller(setup).think(belief, [previous])
 
     errors = [record for record in caplog.records if record.levelno == logging.ERROR]
     assert [record.getMessage() for record in errors] == ["stage data differs"]

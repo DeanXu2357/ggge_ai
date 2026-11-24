@@ -198,9 +198,9 @@ class StagePlanController:
         else:
             entry, survey = previous.entry, previous.survey
         if survey is not None:
-            if not survey.finished(belief):
+            if not survey.finished():
                 return entry, survey
-            judgment = survey.judgment(belief)
+            judgment = survey.judgment
             assert judgment is not None, "a finished survey has a judgment"
             self._settle(
                 setup, stage_data(judgment, setup.stage, setup.app_version, setup.code_version)

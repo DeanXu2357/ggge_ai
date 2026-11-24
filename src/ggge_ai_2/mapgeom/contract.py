@@ -144,6 +144,16 @@ class MapJudgment:
     units: Mapping[UnitId, MapUnit]
     current: frozenset[MapCell] | None
 
+    def complete(self) -> bool:
+        columns, rows = self.columns.size(), self.rows.size()
+        if not columns or not rows:
+            return False
+        corners = {(0, 0), (columns - 1, 0), (0, rows - 1), (columns - 1, rows - 1)}
+        if not corners <= self.cells.keys():
+            return False
+        inside = [(x, y) for x, y in self.cells if 0 <= x < columns and 0 <= y < rows]
+        return len(inside) == columns * rows
+
 
 class MapGeometry(Protocol):
     def judge(self, views: Sequence[View]) -> MapJudgment | None:
