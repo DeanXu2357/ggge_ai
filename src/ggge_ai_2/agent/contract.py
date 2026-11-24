@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ggge_ai_2.actuator.contract import Gesture, Rect
-from ggge_ai_2.agent.belief import Belief
+from ggge_ai_2.belief.contract import Belief
 from ggge_ai_2.mapparser.contract import ViewCell
 from ggge_ai_2.uisim.contract import UiScreen
 

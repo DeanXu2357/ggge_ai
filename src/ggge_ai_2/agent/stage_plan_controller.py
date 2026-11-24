@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from random import Random
 
-from ggge_ai_2.agent.belief import Belief, UiSource
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPlan,
@@ -16,7 +15,8 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.stage_survey import differences, stage_data
-from ggge_ai_2.agent.ui_steps import any_operation, operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import any_operation, operation_step
+from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData, StageStore

@@ -11,17 +11,19 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
-from ggge_ai_2.agent.belief import (
+from ggge_ai_2.agent.contract import MapTap, Plan, Step, UnreachableGoal
+from ggge_ai_2.agent.loop import MISMATCH_LIMIT, Agent, Predicted, RunResult
+from ggge_ai_2.agent.runlog import RunLog
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.belief.contract import (
     Belief,
     Passing,
     ScreenLock,
     Sensed,
     UiBasis,
     UiSource,
+    screen_history,
 )
-from ggge_ai_2.agent.contract import MapTap, Plan, Step, UnreachableGoal
-from ggge_ai_2.agent.loop import MISMATCH_LIMIT, Agent, Predicted, RunResult
-from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
@@ -33,7 +35,6 @@ from ggge_ai_2.interpreter.contract import (
 )
 from ggge_ai_2.mapparser.contract import CellReading, MapReading
 from ggge_ai_2.stream.contract import Frame, Observation, StillWindow
-from ggge_ai_2.agent.ui_steps import operation_step, screen_history
 from ggge_ai_2.uisim.contract import (
     Operation,
     Outcome,

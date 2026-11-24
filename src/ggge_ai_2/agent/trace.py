@@ -11,9 +11,9 @@ import functools
 import logging
 from collections.abc import Callable
 
-from ggge_ai_2.agent.belief import Belief
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.agent.trace_json import encode_belief, encode_gesture, encode_record
+from ggge_ai_2.belief.contract import Belief
 
 log = logging.getLogger(__name__)
 

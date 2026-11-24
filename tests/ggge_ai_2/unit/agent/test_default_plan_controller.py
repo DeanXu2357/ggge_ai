@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 import pytest
 
 from ggge_ai_2.actuator.contract import Tap
-from ggge_ai_2.agent.belief import Belief, Passing, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, Passing, UiBasis, UiSource
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.default_plan_controller import PlanReflex, ReflexPlan, UiShiftPlan
 from ggge_ai_2.agent.generic_plans import PassingWaitPlan

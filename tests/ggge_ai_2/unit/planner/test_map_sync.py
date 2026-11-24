@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.actuator.contract import Swipe
-from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.contract import MapTap, Step, UnreachableGoal
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapgeom.contract import (

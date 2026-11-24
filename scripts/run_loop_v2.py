@@ -30,7 +30,7 @@ from types import FrameType
 import anthropic
 
 from ggge_ai_2.actuator.adb import AdbActuator
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
 from ggge_ai_2.agent.runlog import RunLog

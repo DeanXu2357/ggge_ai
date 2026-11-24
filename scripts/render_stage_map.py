@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from analyze_run import STAGES, NullDomain, Replay, replay_step
-from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter

@@ -4,9 +4,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Protocol
 
-from ggge_ai_2.agent.belief import Belief
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
-from ggge_ai_2.agent.ui_steps import any_operation, operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import any_operation, operation_step
+from ggge_ai_2.belief.contract import Belief, screen_history
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import UiScreen, UiSim
 

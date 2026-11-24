@@ -6,7 +6,6 @@ from enum import StrEnum
 from threading import Event
 
 from ggge_ai_2.actuator.contract import Actuator, Dispatch, Gesture, GestureBlocked, Key, Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiSource
 from ggge_ai_2.agent.clock import Instant, now
 from ggge_ai_2.agent.contract import (
     MapTap,
@@ -15,10 +14,10 @@ from ggge_ai_2.agent.contract import (
     Step,
     UnreachableGoal,
 )
-from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
-from ggge_ai_2.agent.ui_steps import screen_history
-from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
 from ggge_ai_2.agent.map_reading import map_reading
+from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
+from ggge_ai_2.belief.contract import Belief, Passing, ScreenLock, Sensed, UiSource, screen_history
+from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
 from ggge_ai_2.mapparser.contract import MapReading
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (

@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ggge_ai_2.actuator.contract import Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, Passing, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPhase,
     AutoOffPlan,

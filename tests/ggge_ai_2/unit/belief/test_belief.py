@@ -2,19 +2,22 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ggge_ai_2.agent.belief import (
+from ggge_ai_2.belief.contract import (
     Belief,
     Passing,
     ScreenLock,
     Sensed,
     UiBasis,
     UiSource,
+    screen_changes,
+    screen_history,
 )
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import UiScreen, UiState
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 
 LIST = UiState(UiScreen.STORY_STAGE_LIST)
+PREP = UiState(UiScreen.SORTIE_PREP)
 ON_MAP = UiState(UiScreen.PLAYER_PHASE_OVERVIEW)
 
 
@@ -110,3 +113,28 @@ def test_every_sense_goes_into_the_history_in_time_order():
         belief = belief.update(item)
 
     assert belief.history == senses
+
+
+def test_screen_history_leaves_out_the_seen_screen_that_is_the_current_screen():
+    history = (
+        Sensed(window(1), UiScreen.STAGE_CHOSEN),
+        Sensed(window(2), LIST.screen),
+    )
+
+    assert screen_history(replace(start(LIST), history=history)) == (UiScreen.STAGE_CHOSEN,)
+    assert screen_history(replace(start(PREP), history=history)) == (
+        UiScreen.STAGE_CHOSEN,
+        LIST.screen,
+    )
+
+
+def test_screen_changes_keep_the_first_sense_of_each_screen_in_a_row():
+    senses = (
+        Sensed(window(1), LIST.screen),
+        Sensed(window(2), LIST.screen),
+        Sensed(window(3), PREP.screen),
+        Sensed(window(4)),
+        Sensed(window(5), LIST.screen),
+    )
+
+    assert screen_changes(replace(start(LIST), history=senses)) == (senses[0], senses[2], senses[4])

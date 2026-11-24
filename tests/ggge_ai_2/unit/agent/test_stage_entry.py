@@ -8,7 +8,7 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.agent.belief import Belief, ScreenLock, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
 from ggge_ai_2.agent.stage_plan_controller import (
     StageEntry,

@@ -6,10 +6,10 @@ from random import Random
 from typing import ClassVar
 
 from ggge_ai_2.actuator.contract import Rect, ScreenPoint, Swipe
-from ggge_ai_2.agent.belief import Belief, Sensed
 from ggge_ai_2.agent.contract import MapTap, Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
-from ggge_ai_2.agent.ui_steps import danger_rects, operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
+from ggge_ai_2.belief.contract import Belief, Sensed, screen_history
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     Faction,

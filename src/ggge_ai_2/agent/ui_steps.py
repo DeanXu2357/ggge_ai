@@ -3,12 +3,11 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ggge_ai_2.actuator.contract import Gesture, Key, Rect, ScreenPoint, Swipe, Tap
-from ggge_ai_2.agent.belief import Belief, Sensed
 from ggge_ai_2.agent.contract import Step
+from ggge_ai_2.belief.contract import Belief
 from ggge_ai_2.uisim.contract import (
     Operation,
     RatioPoint,
-    ScreenHistory,
     UiKey,
     UiSim,
     UiSwipe,
@@ -52,22 +51,6 @@ def danger_rects(uisim: UiSim, belief: Belief, screen: tuple[int, int]) -> tuple
         )
         for region in uisim.danger_band(belief.ui).regions
     )
-
-
-def screen_changes(belief: Belief) -> tuple[Sensed, ...]:
-    """Return the senses of the history that show a screen other than the screen before."""
-    changes: list[Sensed] = []
-    for sensed in belief.history:
-        if sensed.screen is not None and (not changes or changes[-1].screen is not sensed.screen):
-            changes.append(sensed)
-    return tuple(changes)
-
-
-def screen_history(belief: Belief) -> ScreenHistory:
-    screens = tuple(sensed.screen for sensed in screen_changes(belief) if sensed.screen is not None)
-    if screens and belief.ui is not None and screens[-1] is belief.ui.screen:
-        return screens[:-1]
-    return screens
 
 
 def any_operation(operation: Operation) -> bool:

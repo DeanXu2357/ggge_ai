@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.trace_json import decode_record, decode_ui

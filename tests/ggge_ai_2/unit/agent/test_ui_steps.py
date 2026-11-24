@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
-from ggge_ai_2.stream.contract import StillWindow
-from ggge_ai_2.agent.ui_steps import operation_step, screen_changes, screen_history
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.uisim.contract import (
     DangerBand,
     Operation,
@@ -50,28 +49,3 @@ def test_operation_with_two_outcomes_expects_both_in_outcome_order():
     step = operation_step(operation, belief(), sim(operation), SCREEN)
 
     assert step.expected == (replace(belief(), ui=SKIP), replace(belief(), ui=PREP))
-
-
-def test_screen_history_leaves_out_the_seen_screen_that_is_the_current_screen():
-    history = (
-        Sensed(StillWindow(0.5, 1.0, 1), UiScreen.STAGE_CHOSEN),
-        Sensed(StillWindow(1.5, 2.0, 2), LIST.screen),
-    )
-
-    assert screen_history(replace(belief(), history=history)) == (UiScreen.STAGE_CHOSEN,)
-    assert screen_history(replace(belief(), ui=PREP, history=history)) == (
-        UiScreen.STAGE_CHOSEN,
-        LIST.screen,
-    )
-
-
-def test_screen_changes_keep_the_first_sense_of_each_screen_in_a_row():
-    senses = (
-        Sensed(StillWindow(0.5, 1.0, 1), LIST.screen),
-        Sensed(StillWindow(1.5, 2.0, 2), LIST.screen),
-        Sensed(StillWindow(2.5, 3.0, 3), PREP.screen),
-        Sensed(StillWindow(3.5, 4.0, 4)),
-        Sensed(StillWindow(4.5, 5.0, 5), LIST.screen),
-    )
-
-    assert screen_changes(replace(belief(), history=senses)) == (senses[0], senses[2], senses[4])

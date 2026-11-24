@@ -6,9 +6,9 @@ from enum import StrEnum
 from typing import ClassVar, Protocol
 
 from ggge_ai_2.actuator.contract import Swipe, Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed
 from ggge_ai_2.agent.contract import Step
-from ggge_ai_2.agent.ui_steps import operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.belief.contract import Belief, Passing, ScreenLock, Sensed, screen_history
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiSim
 
 

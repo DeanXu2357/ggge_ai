@@ -28,7 +28,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.mapgeom.contract import MapJudgment
