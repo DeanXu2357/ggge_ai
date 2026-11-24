@@ -9,14 +9,12 @@ from ggge_ai_2.actuator.contract import Actuator, Dispatch, Gesture, GestureBloc
 from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiSource
 from ggge_ai_2.agent.clock import Instant, now
 from ggge_ai_2.agent.contract import (
-    Evidence,
     MapTap,
     Plan,
     PlanController,
     Step,
     UnreachableGoal,
 )
-from ggge_ai_2.agent.map_reading_history import MapReadingHistory
 from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
 from ggge_ai_2.agent.ui_steps import screen_history
 from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
@@ -77,7 +75,6 @@ class Agent[P: Plan]:
     belief: Belief
     stop: Event = field(default_factory=Event)
     runlog: RunLog | None = None
-    map_readings: MapReadingHistory = field(default_factory=MapReadingHistory)
     _after: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
@@ -93,9 +90,6 @@ class Agent[P: Plan]:
             sensed = self.sense()
             if sensed is None:
                 break
-            if sensed.reading is not None:
-                self.map_readings.insert(sensed.still, sensed.reading, sensed.phase, sensed.turn)
-            evidence = Evidence(self.map_readings.records)
             self.belief = self.belief.update(sensed)
 
             if self.plan_controller.goal_reached(self.belief):
@@ -112,18 +106,18 @@ class Agent[P: Plan]:
             effect_failed = mismatches >= MISMATCH_LIMIT
 
             try:
-                plan_invalid = plan is not None and not plan.still_valid(self.belief, evidence)
+                plan_invalid = plan is not None and not plan.still_valid(self.belief)
 
                 if plan is None or effect_failed or plan_invalid:
                     if plan is not None:
                         history.append(self.plan_controller.review(plan, self.belief))
-                    plan = self.plan_controller.think(self.belief, evidence, history)
+                    plan = self.plan_controller.think(self.belief, history)
                     mismatches = 0
                     if plan is None:
                         self._record(predicted, matched, None)
                         return RunResult.HALTED
 
-                step = plan.next(self.belief, evidence)
+                step = plan.next(self.belief)
             except UnreachableGoal as unreachable:
                 log.error(
                     "no path to the goal",
@@ -254,7 +248,13 @@ class Agent[P: Plan]:
         still = belief.as_of
         in_time = still is not None and still.since <= predicted.deadline
         same = any(
-            replace(expected, as_of=belief.as_of, ui_basis=belief.ui_basis, seen=belief.seen)
+            replace(
+                expected,
+                as_of=belief.as_of,
+                ui_basis=belief.ui_basis,
+                seen=belief.seen,
+                map_readings=belief.map_readings,
+            )
             == belief
             for expected in predicted.beliefs
         )

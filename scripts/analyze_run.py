@@ -28,8 +28,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
+from ggge_ai_2.agent.belief import Belief, MapReadingRecord, UiBasis, UiSource
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
@@ -183,10 +182,10 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
         NullDomain(),
         as_of,
         seen=decode_seen(given["belief"]),
+        map_readings=tuple(replay.records),
     )
-    evidence = Evidence(tuple(replay.records))
-    step = replay.planner.next(belief, evidence)
-    judgment = replay.planner.judgment(evidence)
+    step = replay.planner.next(belief)
+    judgment = replay.planner.judgment(belief)
     replayed = {"step": step.name, "gesture": encode_gesture(step.gesture)}
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
     return {

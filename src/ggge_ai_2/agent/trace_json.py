@@ -12,8 +12,8 @@ from typing import Any
 import numpy as np
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.agent.belief import Belief, SeenScreen
-from ggge_ai_2.agent.contract import MapReadingRecord, MapTap
+from ggge_ai_2.agent.belief import Belief, MapReadingRecord, SeenScreen
+from ggge_ai_2.agent.contract import MapTap
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapparser.contract import (
     CellPlace,

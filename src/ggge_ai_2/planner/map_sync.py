@@ -6,8 +6,8 @@ from random import Random
 from typing import ClassVar
 
 from ggge_ai_2.actuator.contract import Rect, ScreenPoint, Swipe
-from ggge_ai_2.agent.belief import Belief
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step, UnreachableGoal
+from ggge_ai_2.agent.belief import Belief, MapReadingRecord
+from ggge_ai_2.agent.contract import MapTap, Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step, screen_history
 from ggge_ai_2.mapgeom.contract import (
@@ -73,7 +73,7 @@ class MapSyncPlanner:
     SWIPE_JITTER: ClassVar[int] = 125
 
     stage: str
-    # The number of map readings in the evidence before the survey.
+    # The number of map readings in the belief before the survey.
     start: int
     geometry: MapGeometry
     uisim: UiSim
@@ -91,16 +91,16 @@ class MapSyncPlanner:
     _record_taps: list[int | None] = field(default_factory=lambda: list[int | None](), init=False)
     _tapped_before_swipe: bool = field(default=False, init=False)
 
-    def still_valid(self, belief: Belief, evidence: Evidence) -> bool:
-        return not self.finished(evidence)
+    def still_valid(self, belief: Belief) -> bool:
+        return not self.finished(belief)
 
-    def finished(self, evidence: Evidence) -> bool:
-        return _finished(self.judgment(evidence))
+    def finished(self, belief: Belief) -> bool:
+        return _finished(self.judgment(belief))
 
-    def judgment(self, evidence: Evidence) -> MapJudgment | None:
-        records = evidence.map_readings[self.start :]
-        # The evidence only grows, so its length names it. The loop asks 'still_valid' and
-        # 'next' on one evidence in each cycle, and a judgment joins every view again.
+    def judgment(self, belief: Belief) -> MapJudgment | None:
+        records = belief.map_readings[self.start :]
+        # The map readings only grow, so their count names them. The loop asks 'still_valid'
+        # and 'next' on one belief in each cycle, and a judgment joins every view again.
         while len(self._record_taps) < len(records):
             mark = records[len(self._record_taps)].reading.tap_mark
             if self._pending_tap is not None:
@@ -117,7 +117,7 @@ class MapSyncPlanner:
         return self._judged[1]
 
     @traced
-    def next(self, belief: Belief, evidence: Evidence) -> Step:
+    def next(self, belief: Belief) -> Step:
         assert belief.as_of is not None, "the main loop plans only on a sensed belief"
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
@@ -139,10 +139,10 @@ class MapSyncPlanner:
             )
             if toggle is not None:
                 return operation_step(toggle, belief, self.uisim, self.screen)
-        records = evidence.map_readings[self.start :]
+        records = belief.map_readings[self.start :]
         if not records or records[-1].still != belief.as_of:
             return WAIT
-        judgment = self.judgment(evidence)
+        judgment = self.judgment(belief)
         if judgment is None:
             return WAIT
         latest = records[-1].reading

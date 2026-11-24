@@ -43,6 +43,16 @@ class SeenScreen:
 
 
 @dataclass(frozen=True)
+class MapReadingRecord:
+    still: StillWindow
+    reading: MapReading
+    # The phase and the turn that the interpreter read on the same frame. Each is None when
+    # the screen does not give it.
+    phase: Phase | None
+    turn: int | None
+
+
+@dataclass(frozen=True)
 class Sensed:
     still: StillWindow
     observed: UiState | None
@@ -62,12 +72,25 @@ class Belief:
     screen_lock: ScreenLock | None = None
     passing: Passing | None = None
     seen: tuple[SeenScreen, ...] = ()
+    map_readings: tuple[MapReadingRecord, ...] = ()
 
     def update(self, sensed: Sensed) -> Belief:
+        map_readings = self.map_readings
+        if sensed.reading is not None:
+            record = MapReadingRecord(sensed.still, sensed.reading, sensed.phase, sensed.turn)
+            map_readings = (*map_readings, record)
         if sensed.screen_lock is not None:
-            return replace(self, screen_lock=sensed.screen_lock, passing=None, as_of=sensed.still)
+            return replace(
+                self,
+                screen_lock=sensed.screen_lock,
+                passing=None,
+                as_of=sensed.still,
+                map_readings=map_readings,
+            )
         if sensed.passing is not None:
-            return replace(self, passing=sensed.passing, as_of=sensed.still)
+            return replace(
+                self, passing=sensed.passing, as_of=sensed.still, map_readings=map_readings
+            )
 
         ui, ui_basis, seen = self.ui, self.ui_basis, self.seen
         if sensed.observed is not None:
@@ -84,6 +107,7 @@ class Belief:
             ui_basis=ui_basis,
             as_of=sensed.still,
             seen=seen,
+            map_readings=map_readings,
             screen_lock=None,
             passing=None,
         )

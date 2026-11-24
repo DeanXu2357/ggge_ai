@@ -24,8 +24,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from analyze_run import STAGES, Replay, replay_step
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
+from analyze_run import STAGES, NullDomain, Replay, replay_step
+from ggge_ai_2.agent.belief import Belief, MapReadingRecord, UiBasis, UiSource
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
@@ -45,6 +45,7 @@ from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.contract import Frame, StillWindow
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.contract import UiScreen, UiState
 from ggge_ai_2.uisim.stages import load_chart
 
 Row = dict[str, Any]
@@ -80,7 +81,14 @@ def main() -> int:
         print(f"render_stage_map: {run_dir} has no traced survey", file=sys.stderr)
         return 2
     add_last_reading(run_dir, rows, replay.records)
-    judgment = planner.judgment(Evidence(tuple(replay.records)))
+    surveyed = Belief(
+        UiState(UiScreen.PLAYER_PHASE_OVERVIEW),
+        UiBasis(UiSource.SEEN, None),
+        NullDomain(),
+        None,
+        map_readings=tuple(replay.records),
+    )
+    judgment = planner.judgment(surveyed)
     records = replay.records[planner.start :]
     # Warning: '_record_taps' is private to the planner. The script reads it only to give each
     # view the tap number that the survey gave it.
