@@ -123,9 +123,9 @@ def encode_belief(belief: Belief) -> Json:
     """Return the parts of the belief that a plan of the survey reads."""
     ui = belief.ui
     return {
-        "screen": ui.screen.value,
-        "auto": None if ui.auto is None else ui.auto.value,
-        "unit_list": None if ui.unit_list is None else ui.unit_list.value,
+        "screen": None if ui is None else ui.screen.value,
+        "auto": None if ui is None or ui.auto is None else ui.auto.value,
+        "unit_list": None if ui is None or ui.unit_list is None else ui.unit_list.value,
         "as_of": None if belief.current_still is None else _encode_still(belief.current_still),
         "seen": [
             [sensed.screen.value, sensed.still.frame_seq]
@@ -135,11 +135,15 @@ def encode_belief(belief: Belief) -> Json:
     }
 
 
-def decode_ui(data: Json) -> tuple[UiState, StillWindow | None]:
-    ui = UiState(
-        UiScreen(data["screen"]),
-        None if data["auto"] is None else UiAutoMode(data["auto"]),
-        None if data["unit_list"] is None else UiUnitList(data["unit_list"]),
+def decode_ui(data: Json) -> tuple[UiState | None, StillWindow | None]:
+    ui = (
+        None
+        if data["screen"] is None
+        else UiState(
+            UiScreen(data["screen"]),
+            None if data["auto"] is None else UiAutoMode(data["auto"]),
+            None if data["unit_list"] is None else UiUnitList(data["unit_list"]),
+        )
     )
     as_of = data["as_of"]
     return ui, None if as_of is None else _decode_still(as_of)

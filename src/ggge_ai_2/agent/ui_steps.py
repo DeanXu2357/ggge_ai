@@ -40,6 +40,8 @@ def operation_step(
 
 
 def danger_rects(uisim: UiSim, belief: Belief, screen: tuple[int, int]) -> tuple[Rect, ...]:
+    if belief.ui is None:
+        return ()
     width, height = screen
     return tuple(
         Rect(
@@ -63,7 +65,7 @@ def screen_changes(belief: Belief) -> tuple[Sensed, ...]:
 
 def screen_history(belief: Belief) -> ScreenHistory:
     screens = tuple(sensed.screen for sensed in screen_changes(belief) if sensed.screen is not None)
-    if screens and screens[-1] is belief.ui.screen:
+    if screens and belief.ui is not None and screens[-1] is belief.ui.screen:
         return screens[:-1]
     return screens
 

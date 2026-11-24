@@ -83,13 +83,13 @@ class StagePlan:
     survey: MapSyncPlanner | None = None
 
     def still_valid(self, belief: Belief) -> bool:
+        if self._generic(belief) is not None:
+            return True
         if self.auto_off.awaiting_confirmation(belief):
             return False
         if self.survey is not None:
             return self.survey.still_valid(belief)
-        if self._generic(belief) is not None:
-            return True
-        if belief.ui.screen in ENTRY_HOLDS[self.entry]:
+        if belief.ui is None or belief.ui.screen in ENTRY_HOLDS[self.entry]:
             return False
         return self._operation(belief) is not None
 
@@ -113,6 +113,8 @@ class StagePlan:
         return next((plan for plan in order if plan.still_valid(belief)), None)
 
     def _operation(self, belief: Belief) -> Operation | None:
+        if belief.ui is None:
+            return None
         screen = belief.ui.screen
         if self.fallback and screen is not UiScreen.SELECT_WEAPON_IN_BATTLE:
             return None
@@ -144,6 +146,7 @@ class StagePlanController:
     def goal_reached(self, belief: Belief) -> bool:
         return (
             belief.ui_basis.source is UiSource.SEEN
+            and belief.ui is not None
             and belief.ui.screen is self.goal
             and belief.passing is None
         )
@@ -158,7 +161,8 @@ class StagePlanController:
         # So a valid greedy plan on this screen means that '攻擊' did not change the
         # screen: no target is in range.
         fallback = (
-            belief.ui.screen is UiScreen.SELECT_WEAPON_IN_BATTLE
+            belief.ui is not None
+            and belief.ui.screen is UiScreen.SELECT_WEAPON_IN_BATTLE
             and previous is not None
             and not previous.fallback
             and previous.still_valid(belief)
@@ -193,7 +197,6 @@ class StagePlanController:
             entry, survey = first, None
         else:
             entry, survey = previous.entry, previous.survey
-        screen = belief.ui.screen
         if survey is not None:
             if not survey.finished(belief):
                 return entry, survey
@@ -203,6 +206,9 @@ class StagePlanController:
                 setup, stage_data(judgment, setup.stage, setup.app_version, setup.code_version)
             )
             return entry, None
+        if belief.ui is None:
+            return entry, None
+        screen = belief.ui.screen
         # A unit does not move while AUTO is off on the battle info preview. On the map
         # AUTO can move a unit before the plan turns AUTO off.
         if entry is StageEntry.AUTO_CHECK and screen is UiScreen.BATTLE_INFO_PREVIEW:

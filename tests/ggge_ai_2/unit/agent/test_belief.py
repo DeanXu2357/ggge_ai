@@ -40,21 +40,26 @@ def test_recognized_frame_syncs_the_ui_and_marks_it_seen():
     assert belief.current_still == window(1)
 
 
-def test_unreadable_frames_keep_the_ui_and_the_first_lost_frame():
-    lost = start(ON_MAP).update(sensed(5))
-    after = lost.update(sensed(6))
+def test_unreadable_frame_has_no_ui():
+    after = start(ON_MAP).update(sensed(5))
 
-    assert after.ui == ON_MAP
+    assert after.ui is None
     assert after.ui_basis == UiBasis(UiSource.LOST, 5)
-    assert after.current_still == window(6)
+    assert after.current_still == window(5)
 
 
-def test_locked_frame_records_the_lock_and_keeps_the_rest_of_the_belief():
+def test_locked_frame_has_the_lock_and_no_ui():
     seen = start().update(sensed(1, UiState(UiScreen.STORY_STAGE_LIST)))
     lock = Sensed(window(2), screen_lock=ScreenLock.ICON)
     locked = seen.update(lock)
 
-    assert locked == replace(seen, screen_lock=ScreenLock.ICON, history=(*seen.history, lock))
+    assert locked == replace(
+        seen,
+        ui=None,
+        ui_basis=UiBasis(UiSource.LOST, 2),
+        screen_lock=ScreenLock.ICON,
+        history=(*seen.history, lock),
+    )
 
 
 def test_readable_frame_after_a_lock_clears_the_lock():
@@ -64,12 +69,25 @@ def test_readable_frame_after_a_lock_clears_the_lock():
     assert after.screen_lock is None
 
 
-def test_passing_frame_records_the_passing_and_keeps_the_rest_of_the_belief():
+def test_passing_frame_has_the_passing_and_no_ui():
     seen = start().update(sensed(1, UiState(UiScreen.STORY_STAGE_LIST)))
     loading = Sensed(window(2), passing=Passing.WAIT)
     passing = seen.update(loading)
 
-    assert passing == replace(seen, passing=Passing.WAIT, history=(*seen.history, loading))
+    assert passing == replace(
+        seen,
+        ui=None,
+        ui_basis=UiBasis(UiSource.LOST, 2),
+        passing=Passing.WAIT,
+        history=(*seen.history, loading),
+    )
+
+
+def test_passing_frame_after_a_lock_clears_the_lock():
+    locked = replace(start(), screen_lock=ScreenLock.ICON)
+    after = locked.update(Sensed(window(2), passing=Passing.WAIT))
+
+    assert after.screen_lock is None
 
 
 def test_readable_frame_after_a_passing_frame_clears_the_passing():

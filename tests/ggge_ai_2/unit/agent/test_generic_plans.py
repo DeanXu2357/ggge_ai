@@ -45,13 +45,13 @@ def test_dimmed_lock_gets_a_poke_that_expects_the_lock_icon():
     assert step.expected == (belief(ScreenLock.ICON),)
 
 
-def test_lock_icon_gets_a_drag_that_expects_no_lock():
+def test_lock_icon_gets_a_drag_without_a_prediction():
     plan = PowerSaveLockPlan()
 
     assert plan.still_valid(belief(ScreenLock.ICON))
     step = plan.next(belief(ScreenLock.ICON))
     assert step.gesture == PowerSaveLockPlan.DRAG_UP_FROM_LOCK_ICON
-    assert step.expected == (belief(),)
+    assert step.expected == ()
 
 
 def test_wait_plan_waits_only_on_a_wait_frame():

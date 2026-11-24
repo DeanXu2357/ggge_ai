@@ -43,7 +43,10 @@ def traced[P](
                 "plan": name,
                 "step": step.name,
                 "gesture": encode_gesture(step.gesture),
-                "expected": [expected.ui.screen.value for expected in step.expected],
+                "expected": [
+                    None if expected.ui is None else expected.ui.screen.value
+                    for expected in step.expected
+                ],
             },
         )
         return step

@@ -28,14 +28,7 @@ class PowerSaveLockPlan:
         if belief.screen_lock is ScreenLock.DIM:
             shown = replace(belief, screen_lock=ScreenLock.ICON)
             return Step("power_save_poke", self.POKE_TOP_CENTRE, (), self.POKE_DEADLINE, (shown,))
-        unlocked = replace(belief, screen_lock=None)
-        return Step(
-            "power_save_unlock",
-            self.DRAG_UP_FROM_LOCK_ICON,
-            (),
-            self.DRAG_DEADLINE,
-            (unlocked,),
-        )
+        return Step("power_save_unlock", self.DRAG_UP_FROM_LOCK_ICON, (), self.DRAG_DEADLINE, ())
 
 
 @dataclass(frozen=True)
@@ -90,6 +83,7 @@ class AutoOffPlan:
     def still_valid(self, belief: Belief) -> bool:
         return (
             self._auto_seen(belief) is not None
+            and belief.ui is not None
             and belief.ui.auto in (UiAutoMode.FULL, UiAutoMode.SEMI)
             and self._toggle(belief) is not None
         )
@@ -116,7 +110,11 @@ class AutoOffPlan:
         return self._phase
 
     def awaiting_confirmation(self, belief: Belief) -> bool:
-        return self._phase is AutoOffPhase.PENDING and belief.ui.auto is UiAutoMode.MANUAL
+        return (
+            self._phase is AutoOffPhase.PENDING
+            and belief.ui is not None
+            and belief.ui.auto is UiAutoMode.MANUAL
+        )
 
     def confirmed(self, belief: Belief) -> AutoOffPlan:
         twin = copy.copy(self)
@@ -131,6 +129,8 @@ class AutoOffPlan:
         )
 
     def _toggle(self, belief: Belief) -> Operation | None:
+        if belief.ui is None:
+            return None
         name = f"{belief.ui.screen.value}__auto"
         return next(
             (

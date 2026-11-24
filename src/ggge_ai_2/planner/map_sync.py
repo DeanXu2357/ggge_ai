@@ -119,6 +119,8 @@ class MapSyncPlanner:
 
     @traced
     def next(self, belief: Belief) -> Step:
+        if belief.ui is None:
+            return WAIT
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
                 return operation_step(operation, belief, self.uisim, self.screen)

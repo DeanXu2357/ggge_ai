@@ -246,17 +246,19 @@ def test_on_another_screen_the_planner_goes_back_to_the_overview():
 
 def test_on_the_overview_the_planner_closes_an_open_unit_list_first():
     belief = on(OVERVIEW, 1.0)
-    belief = replace(belief, ui=replace(belief.ui, unit_list=UiUnitList.OPEN))
+    belief = replace(belief, ui=UiState(OVERVIEW, unit_list=UiUnitList.OPEN))
 
     step = planner().next(given(belief, history((1.0, reading((unit((1, 1)),))))))
 
     assert step.name == "player_phase_overview__unit_list"
-    assert [expected.ui.unit_list for expected in step.expected] == [UiUnitList.CLOSED]
+    assert [expected.ui for expected in step.expected] == [
+        UiState(OVERVIEW, unit_list=UiUnitList.CLOSED)
+    ]
 
 
 def test_with_the_unit_list_closed_the_planner_surveys_the_map():
     belief = on(OVERVIEW, 1.0)
-    belief = replace(belief, ui=replace(belief.ui, unit_list=UiUnitList.CLOSED))
+    belief = replace(belief, ui=UiState(OVERVIEW, unit_list=UiUnitList.CLOSED))
 
     step = planner().next(given(belief, history((1.0, reading((unit((1, 1)),))))))
 
@@ -447,7 +449,7 @@ def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view():
     assert step.name == "map_sync_tap_empty"
     assert isinstance(step.gesture, MapTap)
     assert start.cells[step.gesture.cell] is CellReading.EMPTY
-    assert step.expected[0].ui.screen is OVERVIEW
+    assert step.expected[0].ui == UiState(OVERVIEW)
 
 
 def test_a_view_without_units_joins_by_the_mark_of_the_numbered_tap():

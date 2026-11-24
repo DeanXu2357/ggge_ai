@@ -52,7 +52,7 @@ class Sensed:
 
 @dataclass(frozen=True)
 class Belief:
-    ui: UiState
+    ui: UiState | None
     ui_basis: UiBasis
     domain: DomainState
     screen_lock: ScreenLock | None = None
@@ -66,24 +66,17 @@ class Belief:
         return self.history[-1].still if self.history else None
 
     def update(self, sensed: Sensed) -> Belief:
-        history = (*self.history, sensed)
-        if sensed.screen_lock is not None:
-            return replace(self, screen_lock=sensed.screen_lock, passing=None, history=history)
-        if sensed.passing is not None:
-            return replace(self, passing=sensed.passing, history=history)
-
-        ui, ui_basis = self.ui, self.ui_basis
-        if sensed.screen is not None:
-            ui = UiState(sensed.screen, sensed.auto, sensed.unit_list)
-            ui_basis = UiBasis(UiSource.SEEN, sensed.still.frame_seq)
-        elif self.ui_basis.source is not UiSource.LOST:
-            ui_basis = UiBasis(UiSource.LOST, sensed.still.frame_seq)
-
         return replace(
             self,
-            ui=ui,
-            ui_basis=ui_basis,
-            history=history,
-            screen_lock=None,
-            passing=None,
+            ui=(
+                None if sensed.screen is None else UiState(sensed.screen, sensed.auto, sensed.unit_list)
+            ),
+            ui_basis=UiBasis(
+                UiSource.LOST if (
+                    None if sensed.screen is None else UiState(sensed.screen, sensed.auto, sensed.unit_list)
+                ) is None else UiSource.SEEN, sensed.still.frame_seq
+            ),
+            screen_lock=sensed.screen_lock,
+            passing=sensed.passing,
+            history=(*self.history, sensed),
         )

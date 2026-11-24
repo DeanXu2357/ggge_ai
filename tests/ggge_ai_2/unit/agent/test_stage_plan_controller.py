@@ -107,7 +107,7 @@ def test_passing_frames_come_before_the_auto_toggle():
 
 def test_other_screen_gives_the_first_move_to_the_goal():
     belief = on(UiScreen.STORY_STAGE_LIST, auto=None)
-    move = SEARCH.first_move(belief.ui, (), GOAL, any_operation)
+    move = SEARCH.first_move(UiState(UiScreen.STORY_STAGE_LIST), (), GOAL, any_operation)
     assert isinstance(move, UiMove)
 
     assert plan().still_valid(belief)

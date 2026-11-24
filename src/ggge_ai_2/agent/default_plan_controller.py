@@ -45,7 +45,7 @@ class DefaultPlanController:
         # TODO(#105): before the map, check AUTO and '顯示方格'. On the map, give an
         #     unrecorded map to the map sync plan and a recorded map to the battle
         #     plan. After the map is explored, leave the stage.
-        if belief.ui.screen is self.BATTLE_MAP:
+        if belief.ui is not None and belief.ui.screen is self.BATTLE_MAP:
             return None
         to_map = UiShiftPlan(self.BATTLE_MAP, self.uisim, self.search, self.screen)
         return ReflexPlan(self.reflexes, to_map)
@@ -63,6 +63,8 @@ class UiShiftPlan:
     screen: tuple[int, int]
 
     def still_valid(self, belief: Belief) -> bool:
+        if belief.ui is None:
+            return False
         match self.search.first_move(belief.ui, screen_history(belief), self.goal, any_operation):
             case UiMove():
                 return True
@@ -72,6 +74,7 @@ class UiShiftPlan:
                 raise UnreachableGoal(belief, self.goal)
 
     def next(self, belief: Belief) -> Step:
+        assert belief.ui is not None, "the main loop takes a step only from a valid plan"
         match self.search.first_move(belief.ui, screen_history(belief), self.goal, any_operation):
             case UiMove(operation):
                 return operation_step(operation, belief, self.uisim, self.screen)

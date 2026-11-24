@@ -352,6 +352,8 @@ def test_lock_screen_reaches_the_belief_as_a_screen_lock():
     assert agent.run() is RunResult.DONE
     assert controller.checked[0] == replace(
         start(),
+        ui=None,
+        ui_basis=UiBasis(UiSource.LOST, 1),
         screen_lock=ScreenLock.ICON,
         history=(Sensed(window(1, 1.0), screen_lock=ScreenLock.ICON),),
     )
@@ -733,12 +735,17 @@ def _menu_chart() -> Chart:
 
 def test_close_of_a_group_that_the_loop_saw_open_returns_to_the_screen_before():
     uisim = ChartUiSim(_menu_chart())
-    overview = replace(start(), ui=UiState(UiScreen.PLAYER_PHASE_OVERVIEW))
-    (menu,) = uisim.successors(overview.ui, ())
+    overview_ui = UiState(UiScreen.PLAYER_PHASE_OVERVIEW)
+    overview = replace(start(), ui=overview_ui)
+    (menu,) = uisim.successors(overview_ui, ())
     plan = ScriptedPlan([operation_step(menu, overview, uisim, (1, 1)), step()])
     agent = make_agent(
         FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 12.0)]),
-        {1: Screen.PLAYER_PHASE_OVERVIEW, 2: Screen.BATTLE_MAIN_SETTING},
+        {
+            1: Screen.PLAYER_PHASE_OVERVIEW,
+            2: Screen.BATTLE_MAIN_SETTING,
+            3: Screen.BATTLE_MAIN_SETTING,
+        },
         ScriptedController([plan], goals=[False, False, True]),
     )
     agent.uisim = uisim
@@ -746,7 +753,7 @@ def test_close_of_a_group_that_the_loop_saw_open_returns_to_the_screen_before():
 
     assert agent.run() is RunResult.DONE
     history = screen_history(agent.belief)
-    (close,) = uisim.successors(agent.belief.ui, history)
+    (close,) = uisim.successors(UiState(UiScreen.BATTLE_MAIN_SETTING), history)
     assert [outcome.then.screen for outcome in close.outcomes] == [UiScreen.PLAYER_PHASE_OVERVIEW]
 
 
