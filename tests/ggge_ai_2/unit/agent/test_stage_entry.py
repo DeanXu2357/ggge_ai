@@ -10,6 +10,7 @@ import pytest
 
 from ggge_ai_2.belief.contract import Belief, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_plan_controller import (
     StageEntry,
     StagePlan,
@@ -141,7 +142,7 @@ def controller(setup: StageSurvey) -> StagePlanController:
 
 
 def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -> StagePlan:
-    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, SCREEN, setup.rng)
+    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng)
     return StagePlan(
         GOAL,
         BATTLE_SIM,
@@ -150,7 +151,7 @@ def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -
         AutoOffPlan(BATTLE_SIM, SCREEN),
         TapToContinuePlan(SCREEN),
         entry=entry,
-        survey=sync if surveying else None,
+        survey=MapSyncPlan(sync, BATTLE_SIM, SCREEN) if surveying else None,
     )
 
 
@@ -190,7 +191,7 @@ def test_a_run_that_checked_auto_by_hand_starts_the_survey_on_the_overview():
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [])
 
     assert plan is not None and plan.survey is not None
-    assert plan.survey.start == 3
+    assert plan.survey.planner.start == 3
 
 
 def test_a_plan_before_the_survey_decision_is_invalid_on_the_overview():
@@ -206,7 +207,7 @@ def test_a_stage_without_data_goes_to_the_survey():
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [previous])
 
     assert plan is not None and plan.survey is not None
-    assert plan.survey.start == 3
+    assert plan.survey.planner.start == 3
     assert plan.next(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0))).name == "map_sync_wait"
 
 

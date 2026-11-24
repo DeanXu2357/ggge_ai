@@ -14,6 +14,7 @@ from ggge_ai_2.agent.generic_plans import (
     PowerSaveLockPlan,
     TapToContinuePlan,
 )
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_survey import differences, stage_data
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
@@ -80,7 +81,7 @@ class StagePlan:
     power_save: PowerSaveLockPlan = PowerSaveLockPlan()
     passing_wait: PassingWaitPlan = PassingWaitPlan()
     entry: StageEntry = StageEntry.PASSED
-    survey: MapSyncPlanner | None = None
+    survey: MapSyncPlan | None = None
 
     def still_valid(self, belief: Belief) -> bool:
         if self._generic(belief) is not None:
@@ -188,7 +189,7 @@ class StagePlanController:
 
     def _entry(
         self, previous: StagePlan | None, belief: Belief
-    ) -> tuple[StageEntry, MapSyncPlanner | None]:
+    ) -> tuple[StageEntry, MapSyncPlan | None]:
         setup = self.stage_survey
         if setup is None:
             return StageEntry.PASSED, None
@@ -222,9 +223,9 @@ class StagePlanController:
             current = belief.current_still
             start = 0 if current is None else current.frame_seq
             sync = MapSyncPlanner(
-                setup.stage, start, setup.geometry, self.uisim, self.search, self.screen, setup.rng
+                setup.stage, start, setup.geometry, self.uisim, self.search, setup.rng
             )
-            return StageEntry.PASSED, sync
+            return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
 
     def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:

@@ -27,6 +27,7 @@ import numpy as np
 from analyze_run import STAGES, NullDomain, Replay, replay_step
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.map_reading import map_reading
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
@@ -71,15 +72,18 @@ def main() -> int:
     replay = Replay(header["stage"], header["seed"], ChartUiSim(load_chart(STAGES)))
     pending = None
     for row in rows:
-        if row["message"] == "plan input" and row["plan"] == MapSyncPlanner.__name__:
+        if row["message"] == "plan input" and row["plan"] in (
+            MapSyncPlan.__name__,
+            MapSyncPlanner.__name__,
+        ):
             pending = row
         elif row["message"] == "plan output" and pending is not None:
             replay_step(replay, pending, row)
             pending = None
-    planner = replay.planner
-    if planner is None:
+    if replay.plan is None:
         print(f"render_stage_map: {run_dir} has no traced survey", file=sys.stderr)
         return 2
+    planner = replay.plan.planner
     add_last_reading(run_dir, rows, replay.records)
     surveyed = Belief(
         UiState(UiScreen.PLAYER_PHASE_OVERVIEW),
@@ -87,7 +91,8 @@ def main() -> int:
         NullDomain(),
         history=tuple(replay.records),
     )
-    judgment = planner.judgment(surveyed)
+    planner.decide(surveyed)
+    judgment = planner.judgment
     records = [record for record in replay.records if record.still.frame_seq > planner.start]
     # Warning: '_record_taps' is private to the planner. The script reads it only to give each
     # view the tap number that the survey gave it.

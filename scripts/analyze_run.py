@@ -28,12 +28,13 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
-from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
+from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.stages import load_chart
@@ -61,7 +62,7 @@ class Replay:
     seed: int
     uisim: ChartUiSim
     records: list[Sensed] = field(default_factory=lambda: list[Sensed]())
-    planner: MapSyncPlanner | None = None
+    plan: MapSyncPlan | None = None
     gap: bool = False
 
 
@@ -143,7 +144,10 @@ def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
     plans: dict[int, Row] = {}
     pending: Row | None = None
     for row in rows:
-        if row["message"] == "plan input" and row["plan"] == MapSyncPlanner.__name__:
+        if row["message"] == "plan input" and row["plan"] in (
+            MapSyncPlan.__name__,
+            MapSyncPlanner.__name__,
+        ):
             pending = row
         elif row["message"] == "plan output" and pending is not None:
             seq = pending["belief"]["as_of"]["frame_seq"]
@@ -178,33 +182,34 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     elif newest is not None and count != len(replay.records):
         replay.gap = True
     ui, as_of = decode_ui(given["belief"])
-    if replay.planner is None:
+    if replay.plan is None:
         # The first traced input is the frame that started the survey.
         assert as_of is not None, "the main loop plans only on a sensed belief"
-        replay.planner = MapSyncPlanner(
+        planner = MapSyncPlanner(
             replay.stage,
             as_of.frame_seq,
             StitchMapGeometry(),
             replay.uisim,
             BfsUiSearch(replay.uisim),
-            SCREEN,
             Random(replay.seed),
         )
+        replay.plan = MapSyncPlan(planner, replay.uisim, SCREEN)
     belief = Belief(
         ui,
         UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
         NullDomain(),
         history=replay_history(decode_seen(given["belief"]), replay.records, as_of),
     )
-    step = replay.planner.next(belief)
-    judgment = replay.planner.judgment(belief)
+    step = replay.plan.next(belief)
+    judgment = replay.plan.judgment
     replayed = {"step": step.name, "gesture": encode_gesture(step.gesture)}
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
+    planner = replay.plan.planner
     return {
         "judgment": None if judgment is None else summarize(judgment),
         # Warning: '_record_taps' is private to the planner. The analysis reads it only to show
         # the tap number of the newest view.
-        "tap": replay.planner._record_taps[-1] if replay.planner._record_taps else None,  # pyright: ignore[reportPrivateUsage]
+        "tap": planner._record_taps[-1] if planner._record_taps else None,  # pyright: ignore[reportPrivateUsage]
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
         "replay_same": replayed == logged and not replay.gap,
