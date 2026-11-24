@@ -274,7 +274,6 @@ def play(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
                 ui_basis=UiBasis(UiSource.ASSUMED),
                 domain=NullDomain(),
-                as_of=None,
             ),
             stop=stop,
             runlog=RunLog(run_dir),

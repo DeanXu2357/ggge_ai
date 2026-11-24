@@ -20,7 +20,7 @@ PREP = UiState(UiScreen.SORTIE_PREP)
 
 
 def belief() -> Belief:
-    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain(), None)
+    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain())
 
 
 PLAN_STEP = Step("plan", Tap((1, 1)), (), 1.0, (belief(),))

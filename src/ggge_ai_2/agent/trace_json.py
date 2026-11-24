@@ -126,7 +126,7 @@ def encode_belief(belief: Belief) -> Json:
         "screen": ui.screen.value,
         "auto": None if ui.auto is None else ui.auto.value,
         "unit_list": None if ui.unit_list is None else ui.unit_list.value,
-        "as_of": None if belief.as_of is None else _encode_still(belief.as_of),
+        "as_of": None if belief.current_still is None else _encode_still(belief.current_still),
         "seen": [
             [sensed.screen.value, sensed.still.frame_seq]
             for sensed in screen_changes(belief)

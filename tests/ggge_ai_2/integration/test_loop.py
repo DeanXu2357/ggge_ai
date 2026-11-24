@@ -70,7 +70,7 @@ def still(seq: int, at: float) -> list[Frame]:
 
 
 def expected(ui: UiState) -> Belief:
-    return Belief(ui, UiBasis(UiSource.ASSUMED), FakeDomain(), None)
+    return Belief(ui, UiBasis(UiSource.ASSUMED), FakeDomain())
 
 
 def step(then: UiState = INFO, name: str = "open_info") -> Step:
@@ -183,7 +183,7 @@ class ScriptedController:
 
 
 def start() -> Belief:
-    return Belief(LIST, UiBasis(UiSource.ASSUMED), FakeDomain(), None)
+    return Belief(LIST, UiBasis(UiSource.ASSUMED), FakeDomain())
 
 
 def make_agent(
@@ -220,7 +220,7 @@ def test_animated_screen_settles_on_two_frames_with_the_same_interpretation():
 
     assert make_agent(stream, shows, controller).run() is RunResult.DONE
     assert controller.checked[0].ui == LIST
-    assert controller.checked[0].as_of == StillWindow(1.0, 1.4, 2)
+    assert controller.checked[0].current_still == StillWindow(1.0, 1.4, 2)
 
 
 SEEN = SeenMap({(0, 0): SeenCell.EMPTY}, frozenset(), (), {}, {}, None, None, None)
@@ -353,7 +353,6 @@ def test_lock_screen_reaches_the_belief_as_a_screen_lock():
     assert controller.checked[0] == replace(
         start(),
         screen_lock=ScreenLock.ICON,
-        as_of=window(1, 1.0),
         history=(Sensed(window(1, 1.0), screen_lock=ScreenLock.ICON),),
     )
 
@@ -787,7 +786,12 @@ def test_run_log_records_the_gesture_of_a_tap_step_and_none_for_a_wait_step(
 
 
 def seen(ui: UiState, at: float) -> Belief:
-    return Belief(ui, UiBasis(UiSource.SEEN, 1), FakeDomain(), window(1, at))
+    return Belief(
+        ui,
+        UiBasis(UiSource.SEEN, 1),
+        FakeDomain(),
+        history=(Sensed(window(1, at), ui.screen, auto=ui.auto, unit_list=ui.unit_list),),
+    )
 
 
 def predicted() -> Predicted:

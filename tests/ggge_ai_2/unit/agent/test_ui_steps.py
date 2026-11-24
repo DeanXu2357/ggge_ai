@@ -24,7 +24,7 @@ SCREEN = (2340, 1080)
 
 
 def belief() -> Belief:
-    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain(), None)
+    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain())
 
 
 def open_prep(gesture: UiGesture | None, outcomes: tuple[Outcome, ...]) -> Operation:

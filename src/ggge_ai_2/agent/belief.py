@@ -55,24 +55,22 @@ class Belief:
     ui: UiState
     ui_basis: UiBasis
     domain: DomainState
-    as_of: StillWindow | None
     screen_lock: ScreenLock | None = None
     passing: Passing | None = None
     # Every sense of the run, in time order.
     history: tuple[Sensed, ...] = ()
 
+    @property
+    def current_still(self) -> StillWindow | None:
+        """The still window of the current sense, or None before the first sense."""
+        return self.history[-1].still if self.history else None
+
     def update(self, sensed: Sensed) -> Belief:
         history = (*self.history, sensed)
         if sensed.screen_lock is not None:
-            return replace(
-                self,
-                screen_lock=sensed.screen_lock,
-                passing=None,
-                as_of=sensed.still,
-                history=history,
-            )
+            return replace(self, screen_lock=sensed.screen_lock, passing=None, history=history)
         if sensed.passing is not None:
-            return replace(self, passing=sensed.passing, as_of=sensed.still, history=history)
+            return replace(self, passing=sensed.passing, history=history)
 
         ui, ui_basis = self.ui, self.ui_basis
         if sensed.screen is not None:
@@ -85,7 +83,6 @@ class Belief:
             self,
             ui=ui,
             ui_basis=ui_basis,
-            as_of=sensed.still,
             history=history,
             screen_lock=None,
             passing=None,

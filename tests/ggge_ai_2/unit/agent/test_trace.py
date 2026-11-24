@@ -33,7 +33,6 @@ def belief() -> Belief:
         ui=UiState(UiScreen.PLAYER_PHASE_OVERVIEW),
         ui_basis=UiBasis(UiSource.SEEN),
         domain=FakeDomain(),
-        as_of=StillWindow(1.0, 2.0, 7),
         history=(RECORD,),
     )
 
@@ -51,7 +50,7 @@ def test_the_trace_logs_the_input_and_the_output_of_next(caplog: pytest.LogCaptu
     assert (vars(given)["plan"], vars(given)["readings"]) == ("ProbePlan", 1)
     newest = json.loads(json.dumps(vars(given)["newest"]))
     assert decode_record(newest) == RECORD
-    assert decode_ui(vars(given)["belief"]) == (belief().ui, belief().as_of)
+    assert decode_ui(vars(given)["belief"]) == (belief().ui, belief().current_still)
     assert (vars(gave)["plan"], vars(gave)["step"], vars(gave)["gesture"]) == (
         "ProbePlan",
         "probe_wait",

@@ -29,6 +29,7 @@ import cv2
 import numpy as np
 
 from ggge_ai_2.agent.belief import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
@@ -159,10 +160,15 @@ def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
     return cycles
 
 
-def replay_history(screens: tuple[Sensed, ...], records: list[Sensed]) -> tuple[Sensed, ...]:
-    """Return the history of a belief from the trace. The trace keeps the changes of the screen
-    and the senses with a map, not every sense."""
-    return tuple(sorted([*screens, *records], key=lambda sensed: sensed.still.frame_seq))
+def replay_history(
+    screens: tuple[Sensed, ...], records: list[Sensed], current: StillWindow | None
+) -> tuple[Sensed, ...]:
+    """Return the history of a belief from the trace. The trace keeps the changes of the screen,
+    the senses with a map and the still window of the current sense, not every sense."""
+    history = sorted([*screens, *records], key=lambda sensed: sensed.still.frame_seq)
+    if current is not None and (not history or history[-1].still.frame_seq != current.frame_seq):
+        history.append(Sensed(current))
+    return tuple(history)
 
 
 def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
@@ -188,8 +194,7 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
         ui,
         UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
         NullDomain(),
-        as_of,
-        history=replay_history(decode_seen(given["belief"]), replay.records),
+        history=replay_history(decode_seen(given["belief"]), replay.records, as_of),
     )
     step = replay.planner.next(belief)
     judgment = replay.planner.judgment(belief)

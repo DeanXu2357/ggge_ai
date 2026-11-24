@@ -85,7 +85,6 @@ def main() -> int:
         UiState(UiScreen.PLAYER_PHASE_OVERVIEW),
         UiBasis(UiSource.SEEN, None),
         NullDomain(),
-        None,
         history=tuple(replay.records),
     )
     judgment = planner.judgment(surveyed)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, UiBasis, UiSource
+from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import AutoOffPhase, AutoOffPlan, TapToContinuePlan
 from ggge_ai_2.agent.stage_plan_controller import GREEDY_BUTTONS, StagePlan, StagePlanController
 from ggge_ai_2.agent.ui_steps import any_operation
@@ -32,7 +32,7 @@ def on(screen: UiScreen, auto: UiAutoMode | None = MANUAL, until: float = 10.0) 
         UiState(screen, auto=auto),
         UiBasis(UiSource.SEEN, 1),
         FakeDomain(),
-        StillWindow(until - 0.5, until, 1),
+        history=(Sensed(StillWindow(until - 0.5, until, 1), screen, auto=auto),),
     )
 
 

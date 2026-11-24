@@ -29,7 +29,7 @@ def sensed(seq: int, observed: UiState | None = None) -> Sensed:
 
 
 def start(ui: UiState = UiState(UiScreen.STAGE_CHOSEN)) -> Belief:
-    return Belief(ui, UiBasis(UiSource.ASSUMED), FakeDomain(), None)
+    return Belief(ui, UiBasis(UiSource.ASSUMED), FakeDomain())
 
 
 def test_recognized_frame_syncs_the_ui_and_marks_it_seen():
@@ -37,7 +37,7 @@ def test_recognized_frame_syncs_the_ui_and_marks_it_seen():
 
     assert belief.ui == LIST
     assert belief.ui_basis == UiBasis(UiSource.SEEN, 1)
-    assert belief.as_of == window(1)
+    assert belief.current_still == window(1)
 
 
 def test_unreadable_frames_keep_the_ui_and_the_first_lost_frame():
@@ -46,7 +46,7 @@ def test_unreadable_frames_keep_the_ui_and_the_first_lost_frame():
 
     assert after.ui == ON_MAP
     assert after.ui_basis == UiBasis(UiSource.LOST, 5)
-    assert after.as_of == window(6)
+    assert after.current_still == window(6)
 
 
 def test_locked_frame_records_the_lock_and_keeps_the_rest_of_the_belief():
@@ -54,9 +54,7 @@ def test_locked_frame_records_the_lock_and_keeps_the_rest_of_the_belief():
     lock = Sensed(window(2), screen_lock=ScreenLock.ICON)
     locked = seen.update(lock)
 
-    assert locked == replace(
-        seen, screen_lock=ScreenLock.ICON, as_of=window(2), history=(*seen.history, lock)
-    )
+    assert locked == replace(seen, screen_lock=ScreenLock.ICON, history=(*seen.history, lock))
 
 
 def test_readable_frame_after_a_lock_clears_the_lock():
@@ -71,9 +69,7 @@ def test_passing_frame_records_the_passing_and_keeps_the_rest_of_the_belief():
     loading = Sensed(window(2), passing=Passing.WAIT)
     passing = seen.update(loading)
 
-    assert passing == replace(
-        seen, passing=Passing.WAIT, as_of=window(2), history=(*seen.history, loading)
-    )
+    assert passing == replace(seen, passing=Passing.WAIT, history=(*seen.history, loading))
 
 
 def test_readable_frame_after_a_passing_frame_clears_the_passing():

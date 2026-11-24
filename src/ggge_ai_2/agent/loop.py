@@ -247,11 +247,10 @@ class Agent[P: Plan]:
         return known | ANYTIME_SCREENS
 
     def matches(self, belief: Belief, predicted: Predicted) -> bool:
-        still = belief.as_of
+        still = belief.current_still
         in_time = still is not None and still.since <= predicted.deadline
         same = any(
-            replace(expected, as_of=belief.as_of, ui_basis=belief.ui_basis, history=belief.history)
-            == belief
+            replace(expected, ui_basis=belief.ui_basis, history=belief.history) == belief
             for expected in predicted.beliefs
         )
         log.info(

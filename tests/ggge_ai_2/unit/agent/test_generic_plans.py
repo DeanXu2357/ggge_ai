@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ggge_ai_2.actuator.contract import Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, UiBasis, UiSource
+from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPhase,
     AutoOffPlan,
@@ -25,7 +25,7 @@ SCREEN = (2340, 1080)
 
 def belief(screen_lock: ScreenLock | None = None) -> Belief:
     ui = UiState(UiScreen.STORY_STAGE_LIST)
-    return Belief(ui, UiBasis(UiSource.SEEN, 1), FakeDomain(), None, screen_lock)
+    return Belief(ui, UiBasis(UiSource.SEEN, 1), FakeDomain(), screen_lock)
 
 
 def passing(state: Passing | None) -> Belief:
@@ -82,7 +82,9 @@ def test_tap_plan_taps_the_centre_only_on_a_tap_to_continue_frame():
 
 def on(screen: UiScreen, auto: UiAutoMode | None, until: float = 10.0) -> Belief:
     return replace(
-        belief(), ui=UiState(screen, auto=auto), as_of=StillWindow(until - 0.5, until, 1)
+        belief(),
+        ui=UiState(screen, auto=auto),
+        history=(Sensed(StillWindow(until - 0.5, until, 1), screen, auto=auto),),
     )
 
 
@@ -121,6 +123,12 @@ def test_manual_with_untouched_is_invalid():
     assert not AutoOffPlan(BATTLE_SIM, SCREEN).still_valid(on(OVERVIEW, auto=MANUAL))
 
 
+def test_auto_off_is_not_valid_on_a_belief_without_a_sense_of_auto():
+    unsensed = replace(on(OVERVIEW, auto=FULL), history=())
+
+    assert not AutoOffPlan(BATTLE_SIM, SCREEN).still_valid(unsensed)
+
+
 def test_pending_with_the_tapped_mode_inside_the_deadline_waits():
     plan = pending(at=10.0)
     inside = 10.0 + AutoOffPlan.CONFIRM_DEADLINE - 0.1
@@ -136,6 +144,16 @@ def test_pending_with_the_tapped_mode_inside_the_deadline_waits():
     )
     assert plan.phase() is AutoOffPhase.PENDING
     assert plan.next(on(OVERVIEW, auto=FULL, until=inside)).name == "auto_off_wait"
+
+
+def test_pending_measures_the_deadline_at_the_sense_that_shows_auto():
+    plan = pending(at=10.0)
+    inside = 10.0 + AutoOffPlan.CONFIRM_DEADLINE - 0.1
+    seen = on(OVERVIEW, auto=FULL, until=inside)
+    past = inside + AutoOffPlan.CONFIRM_DEADLINE
+    locked = replace(seen, history=(*seen.history, Sensed(StillWindow(past - 0.5, past, 2))))
+
+    assert plan.next(locked).name == "auto_off_wait"
 
 
 def test_pending_with_the_tapped_mode_past_the_deadline_taps_again_and_restarts_the_deadline():

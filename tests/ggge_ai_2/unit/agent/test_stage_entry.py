@@ -61,7 +61,10 @@ class MockMapGeometry:
 
 def on(screen: UiScreen, auto: UiAutoMode | None = MANUAL, at: float = 10.0) -> Belief:
     return Belief(
-        UiState(screen, auto=auto), UiBasis(UiSource.SEEN, int(at)), FakeDomain(), still(at)
+        UiState(screen, auto=auto),
+        UiBasis(UiSource.SEEN, int(at)),
+        FakeDomain(),
+        history=(Sensed(still(at), screen, auto=auto),),
     )
 
 
@@ -75,7 +78,12 @@ def readings(*times: float) -> tuple[Sensed, ...]:
 
 
 def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
-    return replace(belief, history=history)
+    """Put the senses before the current sense of the belief. A sense of the same frame takes
+    its place."""
+    (current,) = belief.history
+    if history and history[-1].still == current.still:
+        return replace(belief, history=history)
+    return replace(belief, history=(*history, current))
 
 
 def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:

@@ -155,7 +155,12 @@ def still(at: float) -> StillWindow:
 
 
 def on(screen: UiScreen, at: float) -> Belief:
-    return Belief(UiState(screen), UiBasis(UiSource.SEEN, int(at)), FakeDomain(), still(at))
+    return Belief(
+        UiState(screen),
+        UiBasis(UiSource.SEEN, int(at)),
+        FakeDomain(),
+        history=(Sensed(still(at), screen),),
+    )
 
 
 def history(*readings: tuple[float, MapReading]) -> tuple[Sensed, ...]:
@@ -163,7 +168,12 @@ def history(*readings: tuple[float, MapReading]) -> tuple[Sensed, ...]:
 
 
 def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
-    return replace(belief, history=history)
+    """Put the senses before the current sense of the belief. A sense of the same frame takes
+    its place."""
+    (current,) = belief.history
+    if history and history[-1].still == current.still:
+        return replace(belief, history=history)
+    return replace(belief, history=(*history, current))
 
 
 class MockRandom(Random):

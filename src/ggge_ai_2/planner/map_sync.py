@@ -119,10 +119,6 @@ class MapSyncPlanner:
 
     @traced
     def next(self, belief: Belief) -> Step:
-        # Warning: this assert depends on the sense step of the loop, not on the belief contract.
-        # A plan must not know how the loop fills the belief. Do not copy this pattern. Remove
-        # it when the belief contract states the time of the belief.
-        assert belief.as_of is not None, "the main loop plans only on a sensed belief"
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
                 return operation_step(operation, belief, self.uisim, self.screen)
@@ -144,10 +140,7 @@ class MapSyncPlanner:
             if toggle is not None:
                 return operation_step(toggle, belief, self.uisim, self.screen)
         records = self._surveyed(belief)
-        # Warning: this check depends on the sense step of the loop: it compares the newest
-        # sense with the time of the belief. Do not copy this pattern. Replace it when the
-        # belief contract tells whether the newest sense shows a map.
-        if not records or records[-1].still != belief.as_of:
+        if not records or records[-1].still != belief.current_still:
             return WAIT
         judgment = self.judgment(belief)
         if judgment is None:

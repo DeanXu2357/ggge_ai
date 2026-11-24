@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import ClassVar, Protocol
 
 from ggge_ai_2.actuator.contract import Swipe, Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock
+from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.agent.ui_steps import operation_step, screen_history
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiSim
@@ -77,8 +77,8 @@ class AutoOffStatus(Protocol):
 
 @dataclass
 class AutoOffPlan:
-    # This value is a hypothesis. '_at' is the time of the frame that the plan decided
-    # on, not the time of the tap. So the deadline includes the delay of the actuator.
+    # This value is a hypothesis. '_at' is the time of the sense that showed AUTO when the
+    # plan tapped, not the time of the tap. So the deadline includes the delay of the actuator.
     CONFIRM_DEADLINE: ClassVar[float] = 3.0
 
     uisim: UiSim
@@ -88,28 +88,28 @@ class AutoOffPlan:
     _from: UiAutoMode | None = field(default=None, init=False)
 
     def still_valid(self, belief: Belief) -> bool:
-        return belief.ui.auto in (UiAutoMode.FULL, UiAutoMode.SEMI) and (
-            self._toggle(belief) is not None
+        return (
+            self._auto_seen(belief) is not None
+            and belief.ui.auto in (UiAutoMode.FULL, UiAutoMode.SEMI)
+            and self._toggle(belief) is not None
         )
 
     def next(self, belief: Belief) -> Step:
-        # Warning: this assert depends on the sense step of the loop, not on the belief contract.
-        # A plan must not know how the loop fills the belief. Do not copy this pattern. Remove
-        # it when the belief contract states the time of the belief.
-        assert belief.as_of is not None, "the main loop plans only on a sensed belief"
+        seen = self._auto_seen(belief)
+        assert seen is not None, "the main loop takes a step only from a valid plan"
         if (
             self._phase is AutoOffPhase.PENDING
-            and belief.ui.auto == self._from
+            and seen.auto == self._from
             and self._at is not None
-            and belief.as_of.until < self._at + self.CONFIRM_DEADLINE
+            and seen.still.until < self._at + self.CONFIRM_DEADLINE
         ):
             # The frame can predate the reaction of the game. Each tap moves AUTO one mode
             # along the cycle, so a second tap can skip past the manual mode.
             return Step("auto_off_wait", None, (), 0.0, ())
         toggle = self._toggle(belief)
         assert toggle is not None, "the main loop takes a step only from a valid plan"
-        self._phase, self._at = AutoOffPhase.PENDING, belief.as_of.until
-        self._from = belief.ui.auto
+        self._phase, self._at = AutoOffPhase.PENDING, seen.still.until
+        self._from = seen.auto
         return replace(operation_step(toggle, belief, self.uisim, self.screen), expected=())
 
     def phase(self) -> AutoOffPhase:
@@ -123,6 +123,12 @@ class AutoOffPlan:
         if self.awaiting_confirmation(belief):
             twin._phase = AutoOffPhase.CONFIRMED
         return twin
+
+    def _auto_seen(self, belief: Belief) -> Sensed | None:
+        """Return the newest sense that shows the AUTO button."""
+        return next(
+            (sensed for sensed in reversed(belief.history) if sensed.auto is not None), None
+        )
 
     def _toggle(self, belief: Belief) -> Operation | None:
         name = f"{belief.ui.screen.value}__auto"
