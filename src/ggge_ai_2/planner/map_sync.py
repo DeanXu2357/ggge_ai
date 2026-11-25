@@ -127,16 +127,20 @@ class MapSyncPlanner:
     # such as the unit detail. It is not known if the mark stays after such screens, so the
     # planner treats the mark as gone.
     _taps: int = field(default=0, init=False)
-    # The tapped cell, the number of the tap, and the history index of the sense after it.
-    _pending_tap: tuple[tuple[int, int], int, int] | None = field(default=None, init=False)
+    # The tapped cell, the number of the tap, and the frame number when the tap was chosen.
+    _pending_tap: tuple[ViewCell, int, int] | None = field(default=None, init=False)
     _live_tap: int | None = field(default=None, init=False)
-    _sensed: int = field(default=0, init=False)
-    _record_taps: list[int | None] = field(default_factory=lambda: list[int | None](), init=False)
+    _last_frame: int | None = field(default=None, init=False)
+    _views: list[View] = field(default_factory=lambda: list[View](), init=False)
     _tapped_before_swipe: bool = field(default=False, init=False)
 
     @property
     def judgment(self) -> MapJudgment | None:
         return self._judgment
+
+    @property
+    def views(self) -> tuple[View, ...]:
+        return tuple(self._views)
 
     def finished(self) -> bool:
         judgment = self._judgment
@@ -148,26 +152,25 @@ class MapSyncPlanner:
         )
 
     def _judge(self, belief: Belief) -> None:
-        surveyed = len(self._record_taps)
-        while self._sensed < len(belief.history):
-            index, sensed = self._sensed, belief.history[self._sensed]
-            self._sensed += 1
+        surveyed = len(self._views)
+        for sensed in belief.history:
+            seq = sensed.still.frame_seq
+            if self._last_frame is not None and seq <= self._last_frame:
+                continue
+            self._last_frame = seq
             mark = None if sensed.map is None else sensed.map.tap_mark
-            if self._pending_tap is not None and self._pending_tap[2] == index:
+            if self._pending_tap is not None and seq > self._pending_tap[2]:
                 cell, tap, _ = self._pending_tap
                 self._pending_tap = None
                 self._live_tap = tap if mark is not None and mark.cell == cell else None
             if sensed.screen is not OVERVIEW or sensed.map is None:
                 self._live_tap = None
-            if sensed.map is not None and sensed.still.frame_seq > self.start:
-                self._record_taps.append(None if mark is None else self._live_tap)
-        if len(self._record_taps) == surveyed:
+            if sensed.map is not None and seq > self.start:
+                tap_id = None if mark is None else self._live_tap
+                self._views.append(view_of(sensed, self.stage, tap_id))
+        if len(self._views) == surveyed:
             return
-        views = [
-            view_of(record, self.stage, tap)
-            for record, tap in zip(self._surveyed(belief), self._record_taps, strict=True)
-        ]
-        self._judgment = self.geometry.judge(views)
+        self._judgment = self.geometry.judge(self._views)
 
     def decide(self, belief: Belief) -> MapSyncAction:
         self._judge(belief)
@@ -196,13 +199,13 @@ class MapSyncPlanner:
             )
             if toggle is not None:
                 return UiAction(toggle)
-        records = self._surveyed(belief)
-        if not records or records[-1].still != belief.current_still:
+        current = belief.history[-1] if belief.history else None
+        if current is None or current.map is None or current.still.frame_seq <= self.start:
             return Wait()
         judgment = self._judgment
         if judgment is None:
             return Wait()
-        latest = _map(records[-1])
+        latest = current.map
         if judgment.current is None:
             if self._last_drag is None:
                 return Wait()
@@ -222,29 +225,21 @@ class MapSyncPlanner:
             return Wait()
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
-        mark = latest.tap_mark
+        mark = self._views[-1].tap_mark
         mark_stays = (
             mark is not None
-            and self._record_taps[-1] is not None
             and _readable(latest, (mark.cell[0] - move[0], mark.cell[1] - move[1]))
         )
         if not mark_stays and not self._tapped_before_swipe:
             cell = _mark_cell(latest, move)
             if cell is not None:
                 self._taps += 1
-                self._pending_tap = (cell, self._taps, len(belief.history))
+                self._pending_tap = (cell, self._taps, current.still.frame_seq)
                 self._tapped_before_swipe = True
                 return TapEmpty(cell)
         self._tapped_before_swipe = False
         drag = (-move[0] * self.CELL_PIXELS, -move[1] * self.CELL_PIXELS)
         return self._swipe(latest, drag)
-
-    def _surveyed(self, belief: Belief) -> list[Sensed]:
-        return [
-            sensed
-            for sensed in belief.history
-            if sensed.map is not None and sensed.still.frame_seq > self.start
-        ]
 
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap:
         area = self.SWIPE_AREA

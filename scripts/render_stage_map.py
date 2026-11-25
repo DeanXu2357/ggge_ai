@@ -39,7 +39,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.mapparser.region import read_region
 from ggge_ai_2.mapparser.topview import CELL, TopView, top_view
-from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.contract import StageData
@@ -94,10 +94,7 @@ def main() -> int:
     planner.decide(surveyed)
     judgment = planner.judgment
     records = [record for record in replay.records if record.still.frame_seq > planner.start]
-    # Warning: '_record_taps' is private to the planner. The script reads it only to give each
-    # view the tap number that the survey gave it.
-    taps = planner._record_taps  # pyright: ignore[reportPrivateUsage]
-    views = [view_of(record, replay.stage, tap) for record, tap in zip(records, taps, strict=True)]
+    views = planner.views
     placement = StitchMapGeometry().placement(views)
     if judgment is None or not placement:
         print(f"render_stage_map: the survey of {run_dir} has no map", file=sys.stderr)
@@ -135,12 +132,13 @@ def main() -> int:
         for member in sorted(placement):
             dx, dy = placement[member]
             cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in map_of(records[member]).units)
+            mark = views[member].tap_mark
             print(
                 records[member].still.frame_seq,
                 "shift",
                 (dx, dy),
                 "tap",
-                taps[member],
+                None if mark is None else mark.tap,
                 "units",
                 cells,
             )

@@ -20,7 +20,7 @@ import os
 import signal
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -169,10 +169,15 @@ def replay_history(
 ) -> tuple[Sensed, ...]:
     """Return the history of a belief from the trace. The trace keeps the changes of the screen,
     the senses with a map and the still window of the current sense, not every sense."""
-    history = sorted([*screens, *records], key=lambda sensed: sensed.still.frame_seq)
-    if current is not None and (not history or history[-1].still.frame_seq != current.frame_seq):
-        history.append(Sensed(current))
-    return tuple(history)
+    by_seq: dict[int, Sensed] = {sensed.still.frame_seq: sensed for sensed in screens}
+    for record in records:
+        seq = record.still.frame_seq
+        prior = by_seq.get(seq)
+        screen = None if prior is None else prior.screen
+        by_seq[seq] = replace(record, screen=record.screen or screen)
+    if current is not None and current.frame_seq not in by_seq:
+        by_seq[current.frame_seq] = Sensed(current)
+    return tuple(by_seq[seq] for seq in sorted(by_seq))
 
 
 def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
@@ -205,11 +210,10 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     replayed = {"step": step.name, "gesture": encode_gesture(step.gesture)}
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
     planner = replay.plan.planner
+    last_mark = planner.views[-1].tap_mark if planner.views else None
     return {
         "judgment": None if judgment is None else summarize(judgment),
-        # Warning: '_record_taps' is private to the planner. The analysis reads it only to show
-        # the tap number of the newest view.
-        "tap": planner._record_taps[-1] if planner._record_taps else None,  # pyright: ignore[reportPrivateUsage]
+        "tap": None if last_mark is None else last_mark.tap,
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
         "replay_same": replayed == logged and not replay.gap,

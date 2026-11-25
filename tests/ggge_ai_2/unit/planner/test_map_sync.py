@@ -552,3 +552,24 @@ def test_a_swipe_starts_on_the_empty_cell_nearest_the_centre():
         places[(3, 1)].center,
         places[(2, 0)].center,
     }
+
+
+def test_tap_mark_tracking_uses_frame_seq_even_when_old_history_is_dropped():
+    plan = planner()
+    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
+    tap = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, start))))
+    assert isinstance(tap, TapEmpty)
+    marked = replace(start, tap_mark=TapMarkReading(tap.cell, None))
+    moved = replace(board(6, 3), tap_mark=TapMarkReading((0, 1), None))
+
+    swipe = plan.decide(given(on(OVERVIEW, 2.0), history((2.0, marked))))
+    plan.decide(given(on(OVERVIEW, 3.0), history((3.0, moved))))
+    judgment = plan.judgment
+
+    assert isinstance(swipe, SwipeMap)
+    assert judgment is not None and judgment.current is not None
+    assert [view.tap_mark for view in plan.views] == [
+        None,
+        TapMark(tap.cell, 1),
+        TapMark((0, 1), 1),
+    ]
