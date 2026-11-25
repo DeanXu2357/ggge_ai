@@ -8,6 +8,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenPilotCondition,
     SeenPilotParameters,
     SeenPilotState,
+    SeenUnitDetail,
 )
 from ggge_ai_2.unitdetailparser.contract import (
     MechCondition,
@@ -15,10 +16,21 @@ from ggge_ai_2.unitdetailparser.contract import (
     Parameter,
     PilotCondition,
     PilotParameters,
+    UnitDetailReading,
 )
 
 
-def seen_mech_condition(condition: MechCondition | None) -> SeenMechCondition | None:
+def seen_unit_detail(reading: UnitDetailReading) -> SeenUnitDetail:
+    return SeenUnitDetail(
+        total_power=reading.total_power,
+        mech_condition=_mech_condition(reading.mech_condition),
+        pilot_condition=_pilot_condition(reading.pilot_condition),
+        mech_parameters=_mech_parameters(reading.mech_parameters),
+        pilot_parameters=_pilot_parameters(reading.pilot_parameters),
+    )
+
+
+def _mech_condition(condition: MechCondition | None) -> SeenMechCondition | None:
     if condition is None:
         return None
     return SeenMechCondition(
@@ -26,7 +38,7 @@ def seen_mech_condition(condition: MechCondition | None) -> SeenMechCondition | 
     )
 
 
-def seen_pilot_condition(condition: PilotCondition | None) -> SeenPilotCondition | None:
+def _pilot_condition(condition: PilotCondition | None) -> SeenPilotCondition | None:
     if condition is None:
         return None
     return SeenPilotCondition(
@@ -43,7 +55,7 @@ def seen_pilot_condition(condition: PilotCondition | None) -> SeenPilotCondition
     )
 
 
-def seen_mech_parameters(parameters: MechParameters | None) -> SeenMechParameters | None:
+def _mech_parameters(parameters: MechParameters | None) -> SeenMechParameters | None:
     if parameters is None:
         return None
     return SeenMechParameters(
@@ -57,7 +69,7 @@ def seen_mech_parameters(parameters: MechParameters | None) -> SeenMechParameter
     )
 
 
-def seen_pilot_parameters(parameters: PilotParameters | None) -> SeenPilotParameters | None:
+def _pilot_parameters(parameters: PilotParameters | None) -> SeenPilotParameters | None:
     if parameters is None:
         return None
     return SeenPilotParameters(

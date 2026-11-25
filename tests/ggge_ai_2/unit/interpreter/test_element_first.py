@@ -286,10 +286,10 @@ def test_reads_the_unit_detail_blocks_that_the_screen_model_gives() -> None:
     situation = _interpreter(MockScreenModel(summary), detail=detail).interpret(FRAME, frozenset())
 
     assert detail.blocks == [frozenset({ReadingBlock.MECH_CONDITION, ReadingBlock.PILOT_CONDITION})]
-    assert situation is not None
-    assert situation.mech_condition == SeenMechCondition(None, 60595, 1786, 4, 14422)
-    assert situation.pilot_condition is not None
-    assert situation.pilot_condition.state is SeenPilotState.NORMAL
+    assert situation is not None and situation.unit_detail is not None
+    assert situation.unit_detail.mech_condition == SeenMechCondition(None, 60595, 1786, 4, 14422)
+    assert situation.unit_detail.pilot_condition is not None
+    assert situation.unit_detail.pilot_condition.state is SeenPilotState.NORMAL
 
 
 def test_reads_no_unit_detail_when_the_screen_model_gives_no_block() -> None:
@@ -298,4 +298,4 @@ def test_reads_no_unit_detail_when_the_screen_model_gives_no_block() -> None:
     situation = _interpreter(MockScreenModel(OVERVIEW), detail=detail).interpret(FRAME, frozenset())
 
     assert detail.blocks == []
-    assert situation is not None and situation.mech_condition is None
+    assert situation is not None and situation.unit_detail is None

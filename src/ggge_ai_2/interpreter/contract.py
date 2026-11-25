@@ -254,6 +254,15 @@ class SeenPilotParameters:
 
 
 @dataclass(frozen=True)
+class SeenUnitDetail:
+    total_power: int | None = None
+    mech_condition: SeenMechCondition | None = None
+    pilot_condition: SeenPilotCondition | None = None
+    mech_parameters: SeenMechParameters | None = None
+    pilot_parameters: SeenPilotParameters | None = None
+
+
+@dataclass(frozen=True)
 class Situation:
     frame_seq: int
     screen: Screen
@@ -262,11 +271,7 @@ class Situation:
     unit_list: UnitList | None = None
     turn: int | None = None
     map: SeenMap | None = None
-    total_power: int | None = None
-    mech_condition: SeenMechCondition | None = None
-    pilot_condition: SeenPilotCondition | None = None
-    mech_parameters: SeenMechParameters | None = None
-    pilot_parameters: SeenPilotParameters | None = None
+    unit_detail: SeenUnitDetail | None = None
 
 
 class Interpreter(Protocol):
