@@ -40,9 +40,18 @@ class PanelLayout:
     chance_banner: Box
     chance_count: Box
     overlay_area: Box
+    # Optional vertical edge of the pilot portrait frame, separating a map enemy panel from
+    # a battle-prep panel that shows mech art in the left block.
+    portrait_line: int | None = None
 
 
 PANEL_ROWS = (135, 255)
+# The panel shifts horizontally when display cutout insets change between landscape
+# orientations.
+PANEL_SHIFT = 48
+LINE_SHIFT_HALF = 1
+PORTRAIT_LINE_HALF = 2
+PORTRAIT_LINE_RATIO = 2.0
 # The panel of the selected unit at the top right. The lines are the left edge of the mech
 # block, the left edge of the pilot block and the left edge of the portrait frame.
 SELECTED = PanelLayout(
@@ -92,6 +101,7 @@ ENEMY = PanelLayout(
     chance_banner=_shift(SELECTED.chance_banner, ENEMY_PILOT_SHIFT),
     chance_count=_shift(SELECTED.chance_count, ENEMY_PILOT_SHIFT),
     overlay_area=(130, 120, 985, 300),
+    portrait_line=422,
 )
 # A straight line is a sharp peak of the mean horizontal gradient. Map art, mech art and
 # menus have edges too, but the edges are not straight, so the gradient has no peak.
@@ -153,28 +163,92 @@ BANNER_HUES = ((0, 10), (165, 179))
 BANNER_SHARE = 0.2
 
 
-def panel_line_peaks(image: np.ndarray, layout: PanelLayout) -> tuple[float, ...]:
-    """Return the peak ratio of each panel line: the gradient at the line over the median
-    gradient beside it."""
+def _shift_layout(layout: PanelLayout, dx: int) -> PanelLayout:
+    if dx == 0:
+        return layout
+    return PanelLayout(
+        lines=tuple(x + dx for x in layout.lines),
+        mech_icon=_shift(layout.mech_icon, dx),
+        mech_name=_shift(layout.mech_name, dx),
+        hp=_shift(layout.hp, dx),
+        en=_shift(layout.en, dx),
+        hp_change=_shift(layout.hp_change, dx),
+        en_change=_shift(layout.en_change, dx),
+        pilot_icon=_shift(layout.pilot_icon, dx),
+        pilot_name=_shift(layout.pilot_name, dx),
+        mp=_shift(layout.mp, dx),
+        state=_shift(layout.state, dx),
+        damage=_shift(layout.damage, dx),
+        chance_banner=_shift(layout.chance_banner, dx),
+        chance_count=_shift(layout.chance_count, dx),
+        overlay_area=_shift(layout.overlay_area, dx),
+        portrait_line=None if layout.portrait_line is None else layout.portrait_line + dx,
+    )
+
+
+def _line_ratios(image: np.ndarray, layout: PanelLayout) -> np.ndarray:
     top, bottom = PANEL_ROWS
     gray = cv2.cvtColor(image[top:bottom], cv2.COLOR_BGR2GRAY).astype(np.float32)
     gradient = np.abs(np.diff(gray, axis=1)).mean(axis=0)
     near, far = LINE_AROUND
-    peaks: list[float] = []
-    for x in layout.lines:
-        peak = gradient[x - LINE_PEAK_HALF : x + LINE_PEAK_HALF].max()
+    anchors = (
+        layout.lines if layout.portrait_line is None else (*layout.lines, layout.portrait_line)
+    )
+    pad = PANEL_SHIFT + max(LINE_PEAK_HALF, PORTRAIT_LINE_HALF)
+    start = max(far, min(anchors) - pad)
+    end = min(gradient.shape[0] - far, max(anchors) + pad + 1)
+    ratios = np.zeros(gradient.shape[0], dtype=np.float32)
+    for x in range(start, end):
         around = np.concatenate([gradient[x - far : x - near], gradient[x + near : x + far]])
-        peaks.append(float(peak / (np.median(around) + 1.0)))
-    return tuple(peaks)
+        ratios[x] = gradient[x] / (float(np.median(around)) + 1.0)
+    return ratios
+
+
+def _best_panel_match(image: np.ndarray, layout: PanelLayout) -> tuple[int, tuple[float, ...]]:
+    ratios = _line_ratios(image, layout)
+    best_dx = 0
+    best_peaks = tuple(0.0 for _ in layout.lines)
+    best_score = -1.0
+    best_exact = -1.0
+    for dx in range(-PANEL_SHIFT, PANEL_SHIFT + 1):
+        if layout.portrait_line is not None:
+            px = layout.portrait_line + dx
+            portrait = float(ratios[px - PORTRAIT_LINE_HALF : px + PORTRAIT_LINE_HALF + 1].max())
+            if portrait < PORTRAIT_LINE_RATIO:
+                continue
+        peaks = tuple(
+            float(ratios[x + dx - LINE_SHIFT_HALF : x + dx + LINE_SHIFT_HALF + 1].max())
+            for x in layout.lines
+        )
+        score = min(peaks)
+        exact = sum(float(ratios[x + dx]) for x in layout.lines)
+        if score > best_score or (score == best_score and exact > best_exact):
+            best_score, best_exact, best_dx, best_peaks = score, exact, dx, peaks
+    return best_dx, best_peaks
+
+
+def panel_line_peaks(image: np.ndarray, layout: PanelLayout) -> tuple[float, ...]:
+    """Return the peak ratio of each panel line at the best horizontal shift: the gradient at
+    the line over the median gradient beside it."""
+    _, peaks = _best_panel_match(image, layout)
+    return peaks
+
+
+def panel_shift(image: np.ndarray, layout: PanelLayout) -> int | None:
+    """Return the horizontal shift of the panel when present, or None."""
+    dx, peaks = _best_panel_match(image, layout)
+    return dx if min(peaks) >= LINE_PEAK_RATIO else None
 
 
 def has_panel(image: np.ndarray, layout: PanelLayout) -> bool:
-    return min(panel_line_peaks(image, layout)) >= LINE_PEAK_RATIO
+    return panel_shift(image, layout) is not None
 
 
 def read_panel(image: np.ndarray, layout: PanelLayout) -> UnitPanel | None:
-    if not has_panel(image, layout):
+    dx = panel_shift(image, layout)
+    if dx is None:
         return None
+    layout = _shift_layout(layout, dx)
     mp = read_text(crop(image, layout.mp))
     mp_now, _, mp_max = (mp or "").partition("/")
     chance = (

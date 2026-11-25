@@ -37,8 +37,8 @@ from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
-from ggge_ai_2.interpreter.elements.top_left_title import top_left_title
-from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, has_turn_box
+from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
+from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, turn_box_shift
 from ggge_ai_2.interpreter.elements.unit_detail import (
     BOTTOM_REGION,
     SHAPE_REGIONS,
@@ -151,9 +151,35 @@ class UnitListDetector:
         return (SeenElement(ModelElement.UNIT_LIST_BUTTON, state.value, box),)
 
 
-def _title(image: np.ndarray) -> str | None:
-    title = top_left_title(image)
-    return None if title is None else title.value
+def _shifted_box(image: np.ndarray, region: Region, dx: int) -> Rect:
+    left, top, right, bottom = pixel_box(image, region)
+    width = image.shape[1]
+    return max(0, left + dx), top, min(width, right + dx), bottom
+
+
+@dataclass(frozen=True)
+class TurnBoxDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        dx = turn_box_shift(image)
+        if dx is None:
+            return ()
+        return (SeenElement(ModelElement.TURN_BOX, None, _shifted_box(image, TURN_BOX_REGION, dx)),)
+
+
+@dataclass(frozen=True)
+class TopLeftTitleDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        found = top_left_title_match(image)
+        if found is None:
+            return ()
+        title, dx = found
+        return (
+            SeenElement(
+                ModelElement.TOP_LEFT_TITLE,
+                title.value,
+                _shifted_box(image, TITLE_PANEL, dx),
+            ),
+        )
 
 
 def _phase(image: np.ndarray) -> str | None:
@@ -195,8 +221,8 @@ UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
 }
 
 DETECTORS: tuple[ElementDetector, ...] = (
-    ShapeDetector(ModelElement.TURN_BOX, TURN_BOX_REGION, has_turn_box),
-    ContentDetector(ModelElement.TOP_LEFT_TITLE, TITLE_PANEL, _title),
+    TurnBoxDetector(),
+    TopLeftTitleDetector(),
     ContentDetector(ModelElement.TITLE_BAND, TITLE_BAND_REGION, _phase),
     ContentDetector(ModelElement.ROUND_BUTTON, ROUND_BOX, _round),
     ShapeDetector(ModelElement.FAST_FORWARD, FAST_FORWARD_CAPSULE, has_fast_forward),
