@@ -81,8 +81,13 @@ STATE_SCORE = 0.6
 DAMAGE_LIFT = 12
 
 
-def layout(image: np.ndarray) -> SummaryLayout:
-    hsv = cv2.cvtColor(crop(image, HP_BAR_STRIP), cv2.COLOR_BGR2HSV)
+def _shift(box: Box, dx: int) -> Box:
+    left, top, right, bottom = box
+    return (left + dx, top, right + dx, bottom)
+
+
+def layout(image: np.ndarray, dx: int = 0) -> SummaryLayout:
+    hsv = cv2.cvtColor(crop(image, _shift(HP_BAR_STRIP, dx)), cv2.COLOR_BGR2HSV)
     bar = (
         (hsv[:, :, 0] >= HP_BAR_HUES[0])
         & (hsv[:, :, 0] <= HP_BAR_HUES[1])
@@ -98,15 +103,17 @@ def _digits(labels: list[str] | None) -> int | None:
     return int("".join(labels))
 
 
-def _dark_number(image: np.ndarray, box: Box | None, name: str, unmatched: list[str]) -> int | None:
+def _dark_number(
+    image: np.ndarray, box: Box | None, name: str, unmatched: list[str], dx: int = 0
+) -> int | None:
     if box is None:
         return None
-    mask = ink_mask(ink_score(crop(image, box)))
+    mask = ink_mask(ink_score(crop(image, _shift(box, dx))))
     return None if mask is None else _matched(_digits(read_glyphs(mask, "column")), name, unmatched)
 
 
-def _power(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> int | None:
-    mask = ink_mask(white_score(crop(image, box)))
+def _power(image: np.ndarray, box: Box, name: str, unmatched: list[str], dx: int = 0) -> int | None:
+    mask = ink_mask(white_score(crop(image, _shift(box, dx))))
     return None if mask is None else _matched(_digits(read_glyphs(mask, "power")), name, unmatched)
 
 
@@ -116,10 +123,12 @@ def _matched[T](value: T | None, name: str, unmatched: list[str]) -> T | None:
     return value
 
 
-def icon_count(image: np.ndarray, box: Box, hues: tuple[tuple[int, int], ...], height: int) -> int:
+def icon_count(
+    image: np.ndarray, box: Box, hues: tuple[tuple[int, int], ...], height: int, dx: int = 0
+) -> int:
     """Count the icons of one color. Icons side by side touch, so a wide shape is several
     icons: each icon is about as wide as it is tall."""
-    hsv = cv2.cvtColor(crop(image, box), cv2.COLOR_BGR2HSV)
+    hsv = cv2.cvtColor(crop(image, _shift(box, dx)), cv2.COLOR_BGR2HSV)
     hue = hsv[:, :, 0]
     inside = np.zeros(hue.shape, bool)
     for low, high in hues:
@@ -131,8 +140,8 @@ def icon_count(image: np.ndarray, box: Box, hues: tuple[tuple[int, int], ...], h
     return sum(round(w / h) for _, _, w, h, _ in stats[1:count] if h >= height)
 
 
-def read_mp(image: np.ndarray, unmatched: list[str]) -> tuple[int | None, int | None]:
-    mask = ink_mask(white_score(crop(image, MP)))
+def read_mp(image: np.ndarray, unmatched: list[str], dx: int = 0) -> tuple[int | None, int | None]:
+    mask = ink_mask(white_score(crop(image, _shift(MP, dx))))
     if mask is None:
         return None, None
     labels = read_glyphs(mask, "mp")
@@ -146,8 +155,8 @@ def read_mp(image: np.ndarray, unmatched: list[str]) -> tuple[int | None, int | 
     )
 
 
-def state_mask(image: np.ndarray) -> np.ndarray:
-    hsv = cv2.cvtColor(crop(image, STATE), cv2.COLOR_BGR2HSV)
+def state_mask(image: np.ndarray, dx: int = 0) -> np.ndarray:
+    hsv = cv2.cvtColor(crop(image, _shift(STATE, dx)), cv2.COLOR_BGR2HSV)
     mask = (
         (hsv[:, :, 0] >= STATE_HUES[0])
         & (hsv[:, :, 0] <= STATE_HUES[1])
@@ -157,8 +166,8 @@ def state_mask(image: np.ndarray) -> np.ndarray:
     return (mask * 255).astype(np.uint8)
 
 
-def read_state(image: np.ndarray, unmatched: list[str]) -> PilotState | None:
-    found = state_mask(image)
+def read_state(image: np.ndarray, unmatched: list[str], dx: int = 0) -> PilotState | None:
+    found = state_mask(image, dx)
     if np.count_nonzero(found) < GLYPH_MIN_AREA:
         return None
     scores = {
@@ -171,13 +180,13 @@ def read_state(image: np.ndarray, unmatched: list[str]) -> PilotState | None:
     return _matched(state, "pilot_condition.state", unmatched)
 
 
-def damage_mask(image: np.ndarray) -> np.ndarray | None:
-    value = crop(image, DAMAGE).max(axis=2).astype(np.int32)
+def damage_mask(image: np.ndarray, dx: int = 0) -> np.ndarray | None:
+    value = crop(image, _shift(DAMAGE, dx)).max(axis=2).astype(np.int32)
     return ink_mask(np.clip(value - int(np.median(value)) - DAMAGE_LIFT, 0, None))
 
 
-def read_damage(image: np.ndarray, unmatched: list[str]) -> int | None:
-    mask = damage_mask(image)
+def read_damage(image: np.ndarray, unmatched: list[str], dx: int = 0) -> int | None:
+    mask = damage_mask(image, dx)
     if mask is None:
         return None
     labels = read_glyphs(mask, "damage", split=False)
@@ -189,29 +198,33 @@ def read_damage(image: np.ndarray, unmatched: list[str]) -> int | None:
     return _matched(damage, "pilot_condition.damage", unmatched)
 
 
-def read_mech_condition(image: np.ndarray, unmatched: list[str]) -> MechCondition:
-    found = layout(image)
+def read_mech_condition(image: np.ndarray, unmatched: list[str], dx: int = 0) -> MechCondition:
+    found = layout(image, dx)
     return MechCondition(
-        level=_dark_number(image, found.mech_level, "mech_condition.level", unmatched),
-        hp=_dark_number(image, found.hp, "mech_condition.hp", unmatched),
-        en=_dark_number(image, found.en, "mech_condition.en", unmatched),
-        movement=_dark_number(image, found.movement, "mech_condition.movement", unmatched),
-        power=_power(image, MECH_POWER, "mech_condition.power", unmatched),
+        level=_dark_number(image, found.mech_level, "mech_condition.level", unmatched, dx),
+        hp=_dark_number(image, found.hp, "mech_condition.hp", unmatched, dx),
+        en=_dark_number(image, found.en, "mech_condition.en", unmatched, dx),
+        movement=_dark_number(image, found.movement, "mech_condition.movement", unmatched, dx),
+        power=_power(image, MECH_POWER, "mech_condition.power", unmatched, dx),
     )
 
 
-def read_pilot_condition(image: np.ndarray, unmatched: list[str]) -> PilotCondition:
-    found = layout(image)
-    mp, mp_max = read_mp(image, unmatched)
+def read_pilot_condition(image: np.ndarray, unmatched: list[str], dx: int = 0) -> PilotCondition:
+    found = layout(image, dx)
+    mp, mp_max = read_mp(image, unmatched, dx)
     return PilotCondition(
-        level=_dark_number(image, found.pilot_level, "pilot_condition.level", unmatched),
-        sp=_dark_number(image, found.sp, "pilot_condition.sp", unmatched),
+        level=_dark_number(image, found.pilot_level, "pilot_condition.level", unmatched, dx),
+        sp=_dark_number(image, found.sp, "pilot_condition.sp", unmatched, dx),
         mp=mp,
         mp_max=mp_max,
-        state=read_state(image, unmatched),
-        damage=read_damage(image, unmatched),
-        power=_power(image, PILOT_POWER, "pilot_condition.power", unmatched),
-        support_attack=icon_count(image, found.support, SUPPORT_ATTACK_HUES, SUPPORT_ICON_HEIGHT),
-        support_defense=icon_count(image, found.support, SUPPORT_DEFENSE_HUES, SUPPORT_ICON_HEIGHT),
-        chance_step=icon_count(image, CHANCE_STEP, CHANCE_STEP_HUES, CHANCE_ICON_HEIGHT),
+        state=read_state(image, unmatched, dx),
+        damage=read_damage(image, unmatched, dx),
+        power=_power(image, PILOT_POWER, "pilot_condition.power", unmatched, dx),
+        support_attack=icon_count(
+            image, found.support, SUPPORT_ATTACK_HUES, SUPPORT_ICON_HEIGHT, dx
+        ),
+        support_defense=icon_count(
+            image, found.support, SUPPORT_DEFENSE_HUES, SUPPORT_ICON_HEIGHT, dx
+        ),
+        chance_step=icon_count(image, CHANCE_STEP, CHANCE_STEP_HUES, CHANCE_ICON_HEIGHT, dx),
     )

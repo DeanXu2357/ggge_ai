@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import BlocksNotShown, ReadingBlock, UnitDetailReading
-from ggge_ai_2.unitdetailparser.shown import not_shown
+from ggge_ai_2.unitdetailparser.shown import block_shifts
 from ggge_ai_2.unitdetailparser.summary import read_mech_condition, read_pilot_condition
 from ggge_ai_2.unitdetailparser.tabs import (
     read_mech_parameters,
@@ -17,31 +17,33 @@ from ggge_ai_2.unitdetailparser.tabs import (
 class OpenCvUnitDetailParser:
     def parse(self, frame: Frame, blocks: frozenset[ReadingBlock]) -> UnitDetailReading:
         image = frame.image
-        missing = not_shown(image, blocks)
+        shifts, missing = block_shifts(image, blocks)
         if missing:
             raise BlocksNotShown(missing)
         unmatched: list[str] = []
         return UnitDetailReading(
             total_power=(
-                read_total_power(image, unmatched) if ReadingBlock.TOTAL_POWER in blocks else None
+                read_total_power(image, unmatched, shifts[ReadingBlock.TOTAL_POWER])
+                if ReadingBlock.TOTAL_POWER in blocks
+                else None
             ),
             mech_condition=(
-                read_mech_condition(image, unmatched)
+                read_mech_condition(image, unmatched, shifts[ReadingBlock.MECH_CONDITION])
                 if ReadingBlock.MECH_CONDITION in blocks
                 else None
             ),
             pilot_condition=(
-                read_pilot_condition(image, unmatched)
+                read_pilot_condition(image, unmatched, shifts[ReadingBlock.PILOT_CONDITION])
                 if ReadingBlock.PILOT_CONDITION in blocks
                 else None
             ),
             mech_parameters=(
-                read_mech_parameters(image, unmatched)
+                read_mech_parameters(image, unmatched, shifts[ReadingBlock.MECH_PARAMETERS])
                 if ReadingBlock.MECH_PARAMETERS in blocks
                 else None
             ),
             pilot_parameters=(
-                read_pilot_parameters(image, unmatched)
+                read_pilot_parameters(image, unmatched, shifts[ReadingBlock.PILOT_PARAMETERS])
                 if ReadingBlock.PILOT_PARAMETERS in blocks
                 else None
             ),

@@ -43,9 +43,14 @@ PILOT_LEVEL: Box = (340, 852, 476, 886)
 MARKS = {"raise": ParameterKind.RAISED_TOTAL, "plus": ParameterKind.BONUS}
 
 
-def row_box(rows: dict[str, tuple[int, int]], name: str) -> Box:
+def _shift(box: Box, dx: int) -> Box:
+    left, top, right, bottom = box
+    return (left + dx, top, right + dx, bottom)
+
+
+def row_box(rows: dict[str, tuple[int, int]], name: str, dx: int = 0) -> Box:
     top, bottom = rows[name]
-    return (COLUMN[0], top, COLUMN[1], bottom)
+    return (COLUMN[0] + dx, top, COLUMN[1] + dx, bottom)
 
 
 def read_parameter(
@@ -91,25 +96,27 @@ def _number(labels: list[str] | None) -> int | None:
     return int("".join(digits))
 
 
-def read_total_power(image: np.ndarray, unmatched: list[str]) -> int | None:
-    return read_number(image, TOTAL_POWER, "power", "total_power", unmatched)
+def read_total_power(image: np.ndarray, unmatched: list[str], dx: int = 0) -> int | None:
+    return read_number(image, _shift(TOTAL_POWER, dx), "power", "total_power", unmatched)
 
 
-def read_mech_parameters(image: np.ndarray, unmatched: list[str]) -> MechParameters:
+def read_mech_parameters(image: np.ndarray, unmatched: list[str], dx: int = 0) -> MechParameters:
     read = {
-        name: read_parameter(image, row_box(MECH_ROWS, name), f"mech_parameters.{name}", unmatched)
+        name: read_parameter(
+            image, row_box(MECH_ROWS, name, dx), f"mech_parameters.{name}", unmatched
+        )
         for name in MECH_ROWS
     }
-    level = read_number(image, MECH_LEVEL, "card", "mech_parameters.level", unmatched)
+    level = read_number(image, _shift(MECH_LEVEL, dx), "card", "mech_parameters.level", unmatched)
     return MechParameters(level=level, **read)
 
 
-def read_pilot_parameters(image: np.ndarray, unmatched: list[str]) -> PilotParameters:
+def read_pilot_parameters(image: np.ndarray, unmatched: list[str], dx: int = 0) -> PilotParameters:
     read = {
         name: read_parameter(
-            image, row_box(PILOT_ROWS, name), f"pilot_parameters.{name}", unmatched
+            image, row_box(PILOT_ROWS, name, dx), f"pilot_parameters.{name}", unmatched
         )
         for name in PILOT_ROWS
     }
-    level = read_number(image, PILOT_LEVEL, "card", "pilot_parameters.level", unmatched)
+    level = read_number(image, _shift(PILOT_LEVEL, dx), "card", "pilot_parameters.level", unmatched)
     return PilotParameters(level=level, **read)

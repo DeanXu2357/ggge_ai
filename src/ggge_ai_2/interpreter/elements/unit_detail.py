@@ -74,9 +74,10 @@ SHAPE_REGIONS: dict[str, Region] = {
     "tab_bar": TAB_BAR_REGION,
     **{f"tab_{tab}": region for tab, region in TAB_LABEL_REGIONS.items()},
 }
-SHAPE_MARGIN = 8
+# Display cutout insets shift centered modals horizontally between landscape orientations.
+SHAPE_MARGIN = (48, 8)
 SHAPE_SCORE = 0.85
-TITLE_MARGIN = 8
+TITLE_MARGIN = (48, 8)
 TITLE_SCORE = 0.8
 TAB_BLUE = 0.5
 SELECT_BLUE = 0.3

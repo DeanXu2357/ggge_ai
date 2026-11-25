@@ -15,13 +15,14 @@ OVERLAY_FRAME_REGION: Region = (OVERLAY_FRAME_LEFT / WIDTH, 0.0, OVERLAY_FRAME_R
 OVERLAY_FRAME_STRIPS = (
     (0, 0, WIDTH, 64),
     (0, 996, WIDTH, HEIGHT),
-    (180, 64, 320, 996),
-    (2040, 64, 2180, 996),
+    (140, 64, 360, 996),
+    (1992, 64, 2228, 996),
 )
 # Each strip is cut with this many more pixels on every side, so the edges at the cut are the
 # same as the edges in the whole frame.
 OVERLAY_FRAME_PAD = 4
-OVERLAY_FRAME_MARGIN = 8
+# Display cutout insets shift centered modals horizontally between landscape orientations.
+OVERLAY_FRAME_MARGIN = 48
 OVERLAY_FRAME_SCORE = 0.85
 
 

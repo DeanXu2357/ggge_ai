@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock
-from ggge_ai_2.unitdetailparser.glyphs import Box, crop, similarity, templates
+from ggge_ai_2.unitdetailparser.glyphs import Box, crop, templates
 
 # The fixed label text of each block.
 LABELS: dict[ReadingBlock, Box] = {
@@ -14,23 +14,48 @@ LABELS: dict[ReadingBlock, Box] = {
     ReadingBlock.MECH_CONDITION: (355, 615, 440, 655),
     ReadingBlock.PILOT_CONDITION: (1395, 615, 1480, 655),
 }
+# Display cutout insets shift centered modals horizontally between landscape orientations.
+LABEL_SHIFT = 48
 LABEL_MARGIN = 8
 # The ruled frames score at least 0.99. The frames of the other ruled pages score at most
 # 0.61 at these places.
 LABEL_SCORE = 0.8
 
 
-def label_area(gray: np.ndarray, block: ReadingBlock) -> np.ndarray:
+def _locate_label(gray: np.ndarray, block: ReadingBlock) -> tuple[float, int]:
     left, top, right, bottom = LABELS[block]
-    return crop(
-        gray, (left - LABEL_MARGIN, top - LABEL_MARGIN, right + LABEL_MARGIN, bottom + LABEL_MARGIN)
+    search_left = max(0, left - LABEL_SHIFT)
+    search_top = max(0, top - LABEL_MARGIN)
+    area = crop(
+        gray,
+        (
+            search_left,
+            search_top,
+            min(gray.shape[1], right + LABEL_SHIFT),
+            min(gray.shape[0], bottom + LABEL_MARGIN),
+        ),
     )
+    _, score, _, (offset_x, _) = cv2.minMaxLoc(
+        cv2.matchTemplate(area, templates("label")[block.value], cv2.TM_CCOEFF_NORMED)
+    )
+    return float(score), search_left + offset_x - left
+
+
+def block_shifts(
+    image: np.ndarray, blocks: frozenset[ReadingBlock]
+) -> tuple[dict[ReadingBlock, int], frozenset[ReadingBlock]]:
+    """Return the horizontal shift of each shown block and the set of blocks not shown."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    shifts: dict[ReadingBlock, int] = {}
+    missing: list[ReadingBlock] = []
+    for block in blocks:
+        score, dx = _locate_label(gray, block)
+        if score < LABEL_SCORE:
+            missing.append(block)
+        else:
+            shifts[block] = dx
+    return shifts, frozenset(missing)
 
 
 def not_shown(image: np.ndarray, blocks: frozenset[ReadingBlock]) -> frozenset[ReadingBlock]:
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    return frozenset(
-        block
-        for block in blocks
-        if similarity(label_area(gray, block), templates("label")[block.value]) < LABEL_SCORE
-    )
+    return block_shifts(image, blocks)[1]
