@@ -10,6 +10,7 @@ from tests.ggge_ai_2.dataset import cases, load_image
 
 MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 SCREENS = [definition.screen for definition in MODEL.definitions]
+pytestmark = pytest.mark.xdist_group("labeled_screens")
 
 # Frames of another screen that the definition of a screen matches. The user rules on each row.
 FALSE_MATCHES: dict[ModelScreen, dict[str, str]] = {}

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ggge_ai_2.agent.belief import Belief, SeenScreen, UiBasis, UiSource
-from ggge_ai_2.agent.ui_steps import operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.uisim.contract import (
     DangerBand,
     Operation,
@@ -23,7 +23,7 @@ SCREEN = (2340, 1080)
 
 
 def belief() -> Belief:
-    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain(), None)
+    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain())
 
 
 def open_prep(gesture: UiGesture | None, outcomes: tuple[Outcome, ...]) -> Operation:
@@ -49,13 +49,3 @@ def test_operation_with_two_outcomes_expects_both_in_outcome_order():
     step = operation_step(operation, belief(), sim(operation), SCREEN)
 
     assert step.expected == (replace(belief(), ui=SKIP), replace(belief(), ui=PREP))
-
-
-def test_screen_history_leaves_out_the_seen_screen_that_is_the_current_screen():
-    seen = (SeenScreen(UiScreen.STAGE_CHOSEN, 1), SeenScreen(LIST.screen, 2))
-
-    assert screen_history(replace(belief(), seen=seen)) == (UiScreen.STAGE_CHOSEN,)
-    assert screen_history(replace(belief(), ui=PREP, seen=seen)) == (
-        UiScreen.STAGE_CHOSEN,
-        LIST.screen,
-    )

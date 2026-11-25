@@ -5,11 +5,7 @@ from dataclasses import dataclass, field, fields
 from random import Random
 from typing import ClassVar
 
-from ggge_ai_2.actuator.contract import Rect, ScreenPoint, Swipe
-from ggge_ai_2.agent.belief import Belief
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step, UnreachableGoal
-from ggge_ai_2.agent.trace import traced
-from ggge_ai_2.agent.ui_steps import danger_rects, operation_step, screen_history
+from ggge_ai_2.belief.contract import Belief, Sensed, screen_history
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     Faction,
@@ -31,7 +27,9 @@ from ggge_ai_2.mapparser.contract import (
     MapReading,
     NameTemplate,
     PanelIcon,
+    ScreenPoint,
     UnitPanel,
+    ViewCell,
 )
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
@@ -43,7 +41,6 @@ from ggge_ai_2.uisim.contract import (
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 UNIT_LIST_TOGGLE = "player_phase_overview__unit_list"
-WAIT = Step("map_sync_wait", None, (), 0.0, ())
 Move = tuple[int, int]
 
 ROLES = {
@@ -54,76 +51,139 @@ ROLES = {
 }
 
 
+@dataclass(frozen=True)
+class Area:
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+
+@dataclass(frozen=True)
+class UiAction:
+    operation: Operation
+
+
+@dataclass(frozen=True)
+class TapEnemy:
+    cell: ViewCell
+
+
+@dataclass(frozen=True)
+class TapEmpty:
+    cell: ViewCell
+
+
+@dataclass(frozen=True)
+class SwipeMap:
+    start: ScreenPoint
+    end: ScreenPoint
+    duration: float
+
+
+@dataclass(frozen=True)
+class Wait:
+    pass
+
+
+@dataclass(frozen=True)
+class SurveyDone:
+    judgment: MapJudgment
+
+
+MapSyncAction = UiAction | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | Unreachable
+
+
 @dataclass
 class MapSyncPlanner:
-    # The deadline of 'player_phase_overview__map_enemy_unit' in 'stages.json'. The
-    # transition has no rect, so the uisim does not offer it.
-    TAP_DEADLINE: ClassVar[float] = 4.6
     # These values are hypotheses. They apply only to the test phone R5CRC37JBYJ
     # (2340x1080). The cell size comes from frame rec20261014-639.
     CELL_PIXELS: ClassVar[int] = 125
     SWIPE_CENTRE: ClassVar[ScreenPoint] = (1170, 450)
-    SWIPE_AREA: ClassVar[Rect] = Rect(150, 150, 2190, 720)
+    SWIPE_AREA: ClassVar[Area] = Area(150, 150, 2190, 720)
     # A slow start of a 1.0 s drag on a unit counted as a long press and opened the unit
     # detail (run 20261115-235349). A shorter drag lowers the chance.
     SWIPE_DURATION: ClassVar[float] = 0.5
-    SWIPE_DEADLINE: ClassVar[float] = 1.5
     # The jitter moves a swipe back off the exact reverse of the last swipe. Then the
     # next swipe starts from a new view and does not repeat a view that joins nothing.
     SWIPE_JITTER: ClassVar[int] = 125
 
     stage: str
-    # The number of map readings in the evidence before the survey.
+    # The frame number of the belief that started the survey. The survey reads only the
+    # senses of later frames.
     start: int
     geometry: MapGeometry
     uisim: UiSim
     search: UiSearch
-    screen: tuple[int, int]
     rng: Random
     _last_drag: tuple[int, int] | None = field(default=None, init=False)
-    _judged: tuple[int, MapJudgment | None] | None = field(default=None, init=False)
-    # The planner numbers each tap on an empty cell. The reading after the tap must show the
+    _judgment: MapJudgment | None = field(default=None, init=False)
+    # The planner numbers each tap on an empty cell. Each cycle sends one action, so only the
+    # sense right after the tap shows the effect of the tap alone. That sense must show the
     # mark on the tapped cell; then each later reading that shows a mark carries the number
-    # until the next tap moves the mark or a tap on an enemy removes it.
+    # until the next tap moves the mark, a tap on an enemy removes it, or a sense off the
+    # overview or without a map comes. The screens that select an action or a weapon open only
+    # after a tap on one of our units. A sense without a map is a screen that covers the map,
+    # such as the unit detail. It is not known if the mark stays after such screens, so the
+    # planner treats the mark as gone.
     _taps: int = field(default=0, init=False)
-    _pending_tap: tuple[tuple[int, int], int] | None = field(default=None, init=False)
+    # The tapped cell, the number of the tap, and the frame number when the tap was chosen.
+    _pending_tap: tuple[ViewCell, int, int] | None = field(default=None, init=False)
     _live_tap: int | None = field(default=None, init=False)
-    _record_taps: list[int | None] = field(default_factory=lambda: list[int | None](), init=False)
+    _last_frame: int | None = field(default=None, init=False)
+    _views: list[View] = field(default_factory=lambda: list[View](), init=False)
     _tapped_before_swipe: bool = field(default=False, init=False)
 
-    def still_valid(self, belief: Belief, evidence: Evidence) -> bool:
-        return not self.finished(evidence)
+    @property
+    def judgment(self) -> MapJudgment | None:
+        return self._judgment
 
-    def finished(self, evidence: Evidence) -> bool:
-        return _finished(self.judgment(evidence))
+    @property
+    def views(self) -> tuple[View, ...]:
+        return tuple(self._views)
 
-    def judgment(self, evidence: Evidence) -> MapJudgment | None:
-        records = evidence.map_readings[self.start :]
-        # The evidence only grows, so its length names it. The loop asks 'still_valid' and
-        # 'next' on one evidence in each cycle, and a judgment joins every view again.
-        while len(self._record_taps) < len(records):
-            mark = records[len(self._record_taps)].reading.tap_mark
-            if self._pending_tap is not None:
-                cell, tap = self._pending_tap
+    def finished(self) -> bool:
+        judgment = self._judgment
+        if judgment is None or not judgment.complete():
+            return False
+        return all(
+            unit.controllable is not None and (unit.controllable or _complete(unit.brief))
+            for unit in judgment.units.values()
+        )
+
+    def _judge(self, belief: Belief) -> None:
+        surveyed = len(self._views)
+        for sensed in belief.history:
+            seq = sensed.still.frame_seq
+            if self._last_frame is not None and seq <= self._last_frame:
+                continue
+            self._last_frame = seq
+            mark = None if sensed.map is None else sensed.map.tap_mark
+            if self._pending_tap is not None and seq > self._pending_tap[2]:
+                cell, tap, _ = self._pending_tap
                 self._pending_tap = None
                 self._live_tap = tap if mark is not None and mark.cell == cell else None
-            self._record_taps.append(None if mark is None else self._live_tap)
-        if self._judged is None or self._judged[0] != len(records):
-            views = [
-                view_of(record, self.stage, tap)
-                for record, tap in zip(records, self._record_taps, strict=True)
-            ]
-            self._judged = (len(records), self.geometry.judge(views))
-        return self._judged[1]
+            if sensed.screen is not OVERVIEW or sensed.map is None:
+                self._live_tap = None
+            if sensed.map is not None and seq > self.start:
+                tap_id = None if mark is None else self._live_tap
+                self._views.append(view_of(sensed, self.stage, tap_id))
+        if len(self._views) == surveyed:
+            return
+        self._judgment = self.geometry.judge(self._views)
 
-    @traced
-    def next(self, belief: Belief, evidence: Evidence) -> Step:
-        assert belief.as_of is not None, "the main loop plans only on a sensed belief"
+    def decide(self, belief: Belief) -> MapSyncAction:
+        self._judge(belief)
+        if self.finished():
+            assert self._judgment is not None, "a finished survey has a judgment"
+            return SurveyDone(self._judgment)
+        if belief.ui is None:
+            return Wait()
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
-                return operation_step(operation, belief, self.uisim, self.screen)
-            case Unreachable():
-                raise UnreachableGoal(belief, OVERVIEW)
+                return UiAction(operation)
+            case Unreachable() as unreachable:
+                return unreachable
             case AlreadyAtGoal():
                 pass
         # The survey reads nothing from the unit cards, and the closed list covers
@@ -138,53 +198,50 @@ class MapSyncPlanner:
                 None,
             )
             if toggle is not None:
-                return operation_step(toggle, belief, self.uisim, self.screen)
-        records = evidence.map_readings[self.start :]
-        if not records or records[-1].still != belief.as_of:
-            return WAIT
-        judgment = self.judgment(evidence)
+                return UiAction(toggle)
+        current = belief.history[-1] if belief.history else None
+        if current is None or current.map is None or current.still.frame_seq <= self.start:
+            return Wait()
+        judgment = self._judgment
         if judgment is None:
-            return WAIT
-        latest = records[-1].reading
+            return Wait()
+        latest = current.map
         if judgment.current is None:
             if self._last_drag is None:
-                return WAIT
+                return Wait()
             jitter = self.SWIPE_JITTER
             back = (
                 -self._last_drag[0] + self.rng.randint(-jitter, jitter),
                 -self._last_drag[1] + self.rng.randint(-jitter, jitter),
             )
-            return self._swipe(belief, latest, back)
+            return self._swipe(latest, back)
         target = _tap_target(judgment, latest, _shift(judgment.current, latest.cells))
         if target is not None:
             # A tap on an enemy removes the tap mark.
             self._pending_tap, self._live_tap = None, None
-            band = danger_rects(self.uisim, belief, self.screen)
-            return Step("map_sync_tap_enemy", MapTap(target), band, self.TAP_DEADLINE, (belief,))
+            return TapEnemy(target)
         move = _move(judgment, judgment.current)
         if move is None:
-            return WAIT
+            return Wait()
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
-        mark = latest.tap_mark
+        mark = self._views[-1].tap_mark
         mark_stays = (
             mark is not None
-            and self._record_taps[-1] is not None
             and _readable(latest, (mark.cell[0] - move[0], mark.cell[1] - move[1]))
         )
         if not mark_stays and not self._tapped_before_swipe:
             cell = _mark_cell(latest, move)
             if cell is not None:
                 self._taps += 1
-                self._pending_tap = (cell, self._taps)
+                self._pending_tap = (cell, self._taps, current.still.frame_seq)
                 self._tapped_before_swipe = True
-                band = danger_rects(self.uisim, belief, self.screen)
-                return Step("map_sync_tap_empty", MapTap(cell), band, self.TAP_DEADLINE, (belief,))
+                return TapEmpty(cell)
         self._tapped_before_swipe = False
         drag = (-move[0] * self.CELL_PIXELS, -move[1] * self.CELL_PIXELS)
-        return self._swipe(belief, latest, drag)
+        return self._swipe(latest, drag)
 
-    def _swipe(self, belief: Belief, latest: MapReading, drag: tuple[int, int]) -> Step:
+    def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap:
         area = self.SWIPE_AREA
         # A swipe that starts on a unit opens the unit detail as a long press
         # (run 20261115-235349), so the swipe starts on the empty cell nearest the centre.
@@ -206,9 +263,7 @@ class MapSyncPlanner:
             min(max(start_y + drag[1], area.top), area.bottom),
         )
         self._last_drag = (end[0] - start_x, end[1] - start_y)
-        swipe = Swipe((start_x, start_y), end, self.SWIPE_DURATION)
-        band = danger_rects(self.uisim, belief, self.screen)
-        return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
+        return SwipeMap((start_x, start_y), end, self.SWIPE_DURATION)
 
 
 # '待機' also leads to the overview, but it ends the action of the unit.
@@ -216,17 +271,6 @@ class MapSyncPlanner:
 # gesture.
 def _way_back(operation: Operation) -> bool:
     return operation.gesture is None or operation.name.endswith(("__back", "__close"))
-
-
-def _finished(judgment: MapJudgment | None) -> bool:
-    if judgment is None or judgment.uncertain:
-        return False
-    if judgment.columns.size() is None or judgment.rows.size() is None:
-        return False
-    return all(
-        unit.controllable is not None and (unit.controllable or _complete(unit.brief))
-        for unit in judgment.units.values()
-    )
 
 
 def _complete(brief: UnitBrief | None) -> bool:
@@ -325,10 +369,15 @@ def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
     return unknown_briefs + unknown_control + open_sides + uncertain
 
 
-def view_of(record: MapReadingRecord, stage: str, tap: int | None = None) -> View:
+def _map(sensed: Sensed) -> MapReading:
+    assert sensed.map is not None, "the survey keeps only senses with a map"
+    return sensed.map
+
+
+def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
     """Return the view of the record. 'tap' is the number of the tap that put the mark of
     the reading, or None when the mark is not from a numbered tap."""
-    reading = record.reading
+    reading = _map(record)
     units: list[ViewUnit] = []
     # mapgeom joins whole units only. A cut unit shows whole in a view from another place.
     for unit in (unit for unit in reading.units if not unit.cropped):

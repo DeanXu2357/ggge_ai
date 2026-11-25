@@ -128,6 +128,27 @@ Rules:
   Traditional Chinese (frozen corpus). Vale checks only its Latin
   words.
 
+### Tests
+
+- Default to single-process execution: do not put `-n` in `pyproject.toml`.
+  Local parallel runs are opt-in via `pytest-xdist` (for example,
+  `uv run pytest -n 8 -q`; on this 16-core host `-n 8` is the sweet spot,
+  while `-n 16` saturates memory bandwidth).
+- `pyproject.toml` sets `addopts = ["--dist=loadgroup"]`, which is a no-op
+  without `-n` and enforces `xdist_group` markers when `-n` is passed.
+- Do not add cross-file shared caches of SUT outputs. Keep test files
+  independent so failures trace directly to the code under test.
+- Isolate tests that touch external state with `tmp_path` or unique
+  per-test IDs (such as DB stamps and stage IDs). Use
+  `pytest.mark.xdist_group("<name>")` when tests must run serially in one
+  worker (shared file writes such as `--update-tolerance-baseline`,
+  module-scoped fixtures, or an existing file-local `@functools.cache`).
+- Under xdist, `tests/conftest.py` caps OpenBLAS/OMP/OpenCV to 1 thread per
+  worker and forwards `TALLIES` summaries from workers to the controller
+  via `workeroutput`.
+
 ## Common commands
 
+- Tests (single-process default): `uv run pytest -q`
+- Tests (local parallel): `uv run pytest -n 8 -q`
 - Run logs: `data/runs/<timestamp>/` (gitignored)

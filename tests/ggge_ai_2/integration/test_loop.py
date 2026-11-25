@@ -11,22 +11,29 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapTap, Plan, Step, UnreachableGoal
+from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.loop import MISMATCH_LIMIT, Agent, Predicted, RunResult
 from ggge_ai_2.agent.runlog import RunLog
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.belief.contract import (
+    Belief,
+    Passing,
+    ScreenLock,
+    Sensed,
+    UiBasis,
+    UiSource,
+    screen_history,
+)
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
     Screen,
     SeenCell,
-    SeenCellPlace,
     SeenMap,
     Situation,
 )
 from ggge_ai_2.mapparser.contract import CellReading, MapReading
 from ggge_ai_2.stream.contract import Frame, Observation, StillWindow
-from ggge_ai_2.agent.ui_steps import operation_step, screen_history
 from ggge_ai_2.uisim.contract import (
     Operation,
     Outcome,
@@ -63,7 +70,7 @@ def still(seq: int, at: float) -> list[Frame]:
 
 
 def expected(ui: UiState) -> Belief:
-    return Belief(ui, UiBasis(UiSource.ASSUMED), FakeDomain(), None)
+    return Belief(ui, UiBasis(UiSource.ASSUMED), FakeDomain())
 
 
 def step(then: UiState = INFO, name: str = "open_info") -> Step:
@@ -142,13 +149,13 @@ class MockInterpreter:
 class ScriptedPlan:
     steps: list[Step]
     valid: list[bool] = field(default_factory=list)
-    given: list[Evidence] = field(default_factory=list[Evidence])
+    given: list[tuple[Sensed, ...]] = field(default_factory=list[tuple[Sensed, ...]])
 
-    def still_valid(self, belief: Belief, evidence: Evidence) -> bool:
+    def still_valid(self, belief: Belief) -> bool:
         return self.valid.pop(0) if self.valid else True
 
-    def next(self, belief: Belief, evidence: Evidence) -> Step:
-        self.given.append(evidence)
+    def next(self, belief: Belief) -> Step:
+        self.given.append(belief.history)
         return self.steps.pop(0)
 
 
@@ -158,16 +165,16 @@ class ScriptedController:
     goals: list[bool]
     checked: list[Belief] = field(default_factory=list)
     thought: list[tuple[Belief, tuple[object, ...]]] = field(default_factory=list)
-    given: list[Evidence] = field(default_factory=list[Evidence])
+    given: list[tuple[Sensed, ...]] = field(default_factory=list[tuple[Sensed, ...]])
     reviewed: list[Plan] = field(default_factory=list)
 
     def goal_reached(self, belief: Belief) -> bool:
         self.checked.append(belief)
         return self.goals.pop(0)
 
-    def think(self, belief: Belief, evidence: Evidence, history: Sequence[object]) -> Plan | None:
+    def think(self, belief: Belief, history: Sequence[object]) -> Plan | None:
         self.thought.append((belief, tuple(history)))
-        self.given.append(evidence)
+        self.given.append(belief.history)
         return self.plans.pop(0)
 
     def review(self, plan: Plan, belief: Belief) -> object:
@@ -176,7 +183,7 @@ class ScriptedController:
 
 
 def start() -> Belief:
-    return Belief(LIST, UiBasis(UiSource.ASSUMED), FakeDomain(), None)
+    return Belief(LIST, UiBasis(UiSource.ASSUMED), FakeDomain())
 
 
 def make_agent(
@@ -213,7 +220,7 @@ def test_animated_screen_settles_on_two_frames_with_the_same_interpretation():
 
     assert make_agent(stream, shows, controller).run() is RunResult.DONE
     assert controller.checked[0].ui == LIST
-    assert controller.checked[0].as_of == StillWindow(1.0, 1.4, 2)
+    assert controller.checked[0].current_still == StillWindow(1.0, 1.4, 2)
 
 
 SEEN = SeenMap({(0, 0): SeenCell.EMPTY}, frozenset(), (), {}, {}, None, None, None)
@@ -229,16 +236,17 @@ def test_every_map_of_a_situation_goes_into_the_history_with_its_phase_and_turn(
 
     assert agent.run() is RunResult.DONE
     assert [
-        (record.still, record.reading, record.phase, record.turn)
-        for record in agent.map_readings.records
+        (record.still, record.map, record.phase, record.turn)
+        for record in agent.belief.history
+        if record.map is not None
     ] == [(window(2, 11.0), READING, Phase.PLAYER, 3)]
 
 
-def readings(evidence: Evidence) -> list[tuple[StillWindow, MapReading]]:
-    return [(record.still, record.reading) for record in evidence.map_readings]
+def readings(records: tuple[Sensed, ...]) -> list[tuple[StillWindow, MapReading | None]]:
+    return [(record.still, record.map) for record in records if record.map is not None]
 
 
-def test_the_plan_gets_the_map_readings_up_to_this_cycle_as_evidence():
+def test_the_plan_gets_the_history_up_to_this_cycle_in_the_belief():
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 21.0)])
     shows = dict.fromkeys(range(1, 4), Screen.PLAYER_PHASE_OVERVIEW)
     plan = ScriptedPlan([step(), step()])
@@ -247,10 +255,10 @@ def test_the_plan_gets_the_map_readings_up_to_this_cycle_as_evidence():
     agent = make_agent(stream, shows, controller, interpreter=interpreter)
 
     assert agent.run() is RunResult.DONE
-    assert [readings(evidence) for evidence in plan.given] == [[], [(window(2, 11.0), READING)]]
+    assert [readings(records) for records in plan.given] == [[], [(window(2, 11.0), READING)]]
 
 
-def test_think_gets_the_map_readings_up_to_this_cycle_as_evidence():
+def test_think_gets_the_history_up_to_this_cycle_in_the_belief():
     plan = ScriptedPlan([step()], valid=[False])
     controller = ScriptedController([plan, None], goals=[False, False])
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
@@ -259,7 +267,7 @@ def test_think_gets_the_map_readings_up_to_this_cycle_as_evidence():
     agent = make_agent(stream, shows, controller, interpreter=interpreter)
 
     assert agent.run() is RunResult.HALTED
-    assert [readings(evidence) for evidence in controller.given] == [
+    assert [readings(records) for records in controller.given] == [
         [],
         [(window(2, 11.0), READING)],
     ]
@@ -272,7 +280,7 @@ def test_sense_asks_the_fallback_when_the_interpreter_recognizes_no_screen():
     sensed = make_agent(stream, {}, ScriptedController([], goals=[]), fallback=fallback).sense()
 
     assert sensed is not None
-    assert sensed.observed is not None and sensed.observed.screen is UiScreen.SORTIE_PREP
+    assert sensed.screen is UiScreen.SORTIE_PREP
 
 
 def test_sense_does_not_ask_the_fallback_when_the_interpreter_recognizes_the_screen():
@@ -296,7 +304,7 @@ def test_sense_settles_on_the_second_of_two_equal_interpretations(
 
     assert sensed is not None
     assert sensed.still == StillWindow(1.4, 1.8, 3)
-    assert sensed.observed is not None and sensed.observed.screen is UiScreen.SORTIE_PREP
+    assert sensed.screen is UiScreen.SORTIE_PREP
     [unsettled] = logged(caplog, "sense unsettled")
     assert unsettled.__dict__["frame_seq"] == 2
     assert unsettled.__dict__["first"] == (Screen.STORY_STAGE_LIST, None)
@@ -315,7 +323,7 @@ def test_different_auto_values_do_not_settle():
 
     assert sensed is not None
     assert sensed.still == StillWindow(1.4, 1.8, 3)
-    assert sensed.observed is not None and sensed.observed.auto is UiAutoMode.SEMI
+    assert sensed.auto is UiAutoMode.SEMI
 
 
 def test_stop_request_during_unsettled_frames_ends_the_loop():
@@ -343,7 +351,11 @@ def test_lock_screen_reaches_the_belief_as_a_screen_lock():
 
     assert agent.run() is RunResult.DONE
     assert controller.checked[0] == replace(
-        start(), screen_lock=ScreenLock.ICON, as_of=window(1, 1.0)
+        start(),
+        ui=None,
+        ui_basis=UiBasis(UiSource.LOST, 1),
+        screen_lock=ScreenLock.ICON,
+        history=(Sensed(window(1, 1.0), screen_lock=ScreenLock.ICON),),
     )
 
 
@@ -355,8 +367,8 @@ def test_sense_reports_a_pass_through_frame_as_passing_and_not_as_a_screen():
     clear, loading = agent.sense(), agent.sense()
 
     assert clear is not None and loading is not None
-    assert (clear.passing, clear.observed) == (Passing.TAP_TO_CONTINUE, None)
-    assert (loading.passing, loading.observed) == (Passing.WAIT, None)
+    assert (clear.passing, clear.screen) == (Passing.TAP_TO_CONTINUE, None)
+    assert (loading.passing, loading.screen) == (Passing.WAIT, None)
 
 
 def test_passing_cycle_keeps_the_earlier_prediction_for_the_next_screen(
@@ -477,7 +489,7 @@ def test_guard_on_an_unreadable_screen_halts_and_logs_the_evidence(
 
 @dataclass
 class UnreachablePlan(ScriptedPlan):
-    def next(self, belief: Belief, evidence: Evidence) -> Step:
+    def next(self, belief: Belief) -> Step:
         raise UnreachableGoal(belief, UiScreen.SORTIE_PREP)
 
 
@@ -495,50 +507,6 @@ def test_a_plan_without_a_path_to_its_goal_halts_and_logs_the_goal(
     assert actuator.sent == []
     [record] = logged(caplog, "no path to the goal")
     assert record.__dict__["goal"] is UiScreen.SORTIE_PREP
-
-
-def test_map_tap_taps_the_center_of_the_cell_in_the_map_of_this_cycle(
-    caplog: pytest.LogCaptureFixture,
-):
-    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
-    tap = Step("tap_enemy", MapTap((2, 3)), BAND, DEADLINE, (expected(INFO),))
-    controller = ScriptedController([ScriptedPlan([tap])], goals=[False, True])
-    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
-    shows = {1: Screen.PLAYER_PHASE_OVERVIEW, 2: Screen.PLAYER_PHASE_OVERVIEW}
-    place = SeenCellPlace((700, 400), ((660, 370), (742, 370), (746, 432), (655, 432)))
-    seen = SeenMap(
-        {(2, 3): SeenCell.OCCUPIED}, frozenset(), (), {}, {(2, 3): place}, None, None, None
-    )
-    interpreter = FakeInterpreter(shows, maps={1: seen})
-    actuator = FakeActuator()
-
-    agent = make_agent(stream, shows, controller, actuator, interpreter=interpreter)
-
-    assert agent.run() is RunResult.DONE
-    assert actuator.sent == [(Tap((700, 400)), BAND)]
-    [acted] = logged(caplog, "act")
-    assert acted.__dict__["gesture"] == Tap((700, 400))
-
-
-def test_map_tap_on_a_cell_that_the_frame_cannot_tap_sends_nothing_and_predicts_nothing(
-    caplog: pytest.LogCaptureFixture,
-):
-    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
-    tap = Step("tap_enemy", MapTap((9, 9)), BAND, DEADLINE, (expected(INFO),))
-    controller = ScriptedController([ScriptedPlan([tap, step()])], goals=[False, False, True])
-    stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 21.0)])
-    shows = dict.fromkeys(range(1, 4), Screen.PLAYER_PHASE_OVERVIEW)
-    actuator = FakeActuator()
-
-    agent = make_agent(stream, shows, controller, actuator)
-
-    assert agent.run() is RunResult.DONE
-    assert actuator.sent == [(TAP, BAND)]
-    [untappable] = logged(caplog, "cell not tappable")
-    assert untappable.__dict__["cell"] == (9, 9)
-    assert logged(caplog, "matches") == []
-    first_cycle = next(record for record in caplog.records if record.name.endswith(".cycle"))
-    assert first_cycle.getMessage().endswith("step=tap_enemy map_tap 9,9")
 
 
 def test_mismatches_up_to_the_limit_end_the_plan():
@@ -723,12 +691,17 @@ def _menu_chart() -> Chart:
 
 def test_close_of_a_group_that_the_loop_saw_open_returns_to_the_screen_before():
     uisim = ChartUiSim(_menu_chart())
-    overview = replace(start(), ui=UiState(UiScreen.PLAYER_PHASE_OVERVIEW))
-    (menu,) = uisim.successors(overview.ui, ())
+    overview_ui = UiState(UiScreen.PLAYER_PHASE_OVERVIEW)
+    overview = replace(start(), ui=overview_ui)
+    (menu,) = uisim.successors(overview_ui, ())
     plan = ScriptedPlan([operation_step(menu, overview, uisim, (1, 1)), step()])
     agent = make_agent(
         FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 12.0)]),
-        {1: Screen.PLAYER_PHASE_OVERVIEW, 2: Screen.BATTLE_MAIN_SETTING},
+        {
+            1: Screen.PLAYER_PHASE_OVERVIEW,
+            2: Screen.BATTLE_MAIN_SETTING,
+            3: Screen.BATTLE_MAIN_SETTING,
+        },
         ScriptedController([plan], goals=[False, False, True]),
     )
     agent.uisim = uisim
@@ -736,7 +709,7 @@ def test_close_of_a_group_that_the_loop_saw_open_returns_to_the_screen_before():
 
     assert agent.run() is RunResult.DONE
     history = screen_history(agent.belief)
-    (close,) = uisim.successors(agent.belief.ui, history)
+    (close,) = uisim.successors(UiState(UiScreen.BATTLE_MAIN_SETTING), history)
     assert [outcome.then.screen for outcome in close.outcomes] == [UiScreen.PLAYER_PHASE_OVERVIEW]
 
 
@@ -776,7 +749,12 @@ def test_run_log_records_the_gesture_of_a_tap_step_and_none_for_a_wait_step(
 
 
 def seen(ui: UiState, at: float) -> Belief:
-    return Belief(ui, UiBasis(UiSource.SEEN, 1), FakeDomain(), window(1, at))
+    return Belief(
+        ui,
+        UiBasis(UiSource.SEEN, 1),
+        FakeDomain(),
+        history=(Sensed(window(1, at), ui.screen, auto=ui.auto, unit_list=ui.unit_list),),
+    )
 
 
 def predicted() -> Predicted:

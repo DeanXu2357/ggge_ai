@@ -7,16 +7,17 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from random import Random
 
-from ggge_ai_2.agent.belief import Belief, UiSource
-from ggge_ai_2.agent.contract import Evidence, Plan, Step, UnreachableGoal
+from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPlan,
     PassingWaitPlan,
     PowerSaveLockPlan,
     TapToContinuePlan,
 )
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_survey import differences, stage_data
-from ggge_ai_2.agent.ui_steps import any_operation, operation_step, screen_history
+from ggge_ai_2.agent.ui_steps import any_operation, operation_step
+from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData, StageStore
@@ -80,39 +81,41 @@ class StagePlan:
     power_save: PowerSaveLockPlan = PowerSaveLockPlan()
     passing_wait: PassingWaitPlan = PassingWaitPlan()
     entry: StageEntry = StageEntry.PASSED
-    survey: MapSyncPlanner | None = None
+    survey: MapSyncPlan | None = None
 
-    def still_valid(self, belief: Belief, evidence: Evidence) -> bool:
+    def still_valid(self, belief: Belief) -> bool:
+        if self._generic(belief) is not None:
+            return True
         if self.auto_off.awaiting_confirmation(belief):
             return False
         if self.survey is not None:
-            return self.survey.still_valid(belief, evidence)
-        if self._generic(belief, evidence) is not None:
-            return True
-        if belief.ui.screen in ENTRY_HOLDS[self.entry]:
+            return self.survey.still_valid(belief)
+        if belief.ui is None or belief.ui.screen in ENTRY_HOLDS[self.entry]:
             return False
         return self._operation(belief) is not None
 
-    def next(self, belief: Belief, evidence: Evidence) -> Step:
-        generic = self._generic(belief, evidence)
+    def next(self, belief: Belief) -> Step:
+        generic = self._generic(belief)
         if generic is not None:
-            return generic.next(belief, evidence)
+            return generic.next(belief)
         if self.survey is not None:
-            return self.survey.next(belief, evidence)
+            return self.survey.next(belief)
         operation = self._operation(belief)
         assert operation is not None, "the main loop takes a step only from a valid plan"
         return operation_step(operation, belief, self.uisim, self.screen)
 
-    def _generic(self, belief: Belief, evidence: Evidence) -> Plan | None:
+    def _generic(self, belief: Belief) -> Plan | None:
         order: tuple[Plan, ...] = (
             self.power_save,
             self.passing_wait,
             self.tap_to_continue,
             self.auto_off,
         )
-        return next((plan for plan in order if plan.still_valid(belief, evidence)), None)
+        return next((plan for plan in order if plan.still_valid(belief)), None)
 
     def _operation(self, belief: Belief) -> Operation | None:
+        if belief.ui is None:
+            return None
         screen = belief.ui.screen
         if self.fallback and screen is not UiScreen.SELECT_WEAPON_IN_BATTLE:
             return None
@@ -144,13 +147,12 @@ class StagePlanController:
     def goal_reached(self, belief: Belief) -> bool:
         return (
             belief.ui_basis.source is UiSource.SEEN
+            and belief.ui is not None
             and belief.ui.screen is self.goal
             and belief.passing is None
         )
 
-    def think(
-        self, belief: Belief, evidence: Evidence, history: Sequence[object]
-    ) -> StagePlan | None:
+    def think(self, belief: Belief, history: Sequence[object]) -> StagePlan | None:
         previous = history[-1] if history and isinstance(history[-1], StagePlan) else None
         if previous is None:
             auto_off = AutoOffPlan(self.uisim, self.screen)
@@ -160,12 +162,13 @@ class StagePlanController:
         # So a valid greedy plan on this screen means that '攻擊' did not change the
         # screen: no target is in range.
         fallback = (
-            belief.ui.screen is UiScreen.SELECT_WEAPON_IN_BATTLE
+            belief.ui is not None
+            and belief.ui.screen is UiScreen.SELECT_WEAPON_IN_BATTLE
             and previous is not None
             and not previous.fallback
-            and previous.still_valid(belief, evidence)
+            and previous.still_valid(belief)
         )
-        entry, survey = self._entry(previous, belief, evidence)
+        entry, survey = self._entry(previous, belief)
         # TODO: after CONFIRMED, think keeps the greedy plan. The strategy after AUTO is
         #     not decided.
         plan = StagePlan(
@@ -179,14 +182,14 @@ class StagePlanController:
             entry=entry,
             survey=survey,
         )
-        return plan if plan.still_valid(belief, evidence) else None
+        return plan if plan.still_valid(belief) else None
 
     def review(self, plan: StagePlan, belief: Belief) -> object:
         return replace(plan, auto_off=copy.copy(plan.auto_off))
 
     def _entry(
-        self, previous: StagePlan | None, belief: Belief, evidence: Evidence
-    ) -> tuple[StageEntry, MapSyncPlanner | None]:
+        self, previous: StagePlan | None, belief: Belief
+    ) -> tuple[StageEntry, MapSyncPlan | None]:
         setup = self.stage_survey
         if setup is None:
             return StageEntry.PASSED, None
@@ -195,16 +198,18 @@ class StagePlanController:
             entry, survey = first, None
         else:
             entry, survey = previous.entry, previous.survey
-        screen = belief.ui.screen
         if survey is not None:
-            if not survey.finished(evidence):
+            if not survey.finished():
                 return entry, survey
-            judgment = survey.judgment(evidence)
+            judgment = survey.judgment
             assert judgment is not None, "a finished survey has a judgment"
             self._settle(
                 setup, stage_data(judgment, setup.stage, setup.app_version, setup.code_version)
             )
             return entry, None
+        if belief.ui is None:
+            return entry, None
+        screen = belief.ui.screen
         # A unit does not move while AUTO is off on the battle info preview. On the map
         # AUTO can move a unit before the plan turns AUTO off.
         if entry is StageEntry.AUTO_CHECK and screen is UiScreen.BATTLE_INFO_PREVIEW:
@@ -215,11 +220,12 @@ class StagePlanController:
             stored = setup.store.load(setup.stage, setup.app_version)
             if stored is not None and not setup.resurvey:
                 return StageEntry.PASSED, None
-            start = len(evidence.map_readings)
+            current = belief.current_still
+            start = 0 if current is None else current.frame_seq
             sync = MapSyncPlanner(
-                setup.stage, start, setup.geometry, self.uisim, self.search, self.screen, setup.rng
+                setup.stage, start, setup.geometry, self.uisim, self.search, setup.rng
             )
-            return StageEntry.PASSED, sync
+            return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
 
     def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:

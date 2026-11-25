@@ -8,9 +8,9 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.agent.belief import Belief, ScreenLock, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
+from ggge_ai_2.belief.contract import Belief, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_plan_controller import (
     StageEntry,
     StagePlan,
@@ -38,7 +38,6 @@ PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 STAGE = "story-1-1-hard"
 APP_VERSION = "1.4.0"
-NO_READINGS = Evidence(())
 FULL, MANUAL = UiAutoMode.FULL, UiAutoMode.MANUAL
 
 
@@ -63,7 +62,10 @@ class MockMapGeometry:
 
 def on(screen: UiScreen, auto: UiAutoMode | None = MANUAL, at: float = 10.0) -> Belief:
     return Belief(
-        UiState(screen, auto=auto), UiBasis(UiSource.SEEN, int(at)), FakeDomain(), still(at)
+        UiState(screen, auto=auto),
+        UiBasis(UiSource.SEEN, int(at)),
+        FakeDomain(),
+        history=(Sensed(still(at), screen, auto=auto),),
     )
 
 
@@ -71,9 +73,18 @@ def still(at: float) -> StillWindow:
     return StillWindow(at - 0.5, at, int(at))
 
 
-def readings(*times: float) -> Evidence:
+def readings(*times: float) -> tuple[Sensed, ...]:
     empty = MapReading({}, frozenset(), (), {}, {}, None, None)
-    return Evidence(tuple(MapReadingRecord(still(at), empty, None, None) for at in times))
+    return tuple(Sensed(still(at), map=empty) for at in times)
+
+
+def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
+    """Put the senses before the current sense of the belief. A sense of the same frame takes
+    its place."""
+    (current,) = belief.history
+    if history and history[-1].still == current.still:
+        return replace(belief, history=history)
+    return replace(belief, history=(*history, current))
 
 
 def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
@@ -97,13 +108,20 @@ def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
 def board(hp: int = 5000, uncertain: frozenset[geo.MapCell] = frozenset()) -> geo.MapJudgment:
     enemy = geo.MapUnit(False, geo.Faction.ENEMY, brief(1, hp))
     sortie = geo.MapUnit(True, None, None)
+    occupied = {(1, 1), (2, 0)}
+    cells = {
+        (x, y): geo.CellContent.OCCUPIED if (x, y) in occupied else geo.CellContent.EMPTY
+        for x in range(4)
+        for y in range(3)
+        if (x, y) not in uncertain
+    }
     return geo.MapJudgment(
         stage=None,
         turn=1,
         phase=geo.ViewPhase.PLAYER,
         columns=geo.Axis(4, True, True),
         rows=geo.Axis(3, True, True),
-        cells={},
+        cells=cells,
         uncertain=uncertain,
         unit_cells={(1, 1): 0, (2, 0): 1},
         units={0: enemy, 1: sortie},
@@ -124,7 +142,7 @@ def controller(setup: StageSurvey) -> StagePlanController:
 
 
 def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -> StagePlan:
-    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, SCREEN, setup.rng)
+    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng)
     return StagePlan(
         GOAL,
         BATTLE_SIM,
@@ -133,64 +151,64 @@ def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -
         AutoOffPlan(BATTLE_SIM, SCREEN),
         TapToContinuePlan(SCREEN),
         entry=entry,
-        survey=sync if surveying else None,
+        survey=MapSyncPlan(sync, BATTLE_SIM, SCREEN) if surveying else None,
     )
 
 
 def test_a_manual_battle_info_preview_passes_the_auto_check():
-    plan = controller(survey(MockStageStore())).think(on(PREVIEW), NO_READINGS, [])
+    plan = controller(survey(MockStageStore())).think(on(PREVIEW), [])
 
     assert plan is not None
     assert plan.entry is StageEntry.SURVEY_CHECK
-    assert plan.next(on(PREVIEW), NO_READINGS).name == "battle_info_preview__tap_next"
+    assert plan.next(on(PREVIEW)).name == "battle_info_preview__tap_next"
 
 
 def test_an_unread_auto_mode_on_the_battle_info_preview_halts():
-    assert controller(survey(MockStageStore())).think(on(PREVIEW, None), NO_READINGS, []) is None
+    assert controller(survey(MockStageStore())).think(on(PREVIEW, None), []) is None
 
 
 def test_auto_on_the_battle_info_preview_goes_off_before_the_tap_next():
     stage = controller(survey(MockStageStore()))
-    live = stage.think(on(PREVIEW, FULL, 10.0), NO_READINGS, [])
+    live = stage.think(on(PREVIEW, FULL, 10.0), [])
     assert live is not None
-    assert live.next(on(PREVIEW, FULL, 10.0), NO_READINGS).name == "battle_info_preview__auto"
+    assert live.next(on(PREVIEW, FULL, 10.0)).name == "battle_info_preview__auto"
 
     manual = on(PREVIEW, MANUAL, 11.0)
-    assert not live.still_valid(manual, NO_READINGS)
-    thought = stage.think(manual, NO_READINGS, [stage.review(live, manual)])
+    assert not live.still_valid(manual)
+    thought = stage.think(manual, [stage.review(live, manual)])
 
     assert thought is not None
-    assert thought.next(manual, NO_READINGS).name == "battle_info_preview__tap_next"
+    assert thought.next(manual).name == "battle_info_preview__tap_next"
 
 
 def test_the_overview_without_the_auto_check_halts():
-    assert controller(survey(MockStageStore())).think(on(OVERVIEW), NO_READINGS, []) is None
+    assert controller(survey(MockStageStore())).think(on(OVERVIEW), []) is None
 
 
 def test_a_run_that_checked_auto_by_hand_starts_the_survey_on_the_overview():
     setup = replace(survey(MockStageStore()), auto_checked=True)
 
-    plan = controller(setup).think(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0), [])
+    plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [])
 
     assert plan is not None and plan.survey is not None
-    assert plan.survey.start == 3
+    assert plan.survey.planner.start == 3
 
 
 def test_a_plan_before_the_survey_decision_is_invalid_on_the_overview():
     setup = survey(MockStageStore())
 
-    assert not stage_plan(StageEntry.SURVEY_CHECK, setup).still_valid(on(OVERVIEW), NO_READINGS)
+    assert not stage_plan(StageEntry.SURVEY_CHECK, setup).still_valid(on(OVERVIEW))
 
 
 def test_a_stage_without_data_goes_to_the_survey():
     setup = survey(MockStageStore())
     previous = stage_plan(StageEntry.SURVEY_CHECK, setup)
 
-    plan = controller(setup).think(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0), [previous])
+    plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [previous])
 
     assert plan is not None and plan.survey is not None
-    assert plan.survey.start == 3
-    assert plan.next(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)).name == "map_sync_wait"
+    assert plan.survey.planner.start == 3
+    assert plan.next(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0))).name == "map_sync_wait"
 
 
 def test_a_stage_with_data_skips_the_survey():
@@ -198,12 +216,10 @@ def test_a_stage_with_data_skips_the_survey():
     store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store)
 
-    plan = controller(setup).think(
-        on(OVERVIEW), NO_READINGS, [stage_plan(StageEntry.SURVEY_CHECK, setup)]
-    )
+    plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
 
     assert plan is not None and plan.survey is None
-    assert plan.next(on(OVERVIEW), NO_READINGS).name == "player_phase_overview__unit_card"
+    assert plan.next(on(OVERVIEW)).name == "player_phase_overview__unit_card"
 
 
 def test_a_resurvey_surveys_a_stage_with_data():
@@ -211,18 +227,18 @@ def test_a_resurvey_surveys_a_stage_with_data():
     store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, resurvey=True)
 
-    plan = controller(setup).think(
-        on(OVERVIEW), NO_READINGS, [stage_plan(StageEntry.SURVEY_CHECK, setup)]
-    )
+    plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
 
     assert plan is not None and plan.survey is not None
 
 
 def test_an_unfinished_survey_goes_on_after_a_rethink():
-    setup = survey(MockStageStore(), board(uncertain=frozenset({(3, 2)})))
+    setup = survey(MockStageStore(), replace(board(uncertain=frozenset({(3, 2)})), current=None))
     previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
 
-    plan = controller(setup).think(on(OVERVIEW, at=1.0), readings(1.0), [previous])
+    plan = controller(setup).think(belief, [previous])
 
     assert plan is not None
     assert plan.survey is previous.survey
@@ -231,29 +247,29 @@ def test_an_unfinished_survey_goes_on_after_a_rethink():
 def test_a_finished_survey_of_a_stage_without_data_saves_it():
     store = MockStageStore()
     setup = survey(store, board())
+    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
 
-    plan = controller(setup).think(
-        on(OVERVIEW, at=1.0), readings(1.0), [stage_plan(StageEntry.PASSED, setup, surveying=True)]
-    )
+    plan = controller(setup).think(belief, [previous])
 
     saved = store.load(STAGE, APP_VERSION)
     assert saved is not None
     assert (saved.code_version, [unit.pos for unit in saved.units]) == ("9416000a", [(1, 1)])
     assert plan is not None and plan.survey is None
-    assert plan.next(on(OVERVIEW), NO_READINGS).name == "player_phase_overview__unit_card"
+    assert plan.next(on(OVERVIEW)).name == "player_phase_overview__unit_card"
 
 
 def test_a_finished_resurvey_that_differs_logs_an_error(caplog: pytest.LogCaptureFixture):
     store = MockStageStore()
     store.save(stage_data(board(5000), STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, board(5100), resurvey=True)
+    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
 
     with caplog.at_level(logging.INFO):
-        controller(setup).think(
-            on(OVERVIEW, at=1.0),
-            readings(1.0),
-            [stage_plan(StageEntry.PASSED, setup, surveying=True)],
-        )
+        controller(setup).think(belief, [previous])
 
     errors = [record for record in caplog.records if record.levelno == logging.ERROR]
     assert [record.getMessage() for record in errors] == ["stage data differs"]
@@ -269,8 +285,7 @@ def test_a_finished_resurvey_that_matches_logs_no_error(caplog: pytest.LogCaptur
 
     with caplog.at_level(logging.INFO):
         controller(setup).think(
-            on(OVERVIEW, at=1.0),
-            readings(1.0),
+            given(on(OVERVIEW, at=1.0), readings(1.0)),
             [stage_plan(StageEntry.PASSED, setup, surveying=True)],
         )
 
@@ -281,6 +296,6 @@ def test_a_lock_frame_in_the_survey_gives_the_unlock_step():
     setup = survey(MockStageStore(), board(uncertain=frozenset({(3, 2)})))
     locked = replace(on(OVERVIEW, at=1.0), screen_lock=ScreenLock.ICON)
 
-    step = stage_plan(StageEntry.PASSED, setup, surveying=True).next(locked, readings(1.0))
+    step = stage_plan(StageEntry.PASSED, setup, surveying=True).next(given(locked, readings(1.0)))
 
     assert step.name == "power_save_unlock"

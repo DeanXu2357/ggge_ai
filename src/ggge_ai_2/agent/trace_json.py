@@ -1,4 +1,4 @@
-"""The JSON form of the plan trace: map reading records, the planning state of a belief, and
+"""The JSON form of the plan trace: the senses with a map, the planning state of a belief, and
 gestures.
 
 The run log keeps this form so that a later code version can still read an old run.
@@ -12,8 +12,7 @@ from typing import Any
 import numpy as np
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.agent.belief import Belief, SeenScreen
-from ggge_ai_2.agent.contract import MapReadingRecord, MapTap
+from ggge_ai_2.belief.contract import Belief, Sensed, screen_changes
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapparser.contract import (
     CellPlace,
@@ -37,8 +36,9 @@ from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState, UiUnitList
 Json = dict[str, Any]
 
 
-def encode_record(record: MapReadingRecord) -> Json:
-    reading = record.reading
+def encode_record(record: Sensed) -> Json:
+    reading = record.map
+    assert reading is not None, "the trace keeps only senses with a map"
     return {
         "still": _encode_still(record.still),
         "phase": None if record.phase is None else record.phase.value,
@@ -77,7 +77,7 @@ def encode_record(record: MapReadingRecord) -> Json:
     }
 
 
-def decode_record(data: Json) -> MapReadingRecord:
+def decode_record(data: Json) -> Sensed:
     tap_mark = data["tap_mark"]
     reading = MapReading(
         cells={(x, y): CellReading(value) for x, y, value in data["cells"]},
@@ -109,11 +109,11 @@ def decode_record(data: Json) -> MapReadingRecord:
         ),
     )
     phase = data["phase"]
-    return MapReadingRecord(
+    return Sensed(
         _decode_still(data["still"]),
-        reading,
-        None if phase is None else Phase(phase),
-        data["turn"],
+        phase=None if phase is None else Phase(phase),
+        turn=data["turn"],
+        map=reading,
     )
 
 
@@ -121,27 +121,38 @@ def encode_belief(belief: Belief) -> Json:
     """Return the parts of the belief that a plan of the survey reads."""
     ui = belief.ui
     return {
-        "screen": ui.screen.value,
-        "auto": None if ui.auto is None else ui.auto.value,
-        "unit_list": None if ui.unit_list is None else ui.unit_list.value,
-        "as_of": None if belief.as_of is None else _encode_still(belief.as_of),
-        "seen": [[seen.screen.value, seen.frame_seq] for seen in belief.seen],
+        "screen": None if ui is None else ui.screen.value,
+        "auto": None if ui is None or ui.auto is None else ui.auto.value,
+        "unit_list": None if ui is None or ui.unit_list is None else ui.unit_list.value,
+        "as_of": None if belief.current_still is None else _encode_still(belief.current_still),
+        "seen": [
+            [sensed.screen.value, sensed.still.frame_seq]
+            for sensed in screen_changes(belief)
+            if sensed.screen is not None
+        ],
     }
 
 
-def decode_ui(data: Json) -> tuple[UiState, StillWindow | None]:
-    ui = UiState(
-        UiScreen(data["screen"]),
-        None if data["auto"] is None else UiAutoMode(data["auto"]),
-        None if data["unit_list"] is None else UiUnitList(data["unit_list"]),
+def decode_ui(data: Json) -> tuple[UiState | None, StillWindow | None]:
+    ui = (
+        None
+        if data["screen"] is None
+        else UiState(
+            UiScreen(data["screen"]),
+            None if data["auto"] is None else UiAutoMode(data["auto"]),
+            None if data["unit_list"] is None else UiUnitList(data["unit_list"]),
+        )
     )
     as_of = data["as_of"]
     return ui, None if as_of is None else _decode_still(as_of)
 
 
-def decode_seen(data: Json) -> tuple[SeenScreen, ...]:
+def decode_seen(data: Json) -> tuple[Sensed, ...]:
+    """Return a sense for each change of the screen. Warning: the trace keeps only the screen
+    and the frame number of a change, so the times of these senses are 0."""
     return tuple(
-        SeenScreen(UiScreen(screen), frame_seq) for screen, frame_seq in data.get("seen", ())
+        Sensed(StillWindow(0.0, 0.0, frame_seq), UiScreen(screen))
+        for screen, frame_seq in data.get("seen", ())
     )
 
 
@@ -153,8 +164,6 @@ def encode_gesture(gesture: object) -> Json | None:
             return {"kind": "tap", "point": list(point)}
         case Swipe(start, end, duration):
             return {"kind": "swipe", "start": list(start), "end": list(end), "duration": duration}
-        case MapTap(cell):
-            return {"kind": "map_tap", "cell": list(cell)}
         case Key(code):
             return {"kind": "key", "code": code}
         case _:

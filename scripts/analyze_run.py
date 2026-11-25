@@ -20,7 +20,7 @@ import os
 import signal
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -28,12 +28,13 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
+from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.stages import load_chart
@@ -60,8 +61,8 @@ class Replay:
     stage: str
     seed: int
     uisim: ChartUiSim
-    records: list[MapReadingRecord] = field(default_factory=lambda: list[MapReadingRecord]())
-    planner: MapSyncPlanner | None = None
+    records: list[Sensed] = field(default_factory=lambda: list[Sensed]())
+    plan: MapSyncPlan | None = None
     gap: bool = False
 
 
@@ -143,7 +144,10 @@ def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
     plans: dict[int, Row] = {}
     pending: Row | None = None
     for row in rows:
-        if row["message"] == "plan input" and row["plan"] == MapSyncPlanner.__name__:
+        if row["message"] == "plan input" and row["plan"] in (
+            MapSyncPlan.__name__,
+            MapSyncPlanner.__name__,
+        ):
             pending = row
         elif row["message"] == "plan output" and pending is not None:
             seq = pending["belief"]["as_of"]["frame_seq"]
@@ -160,40 +164,56 @@ def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
     return cycles
 
 
+def replay_history(
+    screens: tuple[Sensed, ...], records: list[Sensed], current: StillWindow | None
+) -> tuple[Sensed, ...]:
+    """Return the history of a belief from the trace. The trace keeps the changes of the screen,
+    the senses with a map and the still window of the current sense, not every sense."""
+    by_seq: dict[int, Sensed] = {sensed.still.frame_seq: sensed for sensed in screens}
+    for record in records:
+        seq = record.still.frame_seq
+        prior = by_seq.get(seq)
+        screen = None if prior is None else prior.screen
+        by_seq[seq] = replace(record, screen=record.screen or screen)
+    if current is not None and current.frame_seq not in by_seq:
+        by_seq[current.frame_seq] = Sensed(current)
+    return tuple(by_seq[seq] for seq in sorted(by_seq))
+
+
 def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     count, newest = given["readings"], given["newest"]
     if newest is not None and count == len(replay.records) + 1:
         replay.records.append(decode_record(newest))
     elif newest is not None and count != len(replay.records):
         replay.gap = True
-    if replay.planner is None:
-        replay.planner = MapSyncPlanner(
+    ui, as_of = decode_ui(given["belief"])
+    if replay.plan is None:
+        # The first traced input is the frame that started the survey.
+        assert as_of is not None, "the main loop plans only on a sensed belief"
+        planner = MapSyncPlanner(
             replay.stage,
-            count,
+            as_of.frame_seq,
             StitchMapGeometry(),
             replay.uisim,
             BfsUiSearch(replay.uisim),
-            SCREEN,
             Random(replay.seed),
         )
-    ui, as_of = decode_ui(given["belief"])
+        replay.plan = MapSyncPlan(planner, replay.uisim, SCREEN)
     belief = Belief(
         ui,
         UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
         NullDomain(),
-        as_of,
-        seen=decode_seen(given["belief"]),
+        history=replay_history(decode_seen(given["belief"]), replay.records, as_of),
     )
-    evidence = Evidence(tuple(replay.records))
-    step = replay.planner.next(belief, evidence)
-    judgment = replay.planner.judgment(evidence)
+    step = replay.plan.next(belief)
+    judgment = replay.plan.judgment
     replayed = {"step": step.name, "gesture": encode_gesture(step.gesture)}
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
+    planner = replay.plan.planner
+    last_mark = planner.views[-1].tap_mark if planner.views else None
     return {
         "judgment": None if judgment is None else summarize(judgment),
-        # Warning: '_record_taps' is private to the planner. The analysis reads it only to show
-        # the tap number of the newest view.
-        "tap": replay.planner._record_taps[-1] if replay.planner._record_taps else None,  # pyright: ignore[reportPrivateUsage]
+        "tap": None if last_mark is None else last_mark.tap,
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
         "replay_same": replayed == logged and not replay.gap,
@@ -288,8 +308,8 @@ def flag(cycles: list[Row]) -> None:
             reading = cycle["_reading"]
             mark = (
                 None
-                if reading is None or reading.reading.tap_mark is None
-                else list(reading.reading.tap_mark.cell)
+                if reading is None or reading.map is None or reading.map.tap_mark is None
+                else list(reading.map.tap_mark.cell)
             )
             if mark != tapped:
                 flags.append(
@@ -300,7 +320,7 @@ def flag(cycles: list[Row]) -> None:
 def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
     """Draw the units, the tap mark and the gesture of the cycle on its frame. The full frame
     of --keep-frames is used when it is there, else the small frame of the cycle line."""
-    record: MapReadingRecord | None = cycle.pop("_reading", None)
+    record: Sensed | None = cycle.pop("_reading", None)
     image = cv2.imread(str(run_dir / "stream" / f"{cycle['frame_seq']:06d}.png"))
     if image is None:
         image = cv2.imread(str(run_dir / "frames" / cycle["frame"]))
@@ -317,8 +337,12 @@ def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
         points = np.array([at(corner) for corner in corners], np.int32)
         cv2.polylines(image, [points], True, color, max(1, round(width * scale)))
 
-    if record is not None and record.still.frame_seq == cycle["frame_seq"]:
-        reading = record.reading
+    if (
+        record is not None
+        and record.map is not None
+        and record.still.frame_seq == cycle["frame_seq"]
+    ):
+        reading = record.map
         for unit in reading.units:
             place = reading.places.get(unit.pos)
             if place is not None:

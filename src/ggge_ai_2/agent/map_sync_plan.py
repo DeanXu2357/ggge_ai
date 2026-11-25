@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import ClassVar
+
+from ggge_ai_2.actuator.contract import Swipe, Tap
+from ggge_ai_2.agent.contract import Step, UnreachableGoal
+from ggge_ai_2.agent.trace import traced
+from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
+from ggge_ai_2.belief.contract import Belief
+from ggge_ai_2.mapgeom.contract import MapJudgment
+from ggge_ai_2.mapparser.contract import ViewCell
+from ggge_ai_2.planner.map_sync import (
+    MapSyncPlanner,
+    SurveyDone,
+    SwipeMap,
+    TapEmpty,
+    TapEnemy,
+    UiAction,
+    Wait,
+)
+from ggge_ai_2.uisearch.contract import Unreachable
+from ggge_ai_2.uisim.contract import UiSim
+
+log = logging.getLogger(__name__)
+
+WAIT = Step("map_sync_wait", None, (), 0.0, ())
+
+
+@dataclass(frozen=True)
+class MapSyncPlan:
+    # The deadline of 'player_phase_overview__map_enemy_unit' in 'stages.json'. The
+    # transition has no rect, so the uisim does not offer it.
+    TAP_DEADLINE: ClassVar[float] = 4.6
+    SWIPE_DEADLINE: ClassVar[float] = 1.5
+
+    planner: MapSyncPlanner
+    uisim: UiSim
+    screen: tuple[int, int]
+
+    @property
+    def judgment(self) -> MapJudgment | None:
+        return self.planner.judgment
+
+    def finished(self) -> bool:
+        return self.planner.finished()
+
+    def still_valid(self, belief: Belief) -> bool:
+        return not self.planner.finished()
+
+    @traced
+    def next(self, belief: Belief) -> Step:
+        match self.planner.decide(belief):
+            case Wait() | SurveyDone():
+                return WAIT
+            case UiAction(operation):
+                return operation_step(operation, belief, self.uisim, self.screen)
+            case Unreachable(goal):
+                raise UnreachableGoal(belief, goal)
+            case TapEnemy(cell):
+                return self._map_tap("map_sync_tap_enemy", cell, belief)
+            case TapEmpty(cell):
+                return self._map_tap("map_sync_tap_empty", cell, belief)
+            case SwipeMap(start, end, duration):
+                band = danger_rects(self.uisim, belief, self.screen)
+                swipe = Swipe(start, end, duration)
+                return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
+
+    def _map_tap(self, name: str, cell: ViewCell, belief: Belief) -> Step:
+        reading = belief.history[-1].map if belief.history else None
+        place = None if reading is None else reading.places.get(cell)
+        if place is None:
+            log.info("cell not tappable", extra={"step": name, "cell": cell})
+            return Step(name, None, (), 0.0, ())
+        band = danger_rects(self.uisim, belief, self.screen)
+        return Step(name, Tap(place.center), band, self.TAP_DEADLINE, (belief,))
