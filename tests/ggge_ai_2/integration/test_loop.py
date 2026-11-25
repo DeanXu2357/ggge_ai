@@ -24,6 +24,7 @@ from ggge_ai_2.belief.contract import (
     Sensed,
     UiBasis,
     UiSource,
+    UnitDetailReading,
     screen_history,
 )
 from ggge_ai_2.belief.contract import Phase as BeliefPhase
@@ -33,6 +34,7 @@ from ggge_ai_2.interpreter.contract import (
     Screen,
     SeenCell,
     SeenMap,
+    SeenUnitDetail,
     Situation,
 )
 from ggge_ai_2.stream.contract import Frame, Observation, StillWindow
@@ -120,6 +122,7 @@ class FakeInterpreter:
     maps: dict[int, SeenMap] = field(default_factory=dict[int, SeenMap])
     phases: dict[int, Phase] = field(default_factory=dict[int, Phase])
     turns: dict[int, int] = field(default_factory=dict[int, int])
+    unit_details: dict[int, SeenUnitDetail] = field(default_factory=dict[int, SeenUnitDetail])
 
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
         seq = frame.seq
@@ -133,6 +136,7 @@ class FakeInterpreter:
             phase=self.phases.get(seq),
             turn=self.turns.get(seq),
             map=self.maps.get(seq),
+            unit_detail=self.unit_details.get(seq),
         )
 
 
@@ -273,6 +277,21 @@ def test_think_gets_the_history_up_to_this_cycle_in_the_belief():
         [],
         [(window(2, 11.0), READING)],
     ]
+
+
+def test_the_plan_gets_the_unit_detail_readings_up_to_this_cycle_in_the_belief():
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 21.0)])
+    shows = dict.fromkeys(range(1, 4), Screen.UNIT_DETAIL_STATE)
+    plan = ScriptedPlan([step(), step()])
+    controller = ScriptedController([plan], goals=[False, False, True])
+    interpreter = FakeInterpreter(shows, unit_details={2: SeenUnitDetail(total_power=91016)})
+    agent = make_agent(stream, shows, controller, interpreter=interpreter)
+
+    assert agent.run() is RunResult.DONE
+    assert [
+        [(record.still, record.detail) for record in records if record.detail is not None]
+        for records in plan.given
+    ] == [[], [(window(2, 11.0), UnitDetailReading(91016, None, None, None, None))]]
 
 
 def test_sense_asks_the_fallback_when_the_interpreter_recognizes_no_screen():

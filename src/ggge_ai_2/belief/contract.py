@@ -139,6 +139,75 @@ class MapReading:
     tap_mark: TapMarkReading | None = None
 
 
+class ParameterKind(StrEnum):
+    # No mark: the number has no bonus.
+    TOTAL = "total"
+    # The ▲ mark: the total with the bonus.
+    RAISED_TOTAL = "raised_total"
+    # The + mark: the bonus only.
+    BONUS = "bonus"
+
+
+@dataclass(frozen=True)
+class Parameter:
+    value: int
+    kind: ParameterKind
+
+
+@dataclass(frozen=True)
+class MechCondition:
+    level: int | None
+    hp: int | None
+    en: int | None
+    movement: int | None
+    power: int | None
+
+
+@dataclass(frozen=True)
+class PilotCondition:
+    level: int | None
+    sp: int | None
+    mp: int | None
+    mp_max: int | None
+    state: PilotState | None
+    damage: int | None
+    power: int | None
+    support_attack: int | None
+    support_defense: int | None
+    chance_step: int | None
+
+
+@dataclass(frozen=True)
+class MechParameters:
+    level: int | None
+    hp: Parameter | None
+    en: Parameter | None
+    movement: Parameter | None
+    attack: Parameter | None
+    defense: Parameter | None
+    mobility: Parameter | None
+
+
+@dataclass(frozen=True)
+class PilotParameters:
+    level: int | None
+    ranged: Parameter | None
+    melee: Parameter | None
+    awaken: Parameter | None
+    defense: Parameter | None
+    reaction: Parameter | None
+    sp: Parameter | None
+
+
+@dataclass(frozen=True)
+class UnitDetailReading:
+    total_power: int | None
+    mech_condition: MechCondition | None
+    pilot_condition: PilotCondition | None
+    mech_parameters: MechParameters | None
+    pilot_parameters: PilotParameters | None
+
+
 class DomainState(Protocol):
     def absorb(self, intent: object, outcome: Outcome | None) -> Self: ...
 
@@ -177,6 +246,7 @@ class Sensed:
     phase: Phase | None = None
     turn: int | None = None
     map: MapReading | None = None
+    detail: UnitDetailReading | None = None
 
 
 @dataclass(frozen=True)

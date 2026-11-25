@@ -15,6 +15,7 @@ from ggge_ai_2.agent.contract import (
 )
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
+from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
 from ggge_ai_2.belief.contract import (
     Belief,
     Passing,
@@ -195,6 +196,11 @@ class Agent[P: Plan]:
         passing = None if situation is None else PASSING_SCREENS.get(situation.screen)
         readable = screen_lock is None and passing is None
         reading = None if situation is None or situation.map is None else map_reading(situation.map)
+        detail = (
+            None
+            if situation is None or situation.unit_detail is None
+            else unit_detail_reading(situation.unit_detail)
+        )
         log.info(
             "sense",
             extra={
@@ -218,6 +224,7 @@ class Agent[P: Plan]:
             else Phase(situation.phase.value),
             turn=None if situation is None else situation.turn,
             map=reading,
+            detail=detail,
         )
 
     def candidates(self, belief: Belief) -> frozenset[Screen]:
