@@ -323,10 +323,19 @@ def _enemy_selected(view: TopView, cells: frozenset[ViewCell]) -> _Footprint | N
         return None
     center_x = sum(column for column, _ in tinted) / len(tinted)
     center_y = sum(row for _, row in tinted) / len(tinted)
+    # When the selected enemy sits near a viewport edge or HUD, part of its move-range
+    # diamond is clipped off-screen and the centroid shifts away from the unit, while the
+    # unit cell itself still touches multiple tinted neighbors.
     near = frozenset(
         cell
         for cell in cells - tinted
         if math.hypot(cell[0] - center_x, cell[1] - center_y) <= RANGE_CENTER_REACH
+        or sum(
+            1
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))
+            if (cell[0] + dx, cell[1] + dy) in tinted
+        )
+        >= 2
     )
     return _red_circle(view, glow, near, RED_CIRCLE_AT_CENTER)
 
