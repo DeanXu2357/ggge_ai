@@ -6,6 +6,7 @@ The suite needs a database. Set GGGE_DATABASE_URL to run it.
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 
@@ -26,8 +27,6 @@ from ggge_ai_2.stagedata.contract import (
     UnitRole,
 )
 from ggge_ai_2.stagedata.store import PostgresStageStore
-
-STAGE = "test-story-1-1-hard"
 
 pytestmark = pytest.mark.skipif(
     "GGGE_DATABASE_URL" not in os.environ, reason="GGGE_DATABASE_URL is unset"
@@ -53,9 +52,9 @@ def enemy(pos: tuple[int, int], seed: int) -> StageUnit:
     return StageUnit(pos, (1, 1), Faction.ENEMY, False, brief, UnitDetail())
 
 
-def stage_data(app_version: str = "1.4.0", code_version: str = "9416000a") -> StageData:
+def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416000a") -> StageData:
     return StageData(
-        stage=STAGE,
+        stage=stage,
         app_version=app_version,
         code_version=code_version,
         columns=24,
@@ -81,43 +80,48 @@ def plain(value: object) -> object:
 
 
 @pytest.fixture
-def store():
+def stage() -> str:
+    return f"test-story-1-1-hard-{uuid.uuid4().hex[:8]}"
+
+
+@pytest.fixture
+def store(stage: str):
     with PostgresStageStore() as opened:
         yield opened
     with psycopg.connect(database_url(), autocommit=True) as connection:
-        connection.execute("DELETE FROM stage WHERE id = %s", (STAGE,))
+        connection.execute("DELETE FROM stage WHERE id = %s", (stage,))
 
 
-def test_a_saved_stage_loads_back_whole(store):
-    data = stage_data()
+def test_a_saved_stage_loads_back_whole(store, stage):
+    data = stage_data(stage)
 
     store.save(data)
 
-    loaded = store.load(STAGE, "1.4.0")
+    loaded = store.load(stage, "1.4.0")
     assert loaded is not None
     assert plain(loaded) == plain(data)
 
 
-def test_a_stage_without_data_of_the_app_version_loads_none(store):
-    store.save(stage_data("1.4.0"))
+def test_a_stage_without_data_of_the_app_version_loads_none(store, stage):
+    store.save(stage_data(stage, "1.4.0"))
 
-    assert store.load(STAGE, "1.5.0") is None
+    assert store.load(stage, "1.5.0") is None
 
 
-def test_two_app_versions_of_one_stage_live_side_by_side(store):
-    store.save(stage_data("1.4.0", "aaaaaaaa"))
-    store.save(stage_data("1.5.0", "bbbbbbbb"))
+def test_two_app_versions_of_one_stage_live_side_by_side(store, stage):
+    store.save(stage_data(stage, "1.4.0", "aaaaaaaa"))
+    store.save(stage_data(stage, "1.5.0", "bbbbbbbb"))
 
-    old, new = store.load(STAGE, "1.4.0"), store.load(STAGE, "1.5.0")
+    old, new = store.load(stage, "1.4.0"), store.load(stage, "1.5.0")
     assert old is not None and new is not None
     assert (old.code_version, new.code_version) == ("aaaaaaaa", "bbbbbbbb")
 
 
-def test_a_save_does_not_replace_the_data_of_the_same_app_version(store):
-    store.save(stage_data("1.4.0", "aaaaaaaa"))
+def test_a_save_does_not_replace_the_data_of_the_same_app_version(store, stage):
+    store.save(stage_data(stage, "1.4.0", "aaaaaaaa"))
 
     with pytest.raises(psycopg.errors.UniqueViolation):
-        store.save(stage_data("1.4.0", "bbbbbbbb"))
-    loaded = store.load(STAGE, "1.4.0")
+        store.save(stage_data(stage, "1.4.0", "bbbbbbbb"))
+    loaded = store.load(stage, "1.4.0")
     assert loaded is not None
     assert loaded.code_version == "aaaaaaaa"

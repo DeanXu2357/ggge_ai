@@ -12,6 +12,7 @@ from tests.ggge_ai_2.dataset import Case, cases, load_image
 from tests.ggge_ai_2.unit.mapparser.test_lattice import GRID_CASES
 
 MODEL = DefinitionScreenModel(load_definitions(SCREENS))
+pytestmark = pytest.mark.xdist_group("map_hud")
 
 MENU_BUTTON = (2170, 56)
 TURN_BOX = (300, 60)
