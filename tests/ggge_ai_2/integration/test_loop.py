@@ -17,6 +17,8 @@ from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.agent.ui_steps import operation_step
 from ggge_ai_2.belief.contract import (
     Belief,
+    CellReading,
+    MapReading,
     Passing,
     ScreenLock,
     Sensed,
@@ -24,6 +26,7 @@ from ggge_ai_2.belief.contract import (
     UiSource,
     screen_history,
 )
+from ggge_ai_2.belief.contract import Phase as BeliefPhase
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
@@ -32,7 +35,6 @@ from ggge_ai_2.interpreter.contract import (
     SeenMap,
     Situation,
 )
-from ggge_ai_2.mapparser.contract import CellReading, MapReading
 from ggge_ai_2.stream.contract import Frame, Observation, StillWindow
 from ggge_ai_2.uisim.contract import (
     Operation,
@@ -239,7 +241,7 @@ def test_every_map_of_a_situation_goes_into_the_history_with_its_phase_and_turn(
         (record.still, record.map, record.phase, record.turn)
         for record in agent.belief.history
         if record.map is not None
-    ] == [(window(2, 11.0), READING, Phase.PLAYER, 3)]
+    ] == [(window(2, 11.0), READING, BeliefPhase.PLAYER, 3)]
 
 
 def readings(records: tuple[Sensed, ...]) -> list[tuple[StillWindow, MapReading | None]]:

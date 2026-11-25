@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol, Self
 
-from ggge_ai_2.interpreter.contract import Phase
-from ggge_ai_2.mapparser.contract import MapReading
+import numpy as np
+
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import (
     Outcome,
@@ -15,6 +16,127 @@ from ggge_ai_2.uisim.contract import (
     UiState,
     UiUnitList,
 )
+
+ScreenPoint = tuple[int, int]
+# A cell is (column, row) of a map cell that the frame shows whole and that no element
+# covers. (0, 0) is the top-left corner of the box around these cells.
+ViewCell = tuple[int, int]
+
+
+class Phase(StrEnum):
+    PLAYER = "player"
+    NON_PLAYER = "non_player"
+
+
+class CellReading(StrEnum):
+    OCCUPIED = "occupied"
+    EMPTY = "empty"
+    UNREADABLE = "unreadable"
+
+
+class Edge(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+    LEFT = "left"
+    RIGHT = "right"
+
+
+class Marker(StrEnum):
+    MOVE_RANGE = "move_range"
+    THREAT = "threat"
+    WEAPON_RANGE = "weapon_range"
+    ENEMY_MOVE_RANGE = "enemy_move_range"
+
+
+@dataclass(frozen=True)
+class UnitReading:
+    pos: ViewCell
+    size: tuple[int, int]
+    controllable: bool | None
+    selected: bool
+    enemy_selected: bool
+    cropped: bool = False
+
+
+class PanelIcon(StrEnum):
+    RED = "red"
+    BLUE = "blue"
+    YELLOW = "yellow"
+    GRAY = "gray"
+
+
+class PilotState(StrEnum):
+    NORMAL = "一般"
+    STRONG = "強勢"
+    SUPER_STRONG = "超強勢"
+    SUPER_STRIKE = "超一擊"
+
+
+# Two crops of one name differ in some pixels, so compare two templates by their similarity.
+# Equality is identity.
+@dataclass(frozen=True, eq=False)
+class NameTemplate:
+    mask: np.ndarray
+
+
+@dataclass(frozen=True)
+class MechPanel:
+    icon: PanelIcon | None
+    name: NameTemplate | None
+    hp: int | None
+    en: int | None
+    hp_change: int | None
+    en_change: int | None
+    overlay: str | None
+
+
+@dataclass(frozen=True)
+class PilotPanel:
+    icon: PanelIcon | None
+    name: NameTemplate | None
+    mp: int | None
+    mp_max: int | None
+    state: PilotState | None
+    damage: int | None
+    chance_step: int | None
+
+
+@dataclass(frozen=True)
+class UnitPanel:
+    mech: MechPanel
+    pilot: PilotPanel
+
+
+class Terrain(StrEnum):
+    AIR = "air"
+    GROUND = "ground"
+    SPACE = "space"
+    SURFACE = "surface"
+    UNDERWATER = "underwater"
+
+
+@dataclass(frozen=True)
+class TapMarkReading:
+    cell: ViewCell
+    terrain: tuple[Terrain, ...] | None
+
+
+@dataclass(frozen=True)
+class CellPlace:
+    center: ScreenPoint
+    corners: tuple[ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint]
+
+
+@dataclass(frozen=True)
+class MapReading:
+    cells: Mapping[ViewCell, CellReading]
+    borders: frozenset[Edge]
+    units: tuple[UnitReading, ...]
+    markers: Mapping[ViewCell, frozenset[Marker]]
+    places: Mapping[ViewCell, CellPlace]
+    panel: UnitPanel | None
+    enemy_panel: UnitPanel | None
+    tap_mark: TapMarkReading | None = None
 
 
 class DomainState(Protocol):

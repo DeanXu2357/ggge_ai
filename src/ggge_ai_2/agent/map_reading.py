@@ -9,7 +9,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenTapMark,
     SeenUnitPanel,
 )
-from ggge_ai_2.mapparser.contract import (
+from ggge_ai_2.belief.contract import (
     CellPlace,
     CellReading,
     Edge,

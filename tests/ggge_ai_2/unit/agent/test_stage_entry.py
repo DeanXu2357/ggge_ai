@@ -8,7 +8,7 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.belief.contract import Belief, ScreenLock, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, MapReading, ScreenLock, Sensed, UiBasis, UiSource
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_plan_controller import (
@@ -19,7 +19,6 @@ from ggge_ai_2.agent.stage_plan_controller import (
 )
 from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.mapgeom import contract as geo
-from ggge_ai_2.mapparser.contract import MapReading
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stream.contract import StillWindow

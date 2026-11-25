@@ -15,7 +15,15 @@ from ggge_ai_2.agent.contract import (
 )
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
-from ggge_ai_2.belief.contract import Belief, Passing, ScreenLock, Sensed, UiSource, screen_history
+from ggge_ai_2.belief.contract import (
+    Belief,
+    Passing,
+    Phase,
+    ScreenLock,
+    Sensed,
+    UiSource,
+    screen_history,
+)
 from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (
@@ -205,7 +213,9 @@ class Agent[P: Plan]:
             passing=passing,
             auto=None if observed is None else observed.auto,
             unit_list=None if observed is None else observed.unit_list,
-            phase=None if situation is None else situation.phase,
+            phase=None
+            if situation is None or situation.phase is None
+            else Phase(situation.phase.value),
             turn=None if situation is None else situation.turn,
             map=reading,
         )

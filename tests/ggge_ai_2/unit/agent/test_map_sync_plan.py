@@ -11,9 +11,8 @@ import pytest
 from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.map_sync_plan import WAIT, MapSyncPlan
-from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
-from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.mapparser.contract import (
+from ggge_ai_2.belief.contract import (
+    Belief,
     CellPlace,
     CellReading,
     Edge,
@@ -23,10 +22,14 @@ from ggge_ai_2.mapparser.contract import (
     PanelIcon,
     PilotPanel,
     PilotState,
+    Sensed,
     TapMarkReading,
+    UiBasis,
+    UiSource,
     UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch

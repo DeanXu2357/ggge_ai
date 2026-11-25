@@ -8,9 +8,8 @@ from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
-from ggge_ai_2.belief.contract import Belief
+from ggge_ai_2.belief.contract import Belief, ViewCell
 from ggge_ai_2.mapgeom.contract import MapJudgment
-from ggge_ai_2.mapparser.contract import ViewCell
 from ggge_ai_2.planner.map_sync import (
     MapSyncPlanner,
     SurveyDone,

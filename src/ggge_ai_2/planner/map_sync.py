@@ -5,7 +5,18 @@ from dataclasses import dataclass, field, fields
 from random import Random
 from typing import ClassVar
 
-from ggge_ai_2.belief.contract import Belief, Sensed, screen_history
+from ggge_ai_2.belief.contract import (
+    Belief,
+    CellReading,
+    MapReading,
+    NameTemplate,
+    PanelIcon,
+    ScreenPoint,
+    Sensed,
+    UnitPanel,
+    ViewCell,
+    screen_history,
+)
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     Faction,
@@ -21,15 +32,6 @@ from ggge_ai_2.mapgeom.contract import (
     View,
     ViewPhase,
     ViewUnit,
-)
-from ggge_ai_2.mapparser.contract import (
-    CellReading,
-    MapReading,
-    NameTemplate,
-    PanelIcon,
-    ScreenPoint,
-    UnitPanel,
-    ViewCell,
 )
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (

@@ -25,7 +25,16 @@ import cv2
 import numpy as np
 
 from analyze_run import STAGES, NullDomain, Replay, replay_step
-from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import (
+    Belief,
+    CellReading,
+    MapReading,
+    Phase,
+    Sensed,
+    UiBasis,
+    UiSource,
+    ViewCell,
+)
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_survey import stage_data
@@ -33,7 +42,6 @@ from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.border import read_border
-from ggge_ai_2.mapparser.contract import CellReading, MapReading, ViewCell
 from ggge_ai_2.mapparser.lattice import read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
@@ -171,7 +179,12 @@ def add_last_reading(run_dir: Path, rows: list[Row], records: list[Sensed]) -> N
         return
     still = StillWindow(sense["still_since"], sense["still_until"], seq)
     records.append(
-        Sensed(still, phase=situation.phase, turn=situation.turn, map=map_reading(situation.map))
+        Sensed(
+            still,
+            phase=None if situation.phase is None else Phase(situation.phase.value),
+            turn=situation.turn,
+            map=map_reading(situation.map),
+        )
     )
 
 

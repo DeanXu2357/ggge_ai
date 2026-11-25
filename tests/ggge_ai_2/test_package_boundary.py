@@ -2,8 +2,12 @@ import ast
 from pathlib import Path
 
 NEW_ROOT = Path(__file__).resolve().parents[2] / "src" / "ggge_ai_2"
-PLANNER_ALLOWED = frozenset({"belief", "mapgeom", "mapparser", "planner", "uisearch", "uisim"})
-BELIEF_FORBIDDEN = frozenset({"actuator", "agent", "planner"})
+PLANNER_ALLOWED = frozenset({"belief", "mapgeom", "planner", "uisearch", "uisim"})
+BELIEF_FORBIDDEN = frozenset(
+    {"actuator", "agent", "interpreter", "mapparser", "planner", "unitdetailparser"}
+)
+PARSERS = frozenset({"mapparser", "unitdetailparser"})
+PARSER_CALLERS = frozenset({"interpreter"}) | PARSERS
 
 
 def _imports(path: Path) -> list[str]:
@@ -33,7 +37,7 @@ def test_ggge_ai_2_does_not_import_the_old_package():
     assert offenders == []
 
 
-def test_belief_does_not_import_agent_planner_or_actuator():
+def test_belief_does_not_import_agent_planner_actuator_interpreter_or_parsers():
     offenders = [
         f"{path.relative_to(NEW_ROOT)} -> {name}"
         for path in sorted((NEW_ROOT / "belief").rglob("*.py"))
@@ -50,6 +54,18 @@ def test_planner_depends_only_on_belief_and_model_packages():
         for path in sorted((NEW_ROOT / "planner").rglob("*.py"))
         for name in _imports(path)
         if (pkg := _internal_package(name)) is not None and pkg not in PLANNER_ALLOWED
+    ]
+
+    assert offenders == []
+
+
+def test_parsers_are_only_imported_by_interpreter():
+    offenders = [
+        f"{path.relative_to(NEW_ROOT)} -> {name}"
+        for path in sorted(NEW_ROOT.rglob("*.py"))
+        if path.relative_to(NEW_ROOT).parts[0] not in PARSER_CALLERS
+        for name in _imports(path)
+        if _internal_package(name) in PARSERS
     ]
 
     assert offenders == []

@@ -8,8 +8,25 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
-from ggge_ai_2.interpreter.contract import Phase
+from ggge_ai_2.belief.contract import (
+    Belief,
+    CellPlace,
+    CellReading,
+    Edge,
+    MapReading,
+    MechPanel,
+    NameTemplate,
+    PanelIcon,
+    Phase,
+    PilotPanel,
+    Sensed,
+    TapMarkReading,
+    UiBasis,
+    UiSource,
+    UnitPanel,
+    UnitReading,
+)
+from ggge_ai_2.belief.contract import PilotState as PanelPilotState
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     Faction,
@@ -21,20 +38,6 @@ from ggge_ai_2.mapgeom.contract import (
     ViewUnit,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.mapparser.contract import (
-    CellPlace,
-    CellReading,
-    Edge,
-    MapReading,
-    MechPanel,
-    NameTemplate,
-    PanelIcon,
-    PilotPanel,
-    TapMarkReading,
-    UnitPanel,
-    UnitReading,
-)
-from ggge_ai_2.mapparser.contract import PilotState as PanelPilotState
 from ggge_ai_2.planner.map_sync import (
     MapSyncAction,
     MapSyncPlanner,

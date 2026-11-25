@@ -12,9 +12,8 @@ from typing import Any
 import numpy as np
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.belief.contract import Belief, Sensed, screen_changes
-from ggge_ai_2.interpreter.contract import Phase
-from ggge_ai_2.mapparser.contract import (
+from ggge_ai_2.belief.contract import (
+    Belief,
     CellPlace,
     CellReading,
     Edge,
@@ -23,12 +22,15 @@ from ggge_ai_2.mapparser.contract import (
     MechPanel,
     NameTemplate,
     PanelIcon,
+    Phase,
     PilotPanel,
     PilotState,
+    Sensed,
     TapMarkReading,
     Terrain,
     UnitPanel,
     UnitReading,
+    screen_changes,
 )
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState, UiUnitList

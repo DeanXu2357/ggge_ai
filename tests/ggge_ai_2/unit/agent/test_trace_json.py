@@ -5,9 +5,10 @@ import json
 import pytest
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.belief.contract import Sensed
+from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.trace_json import decode_record, encode_gesture, encode_record
-from ggge_ai_2.interpreter.contract import Phase
+from ggge_ai_2.belief.contract import Phase, Sensed
+from ggge_ai_2.interpreter.seen_map import seen_map
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame, StillWindow
 from tests.ggge_ai_2.dataset import cases, load_image
@@ -22,7 +23,9 @@ def test_a_record_reads_back_from_its_json_form(case_id: str):
     case = next(case for case in cases() if case.id == case_id)
     reading = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
     assert reading is not None
-    record = Sensed(StillWindow(1.5, 2.5, 9), phase=Phase.PLAYER, turn=3, map=reading)
+    record = Sensed(
+        StillWindow(1.5, 2.5, 9), phase=Phase.PLAYER, turn=3, map=map_reading(seen_map(reading))
+    )
 
     data = json.loads(json.dumps(encode_record(record)))
 
