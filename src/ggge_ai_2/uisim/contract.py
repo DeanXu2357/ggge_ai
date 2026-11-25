@@ -87,6 +87,12 @@ class UiUnitList(StrEnum):
     CLOSED = "closed"
 
 
+class UiOperation(StrEnum):
+    OVERVIEW_UNIT_LIST = "player_phase_overview__unit_list"
+    OVERVIEW_ENEMY_PANEL_LONG_PRESS = "player_phase_overview__enemy_panel_long_press"
+    OVERVIEW_ALLY_PANEL_LONG_PRESS = "player_phase_overview__ally_panel_long_press"
+
+
 @dataclass(frozen=True)
 class UiState:
     screen: UiScreen

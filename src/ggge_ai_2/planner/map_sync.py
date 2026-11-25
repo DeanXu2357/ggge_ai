@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from random import Random
 from typing import ClassVar
@@ -9,11 +9,16 @@ from ggge_ai_2.belief.contract import (
     Belief,
     CellReading,
     MapReading,
+    MechParameters,
     NameTemplate,
     PanelIcon,
+    ParameterKind,
+    PilotParameters,
     ScreenPoint,
     Sensed,
+    UnitDetailReading,
     UnitPanel,
+    UnitReading,
     ViewCell,
     screen_history,
 )
@@ -28,22 +33,38 @@ from ggge_ai_2.mapgeom.contract import (
     Side,
     TapMark,
     UnitBrief,
+    UnitId,
     UnitRole,
     View,
     ViewPhase,
     ViewUnit,
 )
-from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
+from ggge_ai_2.uisearch.contract import Allowed, AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
     Operation,
+    UiOperation,
     UiScreen,
     UiSim,
     UiUnitList,
 )
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
-UNIT_LIST_TOGGLE = "player_phase_overview__unit_list"
 Move = tuple[int, int]
+
+SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
+# Every tab shows the same left column; any tab serves as the search target.
+DETAIL_TAB = UiScreen.UNIT_DETAIL_STATE
+DETAIL_PAGES = frozenset(
+    {
+        SUMMARY,
+        DETAIL_TAB,
+        UiScreen.UNIT_DETAIL_ACTION,
+        UiScreen.UNIT_DETAIL_ABILITY,
+    }
+)
+MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
+PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
+RAISED_AND_BONUS = frozenset({ParameterKind.RAISED_TOTAL, ParameterKind.BONUS})
 
 ROLES = {
     PanelIcon.RED: UnitRole.ATTACK,
@@ -97,6 +118,19 @@ MapSyncAction = UiAction | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | 
 
 
 @dataclass
+class _Visit:
+    # The anchor cell of the unit on the finished map.
+    anchor: MapCell
+    # The frame number when the long press was chosen. The visit keeps only detail readings
+    # of later frames.
+    start: int
+    # The long press missed when no unit detail page shows by this time.
+    deadline: float
+    opened: bool = False
+    readings: list[Sensed] = field(default_factory=lambda: list[Sensed]())
+
+
+@dataclass
 class MapSyncPlanner:
     # These values are hypotheses. They apply only to the test phone R5CRC37JBYJ
     # (2340x1080). The cell size comes from frame rec20261014-639.
@@ -109,6 +143,10 @@ class MapSyncPlanner:
     # The jitter moves a swipe back off the exact reverse of the last swipe. Then the
     # next swipe starts from a new view and does not repeat a view that joins nothing.
     SWIPE_JITTER: ClassVar[int] = 125
+    # The tabs show a number with a bonus in turn as the total and as the bonus, about 3 s
+    # each in recording 20261014 (#515 to #532). A glyph without a template keeps a number
+    # unread, so the planner stops waiting after this time. This value is a hypothesis.
+    TAB_WAIT: ClassVar[float] = 10.0
 
     stage: str
     # The frame number of the belief that started the survey. The survey reads only the
@@ -135,6 +173,16 @@ class MapSyncPlanner:
     _last_frame: int | None = field(default=None, init=False)
     _views: list[View] = field(default_factory=lambda: list[View](), init=False)
     _tapped_before_swipe: bool = field(default=False, init=False)
+    _details: dict[MapCell, tuple[UnitDetailReading, ...]] = field(
+        default_factory=lambda: dict[MapCell, tuple[UnitDetailReading, ...]](), init=False
+    )
+    _visit: _Visit | None = field(default=None, init=False)
+
+    @property
+    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
+        """The readings of the unit detail pages of each unit, by the anchor cell of the unit
+        on the finished map, in time order."""
+        return self._details
 
     @property
     def judgment(self) -> MapJudgment | None:
@@ -146,12 +194,17 @@ class MapSyncPlanner:
 
     def finished(self) -> bool:
         judgment = self._judgment
-        if judgment is None or not judgment.complete():
+        if judgment is None or not _map_finished(judgment):
             return False
-        return all(
-            unit.controllable is not None and (unit.controllable or _complete(unit.brief))
-            for unit in judgment.units.values()
-        )
+        return not self._without_detail(judgment)
+
+    def _without_detail(self, judgment: MapJudgment) -> dict[UnitId, MapCell]:
+        anchors = _anchors(judgment)
+        return {
+            unit_id: anchors[unit_id]
+            for unit_id, unit in judgment.units.items()
+            if unit.controllable is False and anchors[unit_id] not in self._details
+        }
 
     def _judge(self, belief: Belief) -> None:
         surveyed = len(self._views)
@@ -160,6 +213,8 @@ class MapSyncPlanner:
             if self._last_frame is not None and seq <= self._last_frame:
                 continue
             self._last_frame = seq
+            if self._visit is not None and sensed.detail is not None and seq > self._visit.start:
+                self._visit.readings.append(sensed)
             mark = None if sensed.map is None else sensed.map.tap_mark
             if self._pending_tap is not None and seq > self._pending_tap[2]:
                 cell, tap, _ = self._pending_tap
@@ -181,6 +236,21 @@ class MapSyncPlanner:
             return SurveyDone(self._judgment)
         if belief.ui is None:
             return Wait()
+        visit = self._visit
+        if visit is not None:
+            if belief.ui.screen in DETAIL_PAGES:
+                visit.opened = True
+                return self._read_detail(visit, belief)
+            if visit.opened:
+                self._details[visit.anchor] = tuple(_detail(record) for record in visit.readings)
+                self._visit = None
+                if self.finished():
+                    assert self._judgment is not None, "a finished survey has a judgment"
+                    return SurveyDone(self._judgment)
+            elif belief.current_still is not None and belief.current_still.since > visit.deadline:
+                self._visit = None
+            else:
+                return Wait()
         match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
             case UiMove(operation):
                 return UiAction(operation)
@@ -195,7 +265,7 @@ class MapSyncPlanner:
                 (
                     op
                     for op in self.uisim.successors(belief.ui, screen_history(belief))
-                    if op.name == UNIT_LIST_TOGGLE
+                    if op.name == UiOperation.OVERVIEW_UNIT_LIST
                 ),
                 None,
             )
@@ -217,14 +287,23 @@ class MapSyncPlanner:
                 -self._last_drag[1] + self.rng.randint(-jitter, jitter),
             )
             return self._swipe(latest, back)
-        target = _tap_target(judgment, latest, _shift(judgment.current, latest.cells))
+        shift = _shift(judgment.current, latest.cells)
+        if _map_finished(judgment):
+            return self._detail_step(judgment, latest, shift, belief, current)
+        target = _tap_target(judgment, latest, shift)
         if target is not None:
-            # A tap on an enemy removes the tap mark.
-            self._pending_tap, self._live_tap = None, None
-            return TapEnemy(target)
-        move = _move(judgment, judgment.current)
+            return self._tap_unit(target)
+        move = _move(judgment.current, _targets(judgment, _centre(judgment.current)))
         if move is None:
             return Wait()
+        return self._travel(latest, move, current.still.frame_seq)
+
+    def _tap_unit(self, target: ViewCell) -> TapEnemy:
+        # A tap on a unit removes the tap mark.
+        self._pending_tap, self._live_tap = None, None
+        return TapEnemy(target)
+
+    def _travel(self, latest: MapReading, move: Move, frame_seq: int) -> TapEmpty | SwipeMap:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
         mark = self._views[-1].tap_mark
@@ -236,12 +315,95 @@ class MapSyncPlanner:
             cell = _mark_cell(latest, move)
             if cell is not None:
                 self._taps += 1
-                self._pending_tap = (cell, self._taps, current.still.frame_seq)
+                self._pending_tap = (cell, self._taps, frame_seq)
                 self._tapped_before_swipe = True
                 return TapEmpty(cell)
         self._tapped_before_swipe = False
         drag = (-move[0] * self.CELL_PIXELS, -move[1] * self.CELL_PIXELS)
         return self._swipe(latest, drag)
+
+    def _detail_step(
+        self,
+        judgment: MapJudgment,
+        latest: MapReading,
+        shift: Move,
+        belief: Belief,
+        current: Sensed,
+    ) -> MapSyncAction:
+        assert belief.ui is not None and judgment.current is not None
+        missing = self._without_detail(judgment)
+        visible: list[tuple[UnitReading, MapCell]] = []
+        for unit in latest.units:
+            unit_id = judgment.unit_cells.get((unit.pos[0] + shift[0], unit.pos[1] + shift[1]))
+            if unit_id is None or unit_id not in missing:
+                continue
+            if not unit.cropped and unit.controllable is False:
+                visible.append((unit, missing[unit_id]))
+        for unit, anchor in visible:
+            # The panel and the lock show in the same frame, so the panel is the panel of
+            # this unit.
+            if unit.enemy_selected and latest.enemy_panel is not None:
+                press = UiOperation.OVERVIEW_ENEMY_PANEL_LONG_PRESS
+            elif unit.selected and latest.panel is not None:
+                press = UiOperation.OVERVIEW_ALLY_PANEL_LONG_PRESS
+            else:
+                continue
+            match self.search.first_move(
+                belief.ui, screen_history(belief), SUMMARY, _open_detail(press)
+            ):
+                case UiMove(operation):
+                    deadline = current.still.until + operation.deadline
+                    self._visit = _Visit(anchor, current.still.frame_seq, deadline)
+                    return UiAction(operation)
+                case Unreachable() | AlreadyAtGoal():
+                    return Unreachable(SUMMARY)
+        if visible:
+            return self._tap_unit(visible[0][0].pos)
+        centre = _centre(judgment.current)
+        targets = sorted(
+            missing.values(),
+            key=lambda cell: (abs(cell[0] - centre[0]) + abs(cell[1] - centre[1]), cell),
+        )
+        move = _move(judgment.current, targets)
+        if move is None:
+            return Wait()
+        return self._travel(latest, move, current.still.frame_seq)
+
+    def _read_detail(self, visit: _Visit, belief: Belief) -> MapSyncAction:
+        assert belief.ui is not None
+        still = belief.current_still
+        records = visit.readings
+        if still is None or not records or records[-1].still != still:
+            return Wait()
+        summary_read = any(
+            (reading := _detail(record)).mech_condition is not None
+            and reading.pilot_condition is not None
+            for record in records
+        )
+        tabs = [
+            record
+            for record in records
+            if (reading := _detail(record)).mech_parameters is not None
+            and reading.pilot_parameters is not None
+        ]
+        tab_read = bool(tabs) and (
+            _tab_complete([_detail(record) for record in tabs])
+            or still.since - tabs[0].still.since >= self.TAB_WAIT
+        )
+        screen = belief.ui.screen
+        if summary_read and tab_read:
+            goal, allowed = OVERVIEW, _way_back
+        elif screen is SUMMARY and summary_read:
+            goal, allowed = DETAIL_TAB, _in_detail
+        elif screen is not SUMMARY and tab_read:
+            goal, allowed = SUMMARY, _in_detail
+        else:
+            return Wait()
+        match self.search.first_move(belief.ui, screen_history(belief), goal, allowed):
+            case UiMove(operation):
+                return UiAction(operation)
+            case Unreachable() | AlreadyAtGoal():
+                return Unreachable(goal)
 
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap:
         area = self.SWIPE_AREA
@@ -273,6 +435,27 @@ class MapSyncPlanner:
 # gesture.
 def _way_back(operation: Operation) -> bool:
     return operation.gesture is None or operation.name.endswith(("__back", "__close"))
+
+
+def _in_detail(operation: Operation) -> bool:
+    return (
+        operation.precondition.screen in DETAIL_PAGES
+        and bool(operation.outcomes)
+        and all(outcome.then.screen in DETAIL_PAGES for outcome in operation.outcomes)
+    )
+
+
+def _open_detail(press: UiOperation) -> Allowed:
+    return lambda operation: operation.name == press or _in_detail(operation)
+
+
+def _map_finished(judgment: MapJudgment) -> bool:
+    if not judgment.complete():
+        return False
+    return all(
+        unit.controllable is not None and (unit.controllable or _complete(unit.brief))
+        for unit in judgment.units.values()
+    )
 
 
 def _complete(brief: UnitBrief | None) -> bool:
@@ -326,12 +509,18 @@ def _mark_cell(latest: MapReading, move: Move) -> tuple[int, int] | None:
     )
 
 
-def _move(judgment: MapJudgment, current: frozenset[MapCell]) -> Move | None:
+def _centre(current: frozenset[MapCell]) -> MapCell:
     left, right = min(x for x, _ in current), max(x for x, _ in current)
     top, bottom = min(y for _, y in current), max(y for _, y in current)
-    centre = ((left + right) // 2, (top + bottom) // 2)
+    return ((left + right) // 2, (top + bottom) // 2)
+
+
+def _move(current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move | None:
+    left, right = min(x for x, _ in current), max(x for x, _ in current)
+    top, bottom = min(y for _, y in current), max(y for _, y in current)
+    centre = _centre(current)
     reach = (max(1, (right - left) // 2), max(1, (bottom - top) // 2))
-    for target in _targets(judgment, centre):
+    for target in targets:
         move = (
             max(-reach[0], min(reach[0], target[0] - centre[0])),
             max(-reach[1], min(reach[1], target[1] - centre[1])),
@@ -341,10 +530,34 @@ def _move(judgment: MapJudgment, current: frozenset[MapCell]) -> Move | None:
     return None
 
 
-def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
-    anchors: dict[int, MapCell] = {}
+def _anchors(judgment: MapJudgment) -> dict[UnitId, MapCell]:
+    anchors: dict[UnitId, MapCell] = {}
     for cell, unit_id in judgment.unit_cells.items():
         anchors[unit_id] = min(anchors.get(unit_id, cell), cell)
+    return anchors
+
+
+def _tab_complete(tabs: Sequence[UnitDetailReading]) -> bool:
+    if all(reading.total_power is None for reading in tabs):
+        return False
+    blocks = (
+        ("mech_parameters", MECH_PARAMETERS),
+        ("pilot_parameters", PILOT_PARAMETERS),
+    )
+    for block, names in blocks:
+        for name in names:
+            kinds = {
+                parameter.kind
+                for reading in tabs
+                if (parameter := getattr(getattr(reading, block), name)) is not None
+            }
+            if ParameterKind.TOTAL not in kinds and not RAISED_AND_BONUS <= kinds:
+                return False
+    return True
+
+
+def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
+    anchors = _anchors(judgment)
     unknown_briefs = [
         anchors[unit_id]
         for unit_id, unit in judgment.units.items()
@@ -374,6 +587,11 @@ def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
 def _map(sensed: Sensed) -> MapReading:
     assert sensed.map is not None, "the survey keeps only senses with a map"
     return sensed.map
+
+
+def _detail(sensed: Sensed) -> UnitDetailReading:
+    assert sensed.detail is not None, "a visit keeps only senses with a unit detail reading"
+    return sensed.detail
 
 
 def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:

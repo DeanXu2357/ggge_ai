@@ -14,7 +14,7 @@ from ggge_ai_2.uisim.chart import (
     Transition,
     UnitListButton,
 )
-from ggge_ai_2.uisim.contract import RatioRect, UiScreen
+from ggge_ai_2.uisim.contract import RatioRect, UiOperation, UiScreen
 
 AUTO_SUFFIX = "__auto"
 UNIT_LIST_SUFFIX = "__unit_list"
@@ -113,6 +113,12 @@ def check_model(data: Raw) -> None:
         for group, raw in groups.items()
         for member in (*raw["entry"], *raw["inside"])
         if member not in _SCREEN_VALUES
+    ]
+    buttons = {button["name"] for raw in screens.values() for button in raw["buttons"]}
+    problems += [
+        f"'{operation.value}' is a UiOperation without a button in the file"
+        for operation in UiOperation
+        if operation.value not in buttons
     ]
     if problems:
         raise InvalidModel(problems)

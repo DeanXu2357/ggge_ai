@@ -181,9 +181,7 @@ def test_translates_wait_and_survey_done_into_wait_step_and_marks_plan_invalid()
     assert plan.next(first) == WAIT
     assert plan.still_valid(first)
 
-    done = board(
-        4, 3, (unit((1, 1), enemy_selected=True), unit((2, 0), True)), frozenset(Edge), panel(1)
-    )
+    done = board(4, 3, (unit((2, 0), True),), frozenset(Edge))
     belief = given(
         on(OVERVIEW, 2.0), (*first.history, Sensed(still(2.0), OVERVIEW, map=done))
     )

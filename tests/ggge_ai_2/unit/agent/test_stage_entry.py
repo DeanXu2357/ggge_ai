@@ -8,7 +8,20 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.belief.contract import Belief, MapReading, ScreenLock, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief import contract as read
+from ggge_ai_2.belief.contract import (
+    Belief,
+    CellReading,
+    MapReading,
+    MechPanel,
+    PilotPanel,
+    ScreenLock,
+    Sensed,
+    UiBasis,
+    UiSource,
+    UnitPanel,
+    UnitReading,
+)
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_plan_controller import (
@@ -154,6 +167,57 @@ def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -
     )
 
 
+TOTAL = read.Parameter(100, read.ParameterKind.TOTAL)
+SUMMARY_PAGE = read.UnitDetailReading(
+    None,
+    read.MechCondition(None, 5000, 120, 5, 40000),
+    read.PilotCondition(None, 80, 30, 40, read.PilotState.STRONG, 0, 30000, 0, 0, 0),
+    None,
+    None,
+)
+TAB_PAGE = read.UnitDetailReading(
+    91016,
+    None,
+    None,
+    read.MechParameters(10, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
+    read.PilotParameters(9, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
+)
+# The enemy of 'board' is locked and its panel shows.
+LOCKED = MapReading(
+    {(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
+    | {(1, 1): CellReading.OCCUPIED},
+    frozenset(),
+    (UnitReading((1, 1), (1, 1), False, False, True, False),),
+    {},
+    {},
+    None,
+    UnitPanel(
+        MechPanel(None, None, 5000, 120, None, None, None),
+        PilotPanel(None, None, 30, 40, None, None, None),
+    ),
+)
+
+
+def surveyed_plan(setup: StageSurvey) -> tuple[StagePlan, Belief]:
+    """Return a plan whose survey has read the unit detail of the enemy of 'board', and the
+    belief on which the survey finished."""
+    plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    sync = plan.survey
+    assert sync is not None
+    senses = (
+        Sensed(still(1.0), OVERVIEW, map=LOCKED),
+        Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
+        Sensed(still(3.0), UiScreen.UNIT_DETAIL_STATE, detail=TAB_PAGE),
+        Sensed(still(4.0), OVERVIEW, map=LOCKED),
+    )
+    sync.next(given(on(OVERVIEW, at=1.0), senses[:1]))
+    sync.next(given(on(UiScreen.UNIT_DETAIL_SUMMARY, at=2.0), senses[:2]))
+    sync.next(given(on(UiScreen.UNIT_DETAIL_STATE, at=3.0), senses[:3]))
+    back = given(on(OVERVIEW, at=4.0), senses)
+    sync.next(back)
+    return plan, back
+
+
 def test_a_manual_battle_info_preview_passes_the_auto_check():
     plan = controller(survey(MockStageStore())).think(on(PREVIEW), [])
 
@@ -246,9 +310,7 @@ def test_an_unfinished_survey_goes_on_after_a_rethink():
 def test_a_finished_survey_of_a_stage_without_data_saves_it():
     store = MockStageStore()
     setup = survey(store, board())
-    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
-    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
-    previous.next(belief)
+    previous, belief = surveyed_plan(setup)
 
     plan = controller(setup).think(belief, [previous])
 
@@ -263,9 +325,7 @@ def test_a_finished_resurvey_that_differs_logs_an_error(caplog: pytest.LogCaptur
     store = MockStageStore()
     store.save(stage_data(board(5000), STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, board(5100), resurvey=True)
-    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
-    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
-    previous.next(belief)
+    previous, belief = surveyed_plan(setup)
 
     with caplog.at_level(logging.INFO):
         controller(setup).think(belief, [previous])
@@ -281,12 +341,10 @@ def test_a_finished_resurvey_that_matches_logs_no_error(caplog: pytest.LogCaptur
     store = MockStageStore()
     store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, board(), resurvey=True)
+    previous, belief = surveyed_plan(setup)
 
     with caplog.at_level(logging.INFO):
-        controller(setup).think(
-            given(on(OVERVIEW, at=1.0), readings(1.0)),
-            [stage_plan(StageEntry.PASSED, setup, surveying=True)],
-        )
+        controller(setup).think(belief, [previous])
 
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 

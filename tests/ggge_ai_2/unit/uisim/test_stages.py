@@ -13,7 +13,7 @@ from ggge_ai_2.uisim.chart import (
     Transition,
     UnitListButton,
 )
-from ggge_ai_2.uisim.contract import RatioRect, UiScreen
+from ggge_ai_2.uisim.contract import RatioRect, UiOperation, UiScreen
 from ggge_ai_2.uisim.stages import (
     InvalidModel,
     InvalidStages,
@@ -127,9 +127,19 @@ def test_real_file_defines_every_ui_screen() -> None:
     assert set(load_chart(REAL_STAGES).screens) == set(UiScreen)
 
 
-def _every_ui_screen(*screens: dict[str, Any]) -> list[dict[str, Any]]:
+def _every_ui_screen(
+    *screens: dict[str, Any],
+    omit_screens: frozenset[UiScreen] = frozenset(),
+    omit_operations: frozenset[UiOperation] = frozenset(),
+) -> list[dict[str, Any]]:
     given = {screen["name"] for screen in screens}
-    return [*screens, *(_screen(s.value) for s in UiScreen if s.value not in given)]
+    ops = [_button(op.value, to=[]) for op in UiOperation if op not in omit_operations]
+    rest = [
+        _screen(s.value, *(ops if s is UiScreen.PLAYER_PHASE_OVERVIEW else ()))
+        for s in UiScreen
+        if s.value not in given and s not in omit_screens
+    ]
+    return [*screens, *rest]
 
 
 def test_check_stages_lists_every_name_that_the_file_does_not_define() -> None:
@@ -214,11 +224,23 @@ def test_check_model_rejects_a_move_that_leaves_the_ui_screens() -> None:
 
 
 def test_check_model_rejects_a_ui_screen_that_the_file_does_not_define() -> None:
-    stages = _stages(*(_screen(s.value) for s in UiScreen if s is not SCORE))
+    stages = _stages(*_every_ui_screen(omit_screens=frozenset({SCORE})))
 
     with pytest.raises(InvalidModel) as raised:
         check_model(stages)
 
     assert raised.value.problems == (
         "'battle_score_result' is a UiScreen without a screen in the file",
+    )
+
+
+def test_check_model_rejects_a_ui_operation_that_the_file_does_not_define() -> None:
+    missing = UiOperation.OVERVIEW_ENEMY_PANEL_LONG_PRESS
+    stages = _stages(*_every_ui_screen(omit_operations=frozenset({missing})))
+
+    with pytest.raises(InvalidModel) as raised:
+        check_model(stages)
+
+    assert raised.value.problems == (
+        f"'{missing.value}' is a UiOperation without a button in the file",
     )

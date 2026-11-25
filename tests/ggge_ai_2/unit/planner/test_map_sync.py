@@ -14,18 +14,26 @@ from ggge_ai_2.belief.contract import (
     CellReading,
     Edge,
     MapReading,
+    MechCondition,
     MechPanel,
+    MechParameters,
     NameTemplate,
     PanelIcon,
+    Parameter,
+    ParameterKind,
     Phase,
+    PilotCondition,
     PilotPanel,
+    PilotParameters,
     Sensed,
     TapMarkReading,
     UiBasis,
     UiSource,
+    UnitDetailReading,
     UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.belief.contract import PilotState as DetailPilotState
 from ggge_ai_2.belief.contract import PilotState as PanelPilotState
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
@@ -174,8 +182,13 @@ def on(screen: UiScreen, at: float) -> Belief:
     )
 
 
-def history(*readings: tuple[float, MapReading]) -> tuple[Sensed, ...]:
-    return tuple(Sensed(still(at), OVERVIEW, map=item) for at, item in readings)
+def history(
+    *readings: tuple[float, MapReading],
+    details: tuple[tuple[float, UnitDetailReading], ...] = (),
+) -> tuple[Sensed, ...]:
+    senses = [Sensed(still(at), OVERVIEW, map=item) for at, item in readings]
+    senses.extend(Sensed(still(at), detail=item) for at, item in details)
+    return tuple(sorted(senses, key=lambda sensed: sensed.still.frame_seq))
 
 
 def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
@@ -183,7 +196,7 @@ def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
     its place."""
     (current,) = belief.history
     if history and history[-1].still == current.still:
-        return replace(belief, history=history)
+        return replace(belief, history=(*history[:-1], replace(history[-1], screen=current.screen)))
     return replace(belief, history=(*history, current))
 
 
@@ -327,15 +340,14 @@ def test_with_every_visible_enemy_known_the_planner_swipes_toward_an_open_side()
     assert end_y == start_y
 
 
-def test_a_survey_with_both_axes_closed_and_every_enemy_known_is_finished():
+def test_a_survey_with_both_axes_closed_and_every_enemy_known_needs_the_unit_details():
     done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
 
     plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, done)))
     action = plan.decide(belief)
 
-    assert isinstance(action, SurveyDone)
-    assert action.judgment is plan.judgment
-    assert plan.finished()
+    assert not isinstance(action, SurveyDone)
+    assert not plan.finished()
 
 
 def test_a_survey_with_an_enemy_without_a_brief_is_not_finished():
@@ -396,8 +408,12 @@ def test_the_planner_judges_only_the_readings_after_the_survey_start():
     from_start.decide(both)
     after_start.decide(both)
 
-    assert not from_start.finished()
-    assert after_start.finished()
+    assert from_start.judgment is not None and after_start.judgment is not None
+    # The unit at (0, 2) of the reading before the start leaves an uncertain cell.
+    assert (from_start.judgment.uncertain, after_start.judgment.uncertain) == (
+        frozenset({(0, 2)}),
+        frozenset(),
+    )
 
 
 def test_the_planner_does_not_tap_the_selected_enemy_again():
@@ -576,3 +592,178 @@ def test_tap_mark_tracking_uses_frame_seq_even_when_old_history_is_dropped():
         TapMark(tap.cell, 1),
         TapMark((0, 1), 1),
     ]
+
+
+SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
+TAB = UiScreen.UNIT_DETAIL_STATE
+LOCKED = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
+UNLOCKED = full_map((unit((1, 1)), unit((2, 0), True)), None)
+
+
+def summary_page() -> UnitDetailReading:
+    return UnitDetailReading(
+        None,
+        MechCondition(None, 20000, 271, 5, 40000),
+        PilotCondition(None, 80, 0, 12, DetailPilotState.NORMAL, 0, 30000, 0, 0, 0),
+        None,
+        None,
+    )
+
+
+def tab_page(kind: ParameterKind) -> UnitDetailReading:
+    """A tab where the HP has a bonus and shows it as 'kind'; the other numbers have none."""
+    total = Parameter(100, ParameterKind.TOTAL)
+    hp = Parameter(775 if kind is ParameterKind.BONUS else 21000, kind)
+    return UnitDetailReading(
+        91016,
+        None,
+        None,
+        MechParameters(10, hp, total, total, total, total, total),
+        PilotParameters(9, total, total, total, total, total, total),
+    )
+
+
+def pressed() -> MapSyncPlanner:
+    plan = planner()
+    action = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, LOCKED))))
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+    return plan
+
+
+def test_on_a_finished_map_the_planner_presses_the_panel_of_the_locked_enemy():
+    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, LOCKED))))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+    assert {outcome.then.screen for outcome in action.operation.outcomes} >= {SUMMARY, TAB}
+
+
+def test_on_a_finished_map_the_planner_locks_a_unit_without_its_detail():
+    plan = planner()
+
+    action = plan.decide(given(on(OVERVIEW, 2.0), history((1.0, LOCKED), (2.0, UNLOCKED))))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_the_planner_presses_the_locked_unit_before_it_locks_another():
+    first = full_map(
+        (unit((0, 0), enemy_selected=True), unit((1, 1)), unit((2, 0), True)), panel(4)
+    )
+    # The unit without a lock comes first in the reading.
+    second = full_map(
+        (unit((0, 0)), unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5)
+    )
+
+    action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+
+
+def test_a_locked_npc_ally_gets_the_press_of_the_right_panel():
+    npc = replace(full_map((unit((1, 1), selected=True), unit((2, 0), True)), None), panel=panel(6))
+
+    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, npc))))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__ally_panel_long_press"
+
+
+def test_while_the_press_has_not_opened_a_page_the_planner_waits():
+    plan = pressed()
+
+    action = plan.decide(given(on(OVERVIEW, 2.0), history((1.0, LOCKED), (2.0, LOCKED))))
+
+    assert action == Wait()
+
+
+def test_a_press_that_opens_no_page_by_its_deadline_is_pressed_again():
+    plan = pressed()
+
+    action = plan.decide(given(on(OVERVIEW, 20.0), history((1.0, LOCKED), (20.0, LOCKED))))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+
+
+def test_after_the_summary_page_the_planner_opens_a_tab():
+    plan = pressed()
+
+    action = plan.decide(
+        given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=((2.0, summary_page()),)))
+    )
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_summary__detail"
+
+
+def test_after_a_previous_visit_to_another_tab_the_search_still_opens_and_switches_pages():
+    plan = planner()
+    prior_tab = Sensed(still(0.5), UiScreen.UNIT_DETAIL_ACTION)
+    first = given(on(OVERVIEW, 1.0), (prior_tab, *history((1.0, LOCKED))))
+
+    opened = plan.decide(first)
+
+    assert isinstance(opened, UiAction)
+    assert opened.operation.name == "player_phase_overview__enemy_panel_long_press"
+    switched = plan.decide(
+        given(
+            on(SUMMARY, 2.0),
+            (prior_tab, *history((1.0, LOCKED), details=((2.0, summary_page()),))),
+        )
+    )
+    assert isinstance(switched, UiAction)
+    assert switched.operation.name == "unit_detail_summary__detail"
+
+
+def test_the_planner_waits_on_a_tab_for_the_bonus_of_a_raised_total():
+    plan = pressed()
+    details = ((2.0, tab_page(ParameterKind.RAISED_TOTAL)),)
+
+    action = plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+
+    assert action == Wait()
+
+
+def test_after_the_tab_wait_the_planner_goes_on_without_the_bonus():
+    plan = pressed()
+    details = ((2.0, tab_page(ParameterKind.RAISED_TOTAL)), (13.0, tab_page(ParameterKind.TOTAL)))
+
+    action = plan.decide(given(on(TAB, 13.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_state__basic_info"
+
+
+def test_with_the_summary_and_both_kinds_of_the_tab_read_the_planner_closes_the_detail():
+    plan = pressed()
+    details = (
+        (2.0, summary_page()),
+        (3.0, tab_page(ParameterKind.RAISED_TOTAL)),
+        (4.0, tab_page(ParameterKind.BONUS)),
+    )
+
+    action = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_state__close"
+
+
+def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishes():
+    plan = pressed()
+    details = (
+        (2.0, summary_page()),
+        (3.0, tab_page(ParameterKind.RAISED_TOTAL)),
+        (4.0, tab_page(ParameterKind.BONUS)),
+    )
+    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
+    back = given(on(OVERVIEW, 5.0), history((1.0, LOCKED), (5.0, LOCKED), details=details))
+
+    action = plan.decide(back)
+
+    assert isinstance(action, SurveyDone)
+    assert action.judgment is plan.judgment
+    assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
+    assert plan.finished()

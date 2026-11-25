@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -8,8 +9,8 @@ from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
-from ggge_ai_2.belief.contract import Belief, ViewCell
-from ggge_ai_2.mapgeom.contract import MapJudgment
+from ggge_ai_2.belief.contract import Belief, UnitDetailReading, ViewCell
+from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
 from ggge_ai_2.planner.map_sync import (
     MapSyncPlanner,
     SurveyDone,
@@ -41,6 +42,10 @@ class MapSyncPlan:
     @property
     def judgment(self) -> MapJudgment | None:
         return self.planner.judgment
+
+    @property
+    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
+        return self.planner.details
 
     def finished(self) -> bool:
         return self.planner.finished()
