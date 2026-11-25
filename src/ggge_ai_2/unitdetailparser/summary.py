@@ -7,6 +7,7 @@ import numpy as np
 
 from ggge_ai_2.unitdetailparser.contract import MechCondition, PilotCondition, PilotState
 from ggge_ai_2.unitdetailparser.glyphs import (
+    GLYPH_MIN_AREA,
     Box,
     crop,
     ink_mask,
@@ -97,16 +98,22 @@ def _digits(labels: list[str] | None) -> int | None:
     return int("".join(labels))
 
 
-def _dark_number(image: np.ndarray, box: Box | None) -> int | None:
+def _dark_number(image: np.ndarray, box: Box | None, name: str, unmatched: list[str]) -> int | None:
     if box is None:
         return None
     mask = ink_mask(ink_score(crop(image, box)))
-    return None if mask is None else _digits(read_glyphs(mask, "column"))
+    return None if mask is None else _matched(_digits(read_glyphs(mask, "column")), name, unmatched)
 
 
-def _white_labels(image: np.ndarray, box: Box, font: str) -> list[str] | None:
+def _power(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> int | None:
     mask = ink_mask(white_score(crop(image, box)))
-    return None if mask is None else read_glyphs(mask, font)
+    return None if mask is None else _matched(_digits(read_glyphs(mask, "power")), name, unmatched)
+
+
+def _matched[T](value: T | None, name: str, unmatched: list[str]) -> T | None:
+    if value is None:
+        unmatched.append(name)
+    return value
 
 
 def icon_count(image: np.ndarray, box: Box, hues: tuple[tuple[int, int], ...], height: int) -> int:
@@ -124,12 +131,19 @@ def icon_count(image: np.ndarray, box: Box, hues: tuple[tuple[int, int], ...], h
     return sum(round(w / h) for _, _, w, h, _ in stats[1:count] if h >= height)
 
 
-def read_mp(image: np.ndarray) -> tuple[int | None, int | None]:
-    labels = _white_labels(image, MP, "mp")
+def read_mp(image: np.ndarray, unmatched: list[str]) -> tuple[int | None, int | None]:
+    mask = ink_mask(white_score(crop(image, MP)))
+    if mask is None:
+        return None, None
+    labels = read_glyphs(mask, "mp")
     if not labels or labels.count("slash") != 1:
+        unmatched.extend(("pilot_condition.mp", "pilot_condition.mp_max"))
         return None, None
     split = labels.index("slash")
-    return _digits(labels[:split]), _digits(labels[split + 1 :])
+    return (
+        _matched(_digits(labels[:split]), "pilot_condition.mp", unmatched),
+        _matched(_digits(labels[split + 1 :]), "pilot_condition.mp_max", unmatched),
+    )
 
 
 def state_mask(image: np.ndarray) -> np.ndarray:
@@ -143,15 +157,18 @@ def state_mask(image: np.ndarray) -> np.ndarray:
     return (mask * 255).astype(np.uint8)
 
 
-def read_state(image: np.ndarray) -> PilotState | None:
+def read_state(image: np.ndarray, unmatched: list[str]) -> PilotState | None:
     found = state_mask(image)
+    if np.count_nonzero(found) < GLYPH_MIN_AREA:
+        return None
     scores = {
         state: similarity(found, template)
         for state in PilotState
         if (template := templates("state").get(state.name.lower())) is not None
     }
     best = max(scores, key=lambda state: scores[state], default=None)
-    return best if best is not None and scores[best] >= STATE_SCORE else None
+    state = best if best is not None and scores[best] >= STATE_SCORE else None
+    return _matched(state, "pilot_condition.state", unmatched)
 
 
 def damage_mask(image: np.ndarray) -> np.ndarray | None:
@@ -159,36 +176,41 @@ def damage_mask(image: np.ndarray) -> np.ndarray | None:
     return ink_mask(np.clip(value - int(np.median(value)) - DAMAGE_LIFT, 0, None))
 
 
-def read_damage(image: np.ndarray) -> int | None:
+def read_damage(image: np.ndarray, unmatched: list[str]) -> int | None:
     mask = damage_mask(image)
-    labels = None if mask is None else read_glyphs(mask, "damage", split=False)
-    if not labels or "plus" not in labels or labels[-1] != "percent":
+    if mask is None:
         return None
-    return _digits(labels[labels.index("plus") + 1 : -1])
+    labels = read_glyphs(mask, "damage", split=False)
+    damage = (
+        None
+        if not labels or "plus" not in labels or labels[-1] != "percent"
+        else _digits(labels[labels.index("plus") + 1 : -1])
+    )
+    return _matched(damage, "pilot_condition.damage", unmatched)
 
 
-def read_mech_condition(image: np.ndarray) -> MechCondition:
+def read_mech_condition(image: np.ndarray, unmatched: list[str]) -> MechCondition:
     found = layout(image)
     return MechCondition(
-        level=_dark_number(image, found.mech_level),
-        hp=_dark_number(image, found.hp),
-        en=_dark_number(image, found.en),
-        movement=_dark_number(image, found.movement),
-        power=_digits(_white_labels(image, MECH_POWER, "power")),
+        level=_dark_number(image, found.mech_level, "mech_condition.level", unmatched),
+        hp=_dark_number(image, found.hp, "mech_condition.hp", unmatched),
+        en=_dark_number(image, found.en, "mech_condition.en", unmatched),
+        movement=_dark_number(image, found.movement, "mech_condition.movement", unmatched),
+        power=_power(image, MECH_POWER, "mech_condition.power", unmatched),
     )
 
 
-def read_pilot_condition(image: np.ndarray) -> PilotCondition:
+def read_pilot_condition(image: np.ndarray, unmatched: list[str]) -> PilotCondition:
     found = layout(image)
-    mp, mp_max = read_mp(image)
+    mp, mp_max = read_mp(image, unmatched)
     return PilotCondition(
-        level=_dark_number(image, found.pilot_level),
-        sp=_dark_number(image, found.sp),
+        level=_dark_number(image, found.pilot_level, "pilot_condition.level", unmatched),
+        sp=_dark_number(image, found.sp, "pilot_condition.sp", unmatched),
         mp=mp,
         mp_max=mp_max,
-        state=read_state(image),
-        damage=read_damage(image),
-        power=_digits(_white_labels(image, PILOT_POWER, "power")),
+        state=read_state(image, unmatched),
+        damage=read_damage(image, unmatched),
+        power=_power(image, PILOT_POWER, "pilot_condition.power", unmatched),
         support_attack=icon_count(image, found.support, SUPPORT_ATTACK_HUES, SUPPORT_ICON_HEIGHT),
         support_defense=icon_count(image, found.support, SUPPORT_DEFENSE_HUES, SUPPORT_ICON_HEIGHT),
         chance_step=icon_count(image, CHANCE_STEP, CHANCE_STEP_HUES, CHANCE_ICON_HEIGHT),

@@ -4,7 +4,8 @@ from dataclasses import asdict
 import pytest
 
 from ggge_ai_2.stream.contract import Frame
-from ggge_ai_2.unitdetailparser.contract import ReadingBlock
+from ggge_ai_2.unitdetailparser import glyphs
+from ggge_ai_2.unitdetailparser.contract import BlocksNotShown, ReadingBlock
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
@@ -22,7 +23,9 @@ def test_reads_the_ruled_numbers(case: Case) -> None:
 
     reading = OpenCvUnitDetailParser().parse(_frame(case), shown)
 
-    assert json.loads(json.dumps(asdict(reading))) == case.unit_detail
+    read = json.loads(json.dumps(asdict(reading)))
+    assert read.pop("unmatched") == []
+    assert read == case.unit_detail
 
 
 def test_reads_only_the_given_blocks() -> None:
@@ -32,3 +35,40 @@ def test_reads_only_the_given_blocks() -> None:
 
     assert reading.total_power is not None
     assert (reading.mech_parameters, reading.pilot_parameters) == (None, None)
+
+
+def test_a_glyph_that_matches_no_template_gives_the_field_as_unmatched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tab = next(case for case in RULED if case.screen == "unit_detail_state")
+    real = glyphs.templates
+    percent = {"percent": real("damage")["percent"]}
+    monkeypatch.setattr(
+        glyphs, "templates", lambda font: percent if font == "power" else real(font)
+    )
+    blocks = frozenset({ReadingBlock.TOTAL_POWER, ReadingBlock.MECH_PARAMETERS})
+
+    reading = OpenCvUnitDetailParser().parse(_frame(tab), blocks)
+
+    assert reading.unmatched == ("total_power",)
+    assert reading.total_power is None
+    assert reading.mech_parameters is not None
+
+
+def test_a_block_that_the_frame_does_not_show_raises() -> None:
+    summary = next(case for case in RULED if case.screen == "unit_detail_summary")
+    blocks = frozenset({ReadingBlock.MECH_CONDITION, ReadingBlock.MECH_PARAMETERS})
+
+    with pytest.raises(BlocksNotShown) as raised:
+        OpenCvUnitDetailParser().parse(_frame(summary), blocks)
+
+    assert raised.value.blocks == {ReadingBlock.MECH_PARAMETERS}
+
+
+def test_the_frames_of_other_pages_show_no_block() -> None:
+    others = [case for case in cases() if not case.screen.startswith("unit_detail")]
+
+    for case in others:
+        with pytest.raises(BlocksNotShown) as raised:
+            OpenCvUnitDetailParser().parse(_frame(case), frozenset(ReadingBlock))
+        assert raised.value.blocks == frozenset(ReadingBlock), case.id

@@ -90,13 +90,25 @@ class UnitDetailReading:
     pilot_condition: PilotCondition | None
     mech_parameters: MechParameters | None
     pilot_parameters: PilotParameters | None
+    # Each field, as 'block.field', whose box holds ink that gives no value: a glyph matches
+    # no template, or the glyphs do not form a number. These fields are None.
+    unmatched: tuple[str, ...] = ()
+
+
+class BlocksNotShown(Exception):
+    """The frame does not show these blocks at the places that the parser reads."""
+
+    def __init__(self, blocks: frozenset[ReadingBlock]) -> None:
+        super().__init__(", ".join(sorted(blocks)))
+        self.blocks = blocks
 
 
 class UnitDetailParser(Protocol):
     def parse(self, frame: Frame, blocks: frozenset[ReadingBlock]) -> UnitDetailReading:
         """Read the given blocks of a unit detail page. A block that is not given is None.
 
-        A field is None when the frame does not show it or when a glyph matches no
-        template. Do not guess a number: the planner writes it into the stage data.
+        Raise 'BlocksNotShown' when the frame does not show a given block. A field is None
+        when the frame does not show it, or when it is in 'unmatched'. Do not guess a number:
+        the planner writes it into the stage data.
         """
         ...

@@ -45,6 +45,7 @@ from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
 from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
+from ggge_ai_2.unitdetailparser.unmatched import UnmatchedFrameSaver
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
@@ -188,13 +189,15 @@ def main() -> int:
     if client.api_key is None:
         print("ANTHROPIC_API_KEY is not set.", file=sys.stderr)
         return 2
+    run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
+    runlog = RunLog(run_dir)
     interpreter = PowerSaveCueInterpreter(
         LoggedInterpreter(
             ElementFirstInterpreter(
                 DETECTORS,
                 DefinitionScreenModel(load_definitions(SCREENS)),
                 OpenCvMapParser(),
-                OpenCvUnitDetailParser(),
+                UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
             )
         )
     )
@@ -218,6 +221,8 @@ def main() -> int:
             args.auto_checked,
         )
         return play(
+            run_dir,
+            runlog,
             args.serial,
             interpreter,
             fallback,
@@ -230,6 +235,8 @@ def main() -> int:
 
 
 def play(
+    run_dir: Path,
+    runlog: RunLog,
     serial: str,
     interpreter: Interpreter,
     fallback: Interpreter,
@@ -239,8 +246,6 @@ def play(
     trace_plans: bool,
     keep_frames: bool,
 ) -> int:
-    run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir.mkdir(parents=True)
     configure_logging(run_dir)
     if trace_plans:
         logging.getLogger("ggge_ai_2.agent.trace").setLevel(logging.DEBUG)
@@ -276,7 +281,7 @@ def play(
                 domain=NullDomain(),
             ),
             stop=stop,
-            runlog=RunLog(run_dir),
+            runlog=runlog,
         )
         clear = run_phase(agent)
         print(f"phase 1 (to {UiScreen.DROP_REWARD_RESULT}): {clear}")

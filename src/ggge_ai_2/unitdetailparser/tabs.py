@@ -48,9 +48,19 @@ def row_box(rows: dict[str, tuple[int, int]], name: str) -> Box:
     return (COLUMN[0], top, COLUMN[1], bottom)
 
 
-def read_parameter(image: np.ndarray, box: Box) -> Parameter | None:
+def read_parameter(
+    image: np.ndarray, box: Box, name: str, unmatched: list[str]
+) -> Parameter | None:
     mask = ink_mask(ink_score(crop(image, box)))
-    labels = None if mask is None else read_glyphs(mask, "column")
+    if mask is None:
+        return None
+    parameter = _parameter(read_glyphs(mask, "column"))
+    if parameter is None:
+        unmatched.append(name)
+    return parameter
+
+
+def _parameter(labels: list[str] | None) -> Parameter | None:
     if not labels:
         return None
     kind = MARKS.get(labels[0], ParameterKind.TOTAL)
@@ -60,9 +70,19 @@ def read_parameter(image: np.ndarray, box: Box) -> Parameter | None:
     return Parameter(int("".join(digits)), kind)
 
 
-def read_number(image: np.ndarray, box: Box, font: str) -> int | None:
+def read_number(
+    image: np.ndarray, box: Box, font: str, name: str, unmatched: list[str]
+) -> int | None:
     mask = ink_mask(white_score(crop(image, box)))
-    labels = None if mask is None else read_glyphs(mask, font)
+    if mask is None:
+        return None
+    number = _number(read_glyphs(mask, font))
+    if number is None:
+        unmatched.append(name)
+    return number
+
+
+def _number(labels: list[str] | None) -> int | None:
     if not labels:
         return None
     digits = labels[2:] if labels[:2] == ["L", "V"] else labels
@@ -71,15 +91,25 @@ def read_number(image: np.ndarray, box: Box, font: str) -> int | None:
     return int("".join(digits))
 
 
-def read_total_power(image: np.ndarray) -> int | None:
-    return read_number(image, TOTAL_POWER, "power")
+def read_total_power(image: np.ndarray, unmatched: list[str]) -> int | None:
+    return read_number(image, TOTAL_POWER, "power", "total_power", unmatched)
 
 
-def read_mech_parameters(image: np.ndarray) -> MechParameters:
-    read = {name: read_parameter(image, row_box(MECH_ROWS, name)) for name in MECH_ROWS}
-    return MechParameters(level=read_number(image, MECH_LEVEL, "card"), **read)
+def read_mech_parameters(image: np.ndarray, unmatched: list[str]) -> MechParameters:
+    read = {
+        name: read_parameter(image, row_box(MECH_ROWS, name), f"mech_parameters.{name}", unmatched)
+        for name in MECH_ROWS
+    }
+    level = read_number(image, MECH_LEVEL, "card", "mech_parameters.level", unmatched)
+    return MechParameters(level=level, **read)
 
 
-def read_pilot_parameters(image: np.ndarray) -> PilotParameters:
-    read = {name: read_parameter(image, row_box(PILOT_ROWS, name)) for name in PILOT_ROWS}
-    return PilotParameters(level=read_number(image, PILOT_LEVEL, "card"), **read)
+def read_pilot_parameters(image: np.ndarray, unmatched: list[str]) -> PilotParameters:
+    read = {
+        name: read_parameter(
+            image, row_box(PILOT_ROWS, name), f"pilot_parameters.{name}", unmatched
+        )
+        for name in PILOT_ROWS
+    }
+    level = read_number(image, PILOT_LEVEL, "card", "pilot_parameters.level", unmatched)
+    return PilotParameters(level=level, **read)

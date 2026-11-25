@@ -32,6 +32,11 @@ SAME_GLYPH_OVERLAP = 0.5
 DIGIT_ASPECT = 0.62
 GLYPH_TALL = 0.8
 GLYPH_SCORE = 0.5
+# Two digits of one font score up to 0.93 against each other, so a digit without a template
+# reads as another digit, not as an unmatched glyph. The ruled frames show only some digits of these
+# fonts, so they take all ten digits from a font that has them. The ruled frames read the
+# same with these digits.
+DIGITS_FROM = {"card": "column", "mp": "column", "damage": "power"}
 
 
 def crop(image: np.ndarray, box: Box) -> np.ndarray:
@@ -128,6 +133,9 @@ def templates(font: str) -> dict[str, np.ndarray]:
         image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         assert image is not None, path
         found[path.stem.removeprefix(f"{font}_")] = image
+    if font in DIGITS_FROM:
+        digits = templates(DIGITS_FROM[font])
+        found.update({label: image for label, image in digits.items() if label.isdigit()})
     return found
 
 

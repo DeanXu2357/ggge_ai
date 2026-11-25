@@ -5,7 +5,8 @@ Usage: uv run python scripts/extract_unit_detail_templates.py data/labeled asset
 Each ruled number gives the label of each glyph: the mark of its kind ('raise' for ▲,
 'plus' for +), then its digits. A card level starts with 'L' and 'V'. The glyphs of each
 label are averaged for each font. A number whose glyph count differs from its ruled text
-is skipped and printed.
+is skipped and printed. The label of each block is averaged over the frames that show the
+block.
 """
 
 import json
@@ -16,9 +17,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ggge_ai_2.unitdetailparser.contract import PilotState
+from ggge_ai_2.unitdetailparser.contract import PilotState, ReadingBlock
+from ggge_ai_2.unitdetailparser.shown import LABELS
 from ggge_ai_2.unitdetailparser.summary import MECH_POWER, MP, PILOT_POWER, damage_mask, state_mask
 from ggge_ai_2.unitdetailparser.glyphs import (
+    DIGITS_FROM,
     Box,
     crop,
     glyph_boxes,
@@ -74,6 +77,16 @@ def white(
 def main(labeled: Path, out: Path) -> None:
     glyphs: Glyphs = defaultdict(lambda: defaultdict(list))
     states: dict[str, np.ndarray] = {}
+    label_crops: dict[ReadingBlock, list[np.ndarray]] = defaultdict(list)
+    for line in (labeled / "cases.jsonl").open(encoding="utf-8"):
+        row = json.loads(line)
+        shown = [block for block in ReadingBlock if row.get(block.value) is not None]
+        if not shown:
+            continue
+        gray = cv2.imread(str(labeled / "frames" / row["file"]), cv2.IMREAD_GRAYSCALE)
+        assert gray is not None, row["file"]
+        for block in shown:
+            label_crops[block].append(crop(gray, LABELS[block]).astype(np.float32))
     for line in (labeled / "cases.jsonl").open(encoding="utf-8"):
         row = json.loads(line)
         if row.get("mech_parameters") is None:
@@ -113,10 +126,16 @@ def main(labeled: Path, out: Path) -> None:
         if state not in states:
             states[state] = state_mask(image)
     out.mkdir(parents=True, exist_ok=True)
+    for block, crops in label_crops.items():
+        mean = np.mean(crops, axis=0).round().astype(np.uint8)
+        cv2.imwrite(str(out / f"label_{block.value}.png"), mean)
+    print("label", {block.value: len(crops) for block, crops in label_crops.items()})
     for state, mask in states.items():
         cv2.imwrite(str(out / f"state_{state}.png"), mask)
     for font, labels in sorted(glyphs.items()):
         for label, images in sorted(labels.items()):
+            if font in DIGITS_FROM and label.isdigit():
+                continue
             mean = np.mean(images, axis=0).round().astype(np.uint8)
             cv2.imwrite(str(out / f"{font}_{label}.png"), mean)
         print(font, {label: len(images) for label, images in sorted(labels.items())})
