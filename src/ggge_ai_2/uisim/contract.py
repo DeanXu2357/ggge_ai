@@ -89,8 +89,8 @@ class UiUnitList(StrEnum):
 
 class UiOperation(StrEnum):
     OVERVIEW_UNIT_LIST = "player_phase_overview__unit_list"
-    OVERVIEW_ENEMY_PANEL_LONG_PRESS = "player_phase_overview__enemy_panel_long_press"
-    OVERVIEW_ALLY_PANEL_LONG_PRESS = "player_phase_overview__ally_panel_long_press"
+    OVERVIEW_ENEMY_PANEL_TAP = "player_phase_overview__enemy_panel_tap"
+    OVERVIEW_ALLY_PANEL_TAP = "player_phase_overview__ally_panel_tap"
 
 
 @dataclass(frozen=True)

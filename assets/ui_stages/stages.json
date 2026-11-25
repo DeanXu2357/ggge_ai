@@ -577,21 +577,19 @@
           "deadline": 6.1
         },
         {
-          "name": "select_weapon_in_battle__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_weapon_in_battle__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         },
         {
-          "name": "select_weapon_in_battle__enemy_panel_long_press",
-          "zh": "長按敵方簡易視窗",
-          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_weapon_in_battle__enemy_panel_tap",
+          "zh": "點擊敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，點擊左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.2368, 0.1111, 0.415, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -807,21 +805,19 @@
           "deadline": 3.1
         },
         {
-          "name": "battle_prep_response_attack__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "battle_prep_response_attack__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         },
         {
-          "name": "battle_prep_response_attack__enemy_panel_long_press",
-          "zh": "長按敵方簡易視窗",
-          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "battle_prep_response_attack__enemy_panel_tap",
+          "zh": "點擊敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，點擊左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.2368, 0.1111, 0.415, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -886,21 +882,19 @@
           "deadline": 4.6
         },
         {
-          "name": "select_weapon_in_battle_response__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_weapon_in_battle_response__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         },
         {
-          "name": "select_weapon_in_battle_response__enemy_panel_long_press",
-          "zh": "長按敵方簡易視窗",
-          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_weapon_in_battle_response__enemy_panel_tap",
+          "zh": "點擊敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，點擊左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.2368, 0.1111, 0.415, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -967,21 +961,19 @@
           "deadline": 4.6
         },
         {
-          "name": "select_weapon_in_attack_prepare__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_weapon_in_attack_prepare__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         },
         {
-          "name": "select_weapon_in_attack_prepare__enemy_panel_long_press",
-          "zh": "長按敵方簡易視窗",
-          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_weapon_in_attack_prepare__enemy_panel_tap",
+          "zh": "點擊敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，點擊左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.2368, 0.1111, 0.415, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -1550,21 +1542,19 @@
           "deadline": 15.0
         },
         {
-          "name": "player_phase_overview__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "player_phase_overview__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         },
         {
-          "name": "player_phase_overview__enemy_panel_long_press",
-          "zh": "長按敵方簡易視窗",
-          "description": "有鎖定的敵方單位時，長按左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "player_phase_overview__enemy_panel_tap",
+          "zh": "點擊敵方簡易視窗",
+          "description": "有鎖定的敵方單位時，點擊左上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.2368, 0.1111, 0.415, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -1696,12 +1686,11 @@
           "deadline": 6.0
         },
         {
-          "name": "select_action_in_battle__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_action_in_battle__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]
@@ -1765,12 +1754,11 @@
           "deadline": 15.0
         },
         {
-          "name": "select_skill_in_battle__ally_panel_long_press",
-          "zh": "長按我方簡易視窗",
-          "description": "有鎖定的我方單位時，長按右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
+          "name": "select_skill_in_battle__ally_panel_tap",
+          "zh": "點擊我方簡易視窗",
+          "description": "有鎖定的我方單位時，點擊右上機體駕駛簡易視窗的機體那一半，開出那台單位的「單位設置詳情」，停在上次離開的那一頁",
           "to_group": "unit_detail",
           "rect": [0.5902, 0.1111, 0.7684, 0.2778],
-          "gesture": "long_press",
           "deadline": 15.0
         }
       ]

@@ -627,7 +627,7 @@ def pressed() -> MapSyncPlanner:
     plan = planner()
     action = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, LOCKED))))
     assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
     return plan
 
 
@@ -635,7 +635,7 @@ def test_on_a_finished_map_the_planner_presses_the_panel_of_the_locked_enemy():
     action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, LOCKED))))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
     assert {outcome.then.screen for outcome in action.operation.outcomes} >= {SUMMARY, TAB}
 
 
@@ -659,7 +659,7 @@ def test_the_planner_presses_the_locked_unit_before_it_locks_another():
     action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
 
 
 def test_a_locked_npc_ally_gets_the_press_of_the_right_panel():
@@ -668,7 +668,7 @@ def test_a_locked_npc_ally_gets_the_press_of_the_right_panel():
     action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, npc))))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__ally_panel_long_press"
+    assert action.operation.name == "player_phase_overview__ally_panel_tap"
 
 
 def test_while_the_press_has_not_opened_a_page_the_planner_waits():
@@ -685,7 +685,7 @@ def test_a_press_that_opens_no_page_by_its_deadline_is_pressed_again():
     action = plan.decide(given(on(OVERVIEW, 20.0), history((1.0, LOCKED), (20.0, LOCKED))))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_long_press"
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
 
 
 def test_after_the_summary_page_the_planner_opens_a_tab():
@@ -707,7 +707,7 @@ def test_after_a_previous_visit_to_another_tab_the_search_still_opens_and_switch
     opened = plan.decide(first)
 
     assert isinstance(opened, UiAction)
-    assert opened.operation.name == "player_phase_overview__enemy_panel_long_press"
+    assert opened.operation.name == "player_phase_overview__enemy_panel_tap"
     switched = plan.decide(
         given(
             on(SUMMARY, 2.0),

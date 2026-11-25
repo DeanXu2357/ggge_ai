@@ -235,7 +235,7 @@ def test_check_model_rejects_a_ui_screen_that_the_file_does_not_define() -> None
 
 
 def test_check_model_rejects_a_ui_operation_that_the_file_does_not_define() -> None:
-    missing = UiOperation.OVERVIEW_ENEMY_PANEL_LONG_PRESS
+    missing = UiOperation.OVERVIEW_ENEMY_PANEL_TAP
     stages = _stages(*_every_ui_screen(omit_operations=frozenset({missing})))
 
     with pytest.raises(InvalidModel) as raised:

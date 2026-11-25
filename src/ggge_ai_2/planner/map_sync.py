@@ -307,9 +307,8 @@ class MapSyncPlanner:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
         mark = self._views[-1].tap_mark
-        mark_stays = (
-            mark is not None
-            and _readable(latest, (mark.cell[0] - move[0], mark.cell[1] - move[1]))
+        mark_stays = mark is not None and _readable(
+            latest, (mark.cell[0] - move[0], mark.cell[1] - move[1])
         )
         if not mark_stays and not self._tapped_before_swipe:
             cell = _mark_cell(latest, move)
@@ -343,9 +342,9 @@ class MapSyncPlanner:
             # The panel and the lock show in the same frame, so the panel is the panel of
             # this unit.
             if unit.enemy_selected and latest.enemy_panel is not None:
-                press = UiOperation.OVERVIEW_ENEMY_PANEL_LONG_PRESS
+                press = UiOperation.OVERVIEW_ENEMY_PANEL_TAP
             elif unit.selected and latest.panel is not None:
-                press = UiOperation.OVERVIEW_ALLY_PANEL_LONG_PRESS
+                press = UiOperation.OVERVIEW_ALLY_PANEL_TAP
             else:
                 continue
             match self.search.first_move(
