@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
-from ggge_ai_2.agent.contract import MapTap, Plan, Step, UnreachableGoal
+from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.loop import MISMATCH_LIMIT, Agent, Predicted, RunResult
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.agent.ui_steps import operation_step
@@ -29,7 +29,6 @@ from ggge_ai_2.interpreter.contract import (
     Phase,
     Screen,
     SeenCell,
-    SeenCellPlace,
     SeenMap,
     Situation,
 )
@@ -508,50 +507,6 @@ def test_a_plan_without_a_path_to_its_goal_halts_and_logs_the_goal(
     assert actuator.sent == []
     [record] = logged(caplog, "no path to the goal")
     assert record.__dict__["goal"] is UiScreen.SORTIE_PREP
-
-
-def test_map_tap_taps_the_center_of_the_cell_in_the_map_of_this_cycle(
-    caplog: pytest.LogCaptureFixture,
-):
-    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
-    tap = Step("tap_enemy", MapTap((2, 3)), BAND, DEADLINE, (expected(INFO),))
-    controller = ScriptedController([ScriptedPlan([tap])], goals=[False, True])
-    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
-    shows = {1: Screen.PLAYER_PHASE_OVERVIEW, 2: Screen.PLAYER_PHASE_OVERVIEW}
-    place = SeenCellPlace((700, 400), ((660, 370), (742, 370), (746, 432), (655, 432)))
-    seen = SeenMap(
-        {(2, 3): SeenCell.OCCUPIED}, frozenset(), (), {}, {(2, 3): place}, None, None, None
-    )
-    interpreter = FakeInterpreter(shows, maps={1: seen})
-    actuator = FakeActuator()
-
-    agent = make_agent(stream, shows, controller, actuator, interpreter=interpreter)
-
-    assert agent.run() is RunResult.DONE
-    assert actuator.sent == [(Tap((700, 400)), BAND)]
-    [acted] = logged(caplog, "act")
-    assert acted.__dict__["gesture"] == Tap((700, 400))
-
-
-def test_map_tap_on_a_cell_that_the_frame_cannot_tap_sends_nothing_and_predicts_nothing(
-    caplog: pytest.LogCaptureFixture,
-):
-    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
-    tap = Step("tap_enemy", MapTap((9, 9)), BAND, DEADLINE, (expected(INFO),))
-    controller = ScriptedController([ScriptedPlan([tap, step()])], goals=[False, False, True])
-    stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 21.0)])
-    shows = dict.fromkeys(range(1, 4), Screen.PLAYER_PHASE_OVERVIEW)
-    actuator = FakeActuator()
-
-    agent = make_agent(stream, shows, controller, actuator)
-
-    assert agent.run() is RunResult.DONE
-    assert actuator.sent == [(TAP, BAND)]
-    [untappable] = logged(caplog, "cell not tappable")
-    assert untappable.__dict__["cell"] == (9, 9)
-    assert logged(caplog, "matches") == []
-    first_cycle = next(record for record in caplog.records if record.name.endswith(".cycle"))
-    assert first_cycle.getMessage().endswith("step=tap_enemy map_tap 9,9")
 
 
 def test_mismatches_up_to_the_limit_end_the_plan():

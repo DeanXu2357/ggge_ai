@@ -8,7 +8,6 @@ from threading import Event
 from ggge_ai_2.actuator.contract import Actuator, Dispatch, Gesture, GestureBlocked, Key, Tap
 from ggge_ai_2.agent.clock import Instant, now
 from ggge_ai_2.agent.contract import (
-    MapTap,
     Plan,
     PlanController,
     Step,
@@ -18,7 +17,6 @@ from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
 from ggge_ai_2.belief.contract import Belief, Passing, ScreenLock, Sensed, UiSource, screen_history
 from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
-from ggge_ai_2.mapparser.contract import MapReading
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (
     UiAutoMode,
@@ -76,7 +74,6 @@ class Agent[P: Plan]:
     _after: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
-    _reading: MapReading | None = field(default=None, init=False)
     _outside_candidates: bool = field(default=False, init=False)
 
     def run(self) -> RunResult:
@@ -190,7 +187,6 @@ class Agent[P: Plan]:
         passing = None if situation is None else PASSING_SCREENS.get(situation.screen)
         readable = screen_lock is None and passing is None
         reading = None if situation is None or situation.map is None else map_reading(situation.map)
-        self._reading = reading
         log.info(
             "sense",
             extra={
@@ -276,12 +272,6 @@ class Agent[P: Plan]:
             self._after = at
             log.info("wait", extra={"step": name})
             return Dispatch(at, at)
-        if isinstance(gesture, MapTap):
-            place = None if self._reading is None else self._reading.places.get(gesture.cell)
-            if place is None:
-                log.info("cell not tappable", extra={"step": name, "cell": gesture.cell})
-                return None
-            gesture = Tap(place.center)
         try:
             dispatch = self.actuator.dispatch(gesture, step.band)
         except GestureBlocked:
@@ -335,7 +325,7 @@ class Agent[P: Plan]:
         return frame
 
 
-def _gesture_text(gesture: Gesture | MapTap, width: int, height: int) -> str:
+def _gesture_text(gesture: Gesture, width: int, height: int) -> str:
     def ratio(point: tuple[int, int]) -> str:
         return f"{point[0] / width:.3f},{point[1] / height:.3f}"
 
@@ -343,8 +333,6 @@ def _gesture_text(gesture: Gesture | MapTap, width: int, height: int) -> str:
         return f"tap {ratio(gesture.point)}"
     if isinstance(gesture, Key):
         return f"key {gesture.code}"
-    if isinstance(gesture, MapTap):
-        return f"map_tap {gesture.cell[0]},{gesture.cell[1]}"
     return f"swipe {ratio(gesture.start)}->{ratio(gesture.end)} {gesture.duration:.2f}s"
 
 

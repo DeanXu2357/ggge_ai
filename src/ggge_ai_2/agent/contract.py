@@ -6,20 +6,13 @@ from typing import Protocol
 
 from ggge_ai_2.actuator.contract import Gesture, Rect
 from ggge_ai_2.belief.contract import Belief
-from ggge_ai_2.mapparser.contract import ViewCell
 from ggge_ai_2.uisim.contract import UiScreen
-
-
-# The loop converts the cell to a screen point on the frame of the cycle that sends it.
-@dataclass(frozen=True)
-class MapTap:
-    cell: ViewCell
 
 
 @dataclass(frozen=True)
 class Step:
     name: str
-    gesture: Gesture | MapTap | None
+    gesture: Gesture | None
     band: tuple[Rect, ...]
     deadline: float
     expected: tuple[Belief, ...]

@@ -8,12 +8,13 @@ from random import Random
 import numpy as np
 import pytest
 
-from ggge_ai_2.actuator.contract import Swipe
-from ggge_ai_2.agent.contract import MapTap, UnreachableGoal
+from ggge_ai_2.actuator.contract import Swipe, Tap
+from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.map_sync_plan import WAIT, MapSyncPlan
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.contract import (
+    CellPlace,
     CellReading,
     Edge,
     MapReading,
@@ -78,17 +79,30 @@ def panel(seed: int) -> UnitPanel:
     )
 
 
+def cell_center(cell: tuple[int, int]) -> tuple[int, int]:
+    return (300 + cell[0] * 125, 250 + cell[1] * 125)
+
+
 def board(
     width: int,
     height: int,
     units: tuple[UnitReading, ...] = (),
     borders: frozenset[Edge] = frozenset({Edge.LEFT, Edge.TOP}),
     enemy_panel: UnitPanel | None = None,
+    with_places: bool = True,
 ) -> MapReading:
     cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(height)}
     for item in units:
         cells[item.pos] = CellReading.OCCUPIED
-    return MapReading(cells, borders, units, {}, {}, None, enemy_panel)
+    places = (
+        {
+            cell: CellPlace(cell_center(cell), ((0, 0), (0, 0), (0, 0), (0, 0)))
+            for cell in cells
+        }
+        if with_places
+        else {}
+    )
+    return MapReading(cells, borders, units, {}, places, None, enemy_panel)
 
 
 def sync_plan() -> MapSyncPlan:
@@ -110,15 +124,30 @@ def test_translates_ui_action_into_an_operation_step():
     ]
 
 
-def test_translates_enemy_tap_into_a_map_tap_step_with_tap_deadline():
+def test_translates_enemy_tap_into_a_tap_on_the_cell_center():
     belief = given(
         on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit((1, 1)),))),)
     )
 
     step = sync_plan().next(belief)
 
-    assert (step.name, step.gesture) == ("map_sync_tap_enemy", MapTap((1, 1)))
+    assert (step.name, step.gesture) == ("map_sync_tap_enemy", Tap(cell_center((1, 1))))
     assert (step.deadline, step.expected) == (MapSyncPlan.TAP_DEADLINE, (belief,))
+
+
+def test_untappable_cell_logs_and_sends_nothing(caplog: pytest.LogCaptureFixture):
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.map_sync_plan")
+    belief = given(
+        on(OVERVIEW, 1.0),
+        (Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit((1, 1)),), with_places=False)),),
+    )
+
+    step = sync_plan().next(belief)
+
+    assert step == Step("map_sync_tap_enemy", None, (), 0.0, ())
+    [record] = [r for r in caplog.records if r.getMessage() == "cell not tappable"]
+    assert record.__dict__["step"] == "map_sync_tap_enemy"
+    assert record.__dict__["cell"] == (1, 1)
 
 
 def test_translates_empty_tap_and_swipe_into_steps():
@@ -128,10 +157,11 @@ def test_translates_empty_tap_and_swipe_into_steps():
 
     tap = plan.next(first)
     assert tap.name == "map_sync_tap_empty"
-    assert isinstance(tap.gesture, MapTap)
+    assert isinstance(tap.gesture, Tap)
     assert (tap.deadline, tap.expected) == (MapSyncPlan.TAP_DEADLINE, (first,))
+    tapped_cell = next(cell for cell, place in start.places.items() if place.center == tap.gesture.point)
 
-    marked = replace(start, tap_mark=TapMarkReading(tap.gesture.cell, None))
+    marked = replace(start, tap_mark=TapMarkReading(tapped_cell, None))
     second = given(
         on(OVERVIEW, 2.0),
         (Sensed(still(1.0), OVERVIEW, map=start), Sensed(still(2.0), OVERVIEW, map=marked)),

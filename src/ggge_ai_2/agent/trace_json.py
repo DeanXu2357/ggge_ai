@@ -12,7 +12,6 @@ from typing import Any
 import numpy as np
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.agent.contract import MapTap
 from ggge_ai_2.belief.contract import Belief, Sensed, screen_changes
 from ggge_ai_2.interpreter.contract import Phase
 from ggge_ai_2.mapparser.contract import (
@@ -165,8 +164,6 @@ def encode_gesture(gesture: object) -> Json | None:
             return {"kind": "tap", "point": list(point)}
         case Swipe(start, end, duration):
             return {"kind": "swipe", "start": list(start), "end": list(end), "duration": duration}
-        case MapTap(cell):
-            return {"kind": "map_tap", "cell": list(cell)}
         case Key(code):
             return {"kind": "key", "code": code}
         case _:
