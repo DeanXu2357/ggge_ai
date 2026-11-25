@@ -112,7 +112,9 @@ def main() -> int:
         stored = store.load(replay.stage, header["app_version"])
     replayed = None
     if judgment.columns.size() is not None and judgment.rows.size() is not None:
-        replayed = stage_data(judgment, replay.stage, header["app_version"], header["code_version"])
+        replayed = stage_data(
+            judgment, planner.details, replay.stage, header["app_version"], header["code_version"]
+        )
 
     mosaic, pasted = paste(run_dir, records, placement, width, height)
     drawn = mosaic.copy()

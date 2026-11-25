@@ -182,6 +182,7 @@ TAB_PAGE = read.UnitDetailReading(
     read.MechParameters(10, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
     read.PilotParameters(9, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
 )
+DETAILS = {(1, 1): (SUMMARY_PAGE, TAB_PAGE)}
 # The enemy of 'board' is locked and its panel shows.
 LOCKED = MapReading(
     {(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
@@ -276,7 +277,7 @@ def test_a_stage_without_data_goes_to_the_survey():
 
 def test_a_stage_with_data_skips_the_survey():
     store = MockStageStore()
-    store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa"))
+    store.save(stage_data(board(), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store)
 
     plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
@@ -287,7 +288,7 @@ def test_a_stage_with_data_skips_the_survey():
 
 def test_a_resurvey_surveys_a_stage_with_data():
     store = MockStageStore()
-    store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa"))
+    store.save(stage_data(board(), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, resurvey=True)
 
     plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
@@ -323,7 +324,7 @@ def test_a_finished_survey_of_a_stage_without_data_saves_it():
 
 def test_a_finished_resurvey_that_differs_logs_an_error(caplog: pytest.LogCaptureFixture):
     store = MockStageStore()
-    store.save(stage_data(board(5000), STAGE, APP_VERSION, "aaaaaaaa"))
+    store.save(stage_data(board(5000), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, board(5100), resurvey=True)
     previous, belief = surveyed_plan(setup)
 
@@ -339,7 +340,7 @@ def test_a_finished_resurvey_that_differs_logs_an_error(caplog: pytest.LogCaptur
 
 def test_a_finished_resurvey_that_matches_logs_no_error(caplog: pytest.LogCaptureFixture):
     store = MockStageStore()
-    store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa"))
+    store.save(stage_data(board(), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
     setup = survey(store, board(), resurvey=True)
     previous, belief = surveyed_plan(setup)
 

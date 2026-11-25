@@ -17,7 +17,12 @@ import pytest
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
     Faction,
+    MechCondition,
+    MechParameters,
     NameMask,
+    Parameter,
+    PilotCondition,
+    PilotParameters,
     PilotState,
     StageData,
     StageUnit,
@@ -49,7 +54,24 @@ def enemy(pos: tuple[int, int], seed: int) -> StageUnit:
         mp_max=40,
         state=PilotState.STRONG,
     )
-    return StageUnit(pos, (1, 1), Faction.ENEMY, False, brief, UnitDetail())
+    return StageUnit(pos, (1, 1), Faction.ENEMY, False, brief, detail(seed))
+
+
+def detail(seed: int) -> UnitDetail:
+    parameter = Parameter(1000 + seed, None if seed == 2 else seed)
+    return UnitDetail(
+        total_power=None if seed == 3 else 90000 + seed,
+        mech_condition=MechCondition(None, 5000 + seed, 120, 5, 40000),
+        pilot_condition=PilotCondition(
+            None, 80, 10, 40, None if seed == 3 else PilotState.STRONG, 0, 30000, 2, 1, seed
+        ),
+        mech_parameters=MechParameters(
+            10, parameter, parameter, parameter, parameter, parameter, parameter
+        ),
+        pilot_parameters=PilotParameters(
+            seed, parameter, parameter, parameter, parameter, parameter, parameter
+        ),
+    )
 
 
 def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416000a") -> StageData:

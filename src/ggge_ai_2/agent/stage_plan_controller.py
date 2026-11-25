@@ -203,9 +203,10 @@ class StagePlanController:
                 return entry, survey
             judgment = survey.judgment
             assert judgment is not None, "a finished survey has a judgment"
-            self._settle(
-                setup, stage_data(judgment, setup.stage, setup.app_version, setup.code_version)
+            surveyed = stage_data(
+                judgment, survey.details, setup.stage, setup.app_version, setup.code_version
             )
+            self._settle(setup, surveyed)
             return entry, None
         if belief.ui is None:
             return entry, None

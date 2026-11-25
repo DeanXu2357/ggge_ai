@@ -59,9 +59,68 @@ class UnitBrief:
     state: PilotState
 
 
+# A number of the unit detail tabs. A number with a bonus shows in turn as the total and as
+# the bonus. A number without a mark has no bonus, so its bonus is 0.
+@dataclass(frozen=True)
+class Parameter:
+    total: int | None
+    bonus: int | None
+
+
+@dataclass(frozen=True)
+class MechCondition:
+    level: int | None
+    hp: int | None
+    en: int | None
+    movement: int | None
+    power: int | None
+
+
+@dataclass(frozen=True)
+class PilotCondition:
+    level: int | None
+    sp: int | None
+    mp: int | None
+    mp_max: int | None
+    state: PilotState | None
+    damage: int | None
+    power: int | None
+    support_attack: int | None
+    support_defense: int | None
+    chance_step: int | None
+
+
+@dataclass(frozen=True)
+class MechParameters:
+    level: int | None
+    hp: Parameter
+    en: Parameter
+    movement: Parameter
+    attack: Parameter
+    defense: Parameter
+    mobility: Parameter
+
+
+@dataclass(frozen=True)
+class PilotParameters:
+    level: int | None
+    ranged: Parameter
+    melee: Parameter
+    awaken: Parameter
+    defense: Parameter
+    reaction: Parameter
+    sp: Parameter
+
+
+# The conditions come from the summary page and the parameters from the tabs. A number is
+# None when the survey did not read it.
 @dataclass(frozen=True)
 class UnitDetail:
-    pass
+    total_power: int | None
+    mech_condition: MechCondition
+    pilot_condition: PilotCondition
+    mech_parameters: MechParameters
+    pilot_parameters: PilotParameters
 
 
 @dataclass(frozen=True)

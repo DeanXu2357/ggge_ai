@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import fields
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import fields, is_dataclass
 
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.stitch import same_name
 from ggge_ai_2.stagedata.contract import (
     Faction,
+    MechCondition,
+    MechParameters,
     NameMask,
+    Parameter,
+    PilotCondition,
+    PilotParameters,
     PilotState,
     StageCell,
     StageData,
@@ -16,11 +22,18 @@ from ggge_ai_2.stagedata.contract import (
     UnitDetail,
     UnitRole,
 )
+from ggge_ai_2.belief import contract as read
 
 
 def stage_data(
-    judgment: geo.MapJudgment, stage: str, app_version: str, code_version: str
+    judgment: geo.MapJudgment,
+    details: Mapping[geo.MapCell, Sequence[read.UnitDetailReading]],
+    stage: str,
+    app_version: str,
+    code_version: str,
 ) -> StageData:
+    """'details' holds the readings of the unit detail pages of each unit, by the anchor cell
+    of the unit, in time order."""
     columns, rows = judgment.columns.size(), judgment.rows.size()
     assert columns is not None and rows is not None, "a finished survey closes both axes"
     unit_cells: defaultdict[geo.UnitId, list[geo.MapCell]] = defaultdict(list)
@@ -33,18 +46,19 @@ def stage_data(
             continue
         xs = [x for x, _ in unit_cells[unit_id]]
         ys = [y for _, y in unit_cells[unit_id]]
+        anchor = (min(xs), min(ys))
         # mapgeom takes a faction only from the left panel, and the left panel shows an
         # enemy. So a unit that the player does not control and that no left panel showed
         # is an NPC ally.
         faction = Faction.ENEMY if unit.faction is geo.Faction.ENEMY else Faction.ALLY
         units.append(
             StageUnit(
-                (min(xs), min(ys)),
+                anchor,
                 (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1),
                 faction,
                 False,
                 _brief(unit.brief),
-                UnitDetail(),
+                unit_detail(details.get(anchor, ())),
             )
         )
     return StageData(
@@ -99,7 +113,80 @@ def _unit_differences(old: StageUnit, new: StageUnit) -> list[str]:
                 found.append(f"{item.name} differs")
         elif before != after:
             found.append(f"{item.name} {before} -> {after}")
+    old_detail, new_detail = dict(_items(old.detail)), dict(_items(new.detail))
+    found.extend(
+        f"{name} {before} -> {new_detail[name]}"
+        for name, before in old_detail.items()
+        if before != new_detail[name]
+    )
     return found
+
+
+def _items(value: object, name: str = "") -> Iterator[tuple[str, object]]:
+    if is_dataclass(value) and not isinstance(value, type):
+        for item in fields(value):
+            inner = getattr(value, item.name)
+            yield from _items(inner, f"{name}.{item.name}" if name else item.name)
+    else:
+        yield name, value
+
+
+def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:
+    def last[T](values: Iterator[T | None]) -> T | None:
+        return next((value for value in reversed(list(values)) if value is not None), None)
+
+    mechs = [r.mech_condition for r in readings if r.mech_condition is not None]
+    pilots = [r.pilot_condition for r in readings if r.pilot_condition is not None]
+    mech_tabs = [r.mech_parameters for r in readings if r.mech_parameters is not None]
+    pilot_tabs = [r.pilot_parameters for r in readings if r.pilot_parameters is not None]
+
+    def parameter(blocks: Sequence[object], name: str) -> Parameter:
+        seen: list[read.Parameter | None] = [getattr(block, name) for block in blocks]
+        return Parameter(
+            total=last(
+                p.value for p in seen if p is not None and p.kind is not read.ParameterKind.BONUS
+            ),
+            bonus=last(
+                (0 if p.kind is read.ParameterKind.TOTAL else p.value)
+                for p in seen
+                if p is not None and p.kind is not read.ParameterKind.RAISED_TOTAL
+            ),
+        )
+
+    state = last(pilot.state for pilot in pilots)
+    return UnitDetail(
+        total_power=last(r.total_power for r in readings),
+        mech_condition=MechCondition(
+            **{
+                item.name: last(getattr(mech, item.name) for mech in mechs)
+                for item in fields(MechCondition)
+            }
+        ),
+        pilot_condition=PilotCondition(
+            **{
+                item.name: last(getattr(pilot, item.name) for pilot in pilots)
+                for item in fields(PilotCondition)
+                if item.name != "state"
+            },
+            state=None if state is None else PilotState(state.value),
+        ),
+        mech_parameters=MechParameters(
+            last(tab.level for tab in mech_tabs),
+            **{
+                item.name: parameter(mech_tabs, item.name)
+                for item in fields(MechParameters)
+                if item.name != "level"
+            },
+        ),
+        pilot_parameters=PilotParameters(
+            last(tab.level for tab in pilot_tabs),
+            **{
+                item.name: parameter(pilot_tabs, item.name)
+                for item in fields(PilotParameters)
+                if item.name != "level"
+            },
+        ),
+    )
 
 
 def _reading_order(cell: StageCell) -> tuple[int, int]:

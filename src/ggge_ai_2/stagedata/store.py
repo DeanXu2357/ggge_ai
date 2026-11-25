@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator, Sequence
+from dataclasses import fields
 from types import TracebackType
+from typing import cast
 
 import cv2
 import numpy as np
 import psycopg
+from psycopg import sql
 from psycopg.rows import TupleRow
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
     Faction,
+    MechCondition,
+    MechParameters,
     NameMask,
+    Parameter,
+    PilotCondition,
+    PilotParameters,
     PilotState,
     StageCell,
     StageData,
@@ -41,6 +50,21 @@ UNIT_COLUMNS = (
     "mp",
     "mp_max",
     "pilot_state",
+)
+MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
+PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
+DETAIL_COLUMNS = (
+    "total_power",
+    *(f"mech_condition_{item.name}" for item in fields(MechCondition)),
+    *(f"pilot_condition_{item.name}" for item in fields(PilotCondition)),
+    "mech_parameters_level",
+    *(f"mech_parameters_{name}_{part}" for name in MECH_PARAMETERS for part in ("total", "bonus")),
+    "pilot_parameters_level",
+    *(
+        f"pilot_parameters_{name}_{part}"
+        for name in PILOT_PARAMETERS
+        for part in ("total", "bonus")
+    ),
 )
 KEY = "stage_id = %s AND stage_app_version = %s"
 
@@ -89,7 +113,9 @@ class PostgresStageStore:
             units = tuple(
                 _unit(row)
                 for row in cursor.execute(
-                    f"SELECT {', '.join(UNIT_COLUMNS)} FROM stage_unit WHERE {KEY} ORDER BY sort",
+                    sql.SQL("SELECT {} FROM stage_unit WHERE " + KEY + " ORDER BY sort").format(
+                        _names(UNIT_COLUMNS + DETAIL_COLUMNS)
+                    ),
                     key,
                 )
             )
@@ -131,11 +157,15 @@ class PostgresStageStore:
                 " VALUES (%s, %s, %s, %s, %s)",
                 [(*key, slot, column, row) for slot, (column, row) in enumerate(data.deploy_cells)],
             )
-            placeholders = ", ".join(("%s",) * (len(UNIT_COLUMNS) + 2))
+            columns = ("stage_id", "stage_app_version", *UNIT_COLUMNS, *DETAIL_COLUMNS)
             cursor.executemany(
-                f"INSERT INTO stage_unit (stage_id, stage_app_version, {', '.join(UNIT_COLUMNS)})"
-                f" VALUES ({placeholders})",
-                [(*key, *_unit_row(sort, unit)) for sort, unit in enumerate(data.units)],
+                sql.SQL("INSERT INTO stage_unit ({}) VALUES ({})").format(
+                    _names(columns), sql.SQL(", ").join(sql.Placeholder() * len(columns))
+                ),
+                [
+                    (*key, *_unit_row(sort, unit), *_detail_row(unit.detail))
+                    for sort, unit in enumerate(data.units)
+                ],
             )
 
 
@@ -159,6 +189,70 @@ def _unit_row(sort: int, unit: StageUnit) -> tuple[object, ...]:
     )
 
 
+def _names(columns: tuple[str, ...]) -> sql.Composed:
+    return sql.SQL(", ").join(sql.Identifier(column) for column in columns)
+
+
+def _detail_row(detail: UnitDetail) -> tuple[object, ...]:
+    mech, pilot = detail.mech_condition, detail.pilot_condition
+    return (
+        detail.total_power,
+        *(getattr(mech, item.name) for item in fields(mech)),
+        *(
+            None if value is None else value.value if isinstance(value, PilotState) else value
+            for value in (getattr(pilot, item.name) for item in fields(pilot))
+        ),
+        detail.mech_parameters.level,
+        *_parameter_values(detail.mech_parameters, MECH_PARAMETERS),
+        detail.pilot_parameters.level,
+        *_parameter_values(detail.pilot_parameters, PILOT_PARAMETERS),
+    )
+
+
+def _parameter_values(
+    block: MechParameters | PilotParameters, names: tuple[str, ...]
+) -> Iterator[int | None]:
+    for name in names:
+        parameter: Parameter = getattr(block, name)
+        yield parameter.total
+        yield parameter.bonus
+
+
+def _detail(values: Sequence[object]) -> UnitDetail:
+    named = dict(zip(DETAIL_COLUMNS, values, strict=True))
+
+    def number(column: str) -> int | None:
+        return cast(int | None, named[column])
+
+    def parameters(block: str, names: tuple[str, ...]) -> dict[str, Parameter]:
+        return {
+            name: Parameter(number(f"{block}_{name}_total"), number(f"{block}_{name}_bonus"))
+            for name in names
+        }
+
+    state = named["pilot_condition_state"]
+    return UnitDetail(
+        total_power=number("total_power"),
+        mech_condition=MechCondition(
+            **{item.name: number(f"mech_condition_{item.name}") for item in fields(MechCondition)}
+        ),
+        pilot_condition=PilotCondition(
+            **{
+                item.name: number(f"pilot_condition_{item.name}")
+                for item in fields(PilotCondition)
+                if item.name != "state"
+            },
+            state=None if state is None else PilotState(str(state)),
+        ),
+        mech_parameters=MechParameters(
+            number("mech_parameters_level"), **parameters("mech_parameters", MECH_PARAMETERS)
+        ),
+        pilot_parameters=PilotParameters(
+            number("pilot_parameters_level"), **parameters("pilot_parameters", PILOT_PARAMETERS)
+        ),
+    )
+
+
 def _unit(row: TupleRow) -> StageUnit:
     (
         _,
@@ -177,7 +271,7 @@ def _unit(row: TupleRow) -> StageUnit:
         mp,
         mp_max,
         state,
-    ) = row
+    ) = row[: len(UNIT_COLUMNS)]
     brief = UnitBrief(
         mech_role=UnitRole(mech_role),
         mech_name=_mask(mech_name),
@@ -195,7 +289,7 @@ def _unit(row: TupleRow) -> StageUnit:
         Faction(faction),
         controllable,
         brief,
-        UnitDetail(),
+        _detail(row[len(UNIT_COLUMNS) :]),
     )
 
 

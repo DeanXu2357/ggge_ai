@@ -7,6 +7,7 @@ import numpy as np
 from ggge_ai_2.agent.stage_survey import differences, stage_data
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.stagedata import contract as stage
+from ggge_ai_2.belief import contract as read
 
 STAGE = "story-1-1-hard"
 
@@ -50,8 +51,12 @@ def enemy(seed: int = 1, hp: int = 5000) -> geo.MapUnit:
     return geo.MapUnit(False, geo.Faction.ENEMY, brief(seed, hp))
 
 
-def surveyed(found: geo.MapJudgment, code_version: str = "9416000a") -> stage.StageData:
-    return stage_data(found, STAGE, "1.4.0", code_version)
+def surveyed(
+    found: geo.MapJudgment,
+    code_version: str = "9416000a",
+    details: dict[geo.MapCell, tuple[read.UnitDetailReading, ...]] | None = None,
+) -> stage.StageData:
+    return stage_data(found, details or {}, STAGE, "1.4.0", code_version)
 
 
 def test_the_stage_data_takes_the_map_size_and_the_versions():
@@ -159,3 +164,68 @@ def test_another_name_is_a_difference():
         "unit (1, 1): mech_name differs",
         "unit (1, 1): pilot_name differs",
     )
+
+
+def tab(hp: read.Parameter | None, power: int | None = 91016) -> read.UnitDetailReading:
+    total = read.Parameter(100, read.ParameterKind.TOTAL)
+    return read.UnitDetailReading(
+        power,
+        None,
+        None,
+        read.MechParameters(10, hp, total, total, total, total, total),
+        read.PilotParameters(9, total, total, total, total, total, total),
+    )
+
+
+SUMMARY_PAGE = read.UnitDetailReading(
+    None,
+    read.MechCondition(None, 20000, 271, 5, 40000),
+    read.PilotCondition(None, 80, 0, 12, read.PilotState.SUPER_STRONG, 0, 30000, 2, 1, 3),
+    None,
+    None,
+)
+RAISED = read.Parameter(21000, read.ParameterKind.RAISED_TOTAL)
+BONUS = read.Parameter(775, read.ParameterKind.BONUS)
+
+
+def test_a_unit_takes_the_numbers_of_the_readings_at_its_anchor():
+    cells = {(2, 1): 0, (3, 1): 0}
+    readings = (SUMMARY_PAGE, tab(RAISED), tab(BONUS))
+
+    (unit,) = surveyed(judgment(cells, {0: enemy()}), details={(2, 1): readings}).units
+
+    detail = unit.detail
+    assert detail.total_power == 91016
+    assert detail.mech_condition == stage.MechCondition(None, 20000, 271, 5, 40000)
+    assert detail.pilot_condition.state is stage.PilotState.SUPER_STRONG
+    assert detail.pilot_condition.chance_step == 3
+    assert detail.mech_parameters.hp == stage.Parameter(21000, 775)
+    assert detail.mech_parameters.en == stage.Parameter(100, 0)
+    assert detail.pilot_parameters.level == 9
+
+
+def test_a_number_takes_the_last_reading_that_gives_it():
+    readings = (tab(RAISED), tab(None, power=None))
+
+    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
+
+    assert (unit.detail.total_power, unit.detail.mech_parameters.hp) == (
+        91016,
+        stage.Parameter(21000, None),
+    )
+
+
+def test_a_unit_without_readings_has_no_numbers():
+    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()})).units
+
+    assert unit.detail.total_power is None
+    assert unit.detail.mech_parameters.hp == stage.Parameter(None, None)
+    assert unit.detail.pilot_condition.state is None
+
+
+def test_a_number_of_the_detail_that_differs_is_a_difference():
+    found = judgment({(1, 1): 0}, {0: enemy()})
+    old = surveyed(found, details={(1, 1): (tab(RAISED),)})
+    new = surveyed(found, details={(1, 1): (tab(replace(RAISED, value=21100)),)})
+
+    assert differences(old, new) == ("unit (1, 1): mech_parameters.hp.total 21000 -> 21100",)
