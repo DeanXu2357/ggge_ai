@@ -270,6 +270,8 @@ class SeenListHeader:
 @dataclass(frozen=True, eq=False)
 class SeenText:
     image: np.ndarray
+    # True when the crop shows only '無'.
+    none: bool = False
 
 
 @dataclass(frozen=True)

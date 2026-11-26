@@ -134,7 +134,7 @@ def _weapon_skill_list(listing: WeaponSkillList | None) -> SeenWeaponSkillList |
 
 
 def _text(text: TextImage) -> SeenText:
-    return SeenText(text.image)
+    return SeenText(text.image, text.none)
 
 
 def _weapon_info(info: WeaponInfoReading | None) -> SeenWeaponInfo | None:

@@ -92,3 +92,12 @@ def test_finds_the_core_section_on_the_page_of_an_ssp_weapon() -> None:
     assert reading.weapon_info is not None
     assert reading.weapon_info.core is not None
     assert reading.weapon_info.limit is not None
+
+
+@pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
+def test_marks_a_section_that_shows_only_none(case: DraftedCase) -> None:
+    info, _ = _read(case)
+
+    ruled = _ruling(case)
+    assert info.effect.none == (ruled["effect"] == ["無"])
+    assert info.limit is not None and info.limit.none == (ruled["limit"] == ["無"])

@@ -321,7 +321,7 @@ def _level(image: np.ndarray, box: Box, unmatched: list[str]) -> tuple[int | Non
             index for index in range(len(labels) - 1) if labels[index : index + 2] == ["L", "V"]
         )
     except ValueError:
-        return None, _name_right(glyphs, len(glyphs), box)
+        return None, box[2]
     digits = labels[start + 2 :]
     if not digits or not all(label is not None and label.isdigit() for label in digits):
         unmatched.append("weapon_skill_list.level")

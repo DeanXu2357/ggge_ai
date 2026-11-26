@@ -131,7 +131,7 @@ def _weapon_skill_list(seen: SeenWeaponSkillList | None) -> WeaponSkillList | No
 
 
 def _crop(seen: SeenText) -> TextCrop:
-    return TextCrop(seen.image)
+    return TextCrop(seen.image, seen.none)
 
 
 def _weapon_info(seen: SeenWeaponInfo | None) -> WeaponInfo | None:

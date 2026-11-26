@@ -20,7 +20,9 @@ import numpy as np
 
 from ggge_ai_2.interpreter.elements.region import value
 from ggge_ai_2.interpreter.elements.weapon_info import LEGEND_BOX, TITLE_BOX
+from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock
+from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.unitdetailparser.glyphs import (
     crop,
     glyph_boxes,
@@ -45,6 +47,7 @@ from ggge_ai_2.unitdetailparser.weapon_info import (
     TARGET_VALUE,
     VALUE_ROWS,
     grid_size,
+    text_ink,
 )
 from ggge_ai_2.unitdetailparser.weapon_list import column_centers as clusters
 from ggge_ai_2.unitdetailparser.weapon_list import (
@@ -121,6 +124,8 @@ def header_patches(image: np.ndarray, ruling: dict, headers: dict[str, np.ndarra
 
 
 WEAPON_INFO_CASE = "v2tab20261126-info-w1"
+# The sections that show only '無'.
+NONE_CASES = (("v2tab20261126-info-w3", "effect"), ("v2tab20261126-info-w4", "limit"))
 # The section headers: the drafted frame, the top row of the header text.
 SECTION_CASES = {
     "effect": ("v2tab20261126-info-w1", 449),
@@ -245,6 +250,20 @@ def main(data: Path, out: Path) -> None:
     mask = ink_mask(ink_score(crop(core, (left + dx, CORE_TOP - 4, right + dx, CORE_TOP + 34))))
     assert mask is not None
     cv2.imwrite(str(parser / "section_core.png"), ink_bbox(mask))
+    words = []
+    for case, section in NONE_CASES:
+        info = (
+            OpenCvUnitDetailParser()
+            .parse(Frame(load(case), captured_at=0.0, seq=0), frozenset({ReadingBlock.WEAPON_INFO}))
+            .weapon_info
+        )
+        assert info is not None
+        word = text_ink(getattr(info, section).image)
+        assert word is not None, case
+        words.append(word.astype(np.float32))
+    height, width = words[0].shape
+    mean = np.mean([cv2.resize(word, (width, height)) for word in words], axis=0)
+    cv2.imwrite(str(parser / "none_無.png"), mean.round().astype(np.uint8))
     for name, (case, cell) in GRID_ICONS.items():
         cv2.imwrite(str(parser / f"grid_{name}.png"), grid_icon(load(case), cell))
     for font, labels in glyphs.items():

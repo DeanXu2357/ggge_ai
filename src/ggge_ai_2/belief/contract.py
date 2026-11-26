@@ -216,6 +216,8 @@ class ListHeader:
 @dataclass(frozen=True, eq=False)
 class TextCrop:
     image: np.ndarray
+    # True when the crop shows only '無'.
+    none: bool = False
 
 
 @dataclass(frozen=True)

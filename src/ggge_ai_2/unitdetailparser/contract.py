@@ -105,6 +105,9 @@ class ListHeader:
 @dataclass(frozen=True, eq=False)
 class TextImage:
     image: np.ndarray
+    # True when the crop shows only '無'. The LLM read text into a crop with one character
+    # (2026-11-26 benchmark), so OpenCV gives this case.
+    none: bool = False
 
 
 @dataclass(frozen=True)
