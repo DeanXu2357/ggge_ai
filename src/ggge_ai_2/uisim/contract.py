@@ -74,6 +74,7 @@ class UiScreen(StrEnum):
     MECH_NORMAL_INFO = "mech_normal_info"
     PILOT_NORMAL_INFO = "pilot_normal_info"
     WEAPON_INFO = "weapon_info"
+    WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
 
 
 class UiAutoMode(StrEnum):
@@ -91,6 +92,8 @@ class UiOperation(StrEnum):
     OVERVIEW_UNIT_LIST = "player_phase_overview__unit_list"
     OVERVIEW_ENEMY_PANEL_TAP = "player_phase_overview__enemy_panel_tap"
     OVERVIEW_ALLY_PANEL_TAP = "player_phase_overview__ally_panel_tap"
+    UNIT_DETAIL_ACTION_SCROLL = "unit_detail_action__scroll"
+    UNIT_DETAIL_ACTION_WEAPON_CARD = "unit_detail_action__weapon_card"
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,9 @@ ScreenHistory = tuple[UiScreen, ...]
 @dataclass(frozen=True)
 class UiTap:
     point: RatioPoint
+    # The area of a button whose place the screen content gives, such as one card of a
+    # list. The planner picks the point inside the area. None for a fixed button.
+    area: RatioRect | None = None
 
 
 @dataclass(frozen=True)

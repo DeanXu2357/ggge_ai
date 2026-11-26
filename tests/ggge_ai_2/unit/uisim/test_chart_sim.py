@@ -21,6 +21,7 @@ from ggge_ai_2.uisim.contract import (
     ScreenHistory,
     UiAutoMode,
     UiGesture,
+    UiOperation,
     UiScreen,
     UiState,
     UiSwipe,
@@ -294,3 +295,41 @@ def test_real_unit_list_toggle_on_the_overview() -> None:
     assert [outcome.then for outcome in operation.outcomes] == [
         UiState(OVERVIEW, unit_list=UiUnitList.OPEN)
     ]
+
+
+WEAPON_SKILL_TAB = UiScreen.UNIT_DETAIL_ACTION
+WEAPON_INFO_IN_DETAIL = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
+
+
+def test_weapon_skill_tab_scroll_stays_on_the_tab_with_a_slow_swipe() -> None:
+    operation = _operation(UiState(WEAPON_SKILL_TAB), UiOperation.UNIT_DETAIL_ACTION_SCROLL)
+
+    assert [outcome.then.screen for outcome in operation.outcomes] == [WEAPON_SKILL_TAB]
+    assert isinstance(operation.gesture, UiSwipe)
+    assert operation.gesture.duration == 2.0
+    start, end = operation.gesture.start, operation.gesture.end
+    assert start[0] == end[0]
+    assert round((start[1] - end[1]) * 1080) == 250
+
+
+def test_weapon_card_opens_the_weapon_info_and_lets_the_planner_pick_the_point() -> None:
+    operation = _operation(UiState(WEAPON_SKILL_TAB), UiOperation.UNIT_DETAIL_ACTION_WEAPON_CARD)
+
+    assert [outcome.then.screen for outcome in operation.outcomes] == [WEAPON_INFO_IN_DETAIL]
+    assert isinstance(operation.gesture, UiTap)
+    assert operation.gesture.area is not None
+
+
+def test_weapon_info_in_unit_detail_closes_back_to_the_weapon_skill_tab() -> None:
+    history = (OVERVIEW, WEAPON_SKILL_TAB)
+
+    screens = _screens(WEAPON_INFO_IN_DETAIL, "weapon_info_in_unit_detail__close", history)
+
+    assert screens == [WEAPON_SKILL_TAB]
+
+
+def test_tap_of_a_fixed_button_has_no_area() -> None:
+    operation = _operation(UiState(WEAPON_SKILL_TAB), "unit_detail_action__tab_combo")
+
+    assert isinstance(operation.gesture, UiTap)
+    assert operation.gesture.area is None

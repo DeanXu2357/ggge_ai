@@ -72,7 +72,7 @@ class ChartUiSim:
         return Operation(
             name=transition.button,
             precondition=state,
-            gesture=_gesture(transition.gesture, rect),
+            gesture=_gesture(transition, rect),
             outcomes=tuple(self._outcome(state, target) for target in recalled),
             deadline=transition.deadline,
             cost=1.0,
@@ -119,20 +119,21 @@ def _centre(rect: RatioRect) -> RatioPoint:
     return ((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2)
 
 
-def _gesture(kind: Gesture, rect: RatioRect) -> UiGesture:
+def _gesture(transition: Transition, rect: RatioRect) -> UiGesture:
     centre = _centre(rect)
-    match kind:
+    swipe = SWIPE_SECONDS if transition.duration is None else transition.duration
+    match transition.gesture:
         case Gesture.TAP:
-            return UiTap(centre)
+            return UiTap(centre, rect if transition.dynamic else None)
         case Gesture.LONG_PRESS:
             return UiSwipe(centre, centre, LONG_PRESS_SECONDS)
         case Gesture.SWIPE_X:
             width = rect.right - rect.left
             start = (rect.left + 0.8 * width, centre[1])
             end = (rect.left + 0.2 * width, centre[1])
-            return UiSwipe(start, end, SWIPE_SECONDS)
+            return UiSwipe(start, end, swipe)
         case Gesture.SWIPE_Y:
             height = rect.bottom - rect.top
             start = (centre[0], rect.top + 0.8 * height)
             end = (centre[0], rect.top + 0.2 * height)
-            return UiSwipe(start, end, SWIPE_SECONDS)
+            return UiSwipe(start, end, swipe)
