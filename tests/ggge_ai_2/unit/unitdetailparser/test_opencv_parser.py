@@ -19,12 +19,15 @@ def _frame(case: Case) -> Frame:
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
 def test_reads_the_ruled_numbers(case: Case) -> None:
     assert case.unit_detail is not None
-    shown = frozenset(block for block in ReadingBlock if case.unit_detail[block.value] is not None)
+    shown = frozenset(
+        block for block in ReadingBlock if case.unit_detail.get(block.value) is not None
+    )
 
     reading = OpenCvUnitDetailParser().parse(_frame(case), shown)
 
     read = json.loads(json.dumps(asdict(reading)))
     assert read.pop("unmatched") == []
+    assert read.pop("weapon_skill_list") is None
     assert read == case.unit_detail
 
 

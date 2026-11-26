@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+import numpy as np
+
 from ggge_ai_2.stream.contract import Frame
 
 
@@ -13,6 +15,7 @@ class ReadingBlock(StrEnum):
     PILOT_CONDITION = "pilot_condition"
     MECH_PARAMETERS = "mech_parameters"
     PILOT_PARAMETERS = "pilot_parameters"
+    WEAPON_SKILL_LIST = "weapon_skill_list"
 
 
 class ParameterKind(StrEnum):
@@ -83,6 +86,58 @@ class PilotParameters:
     sp: Parameter | None
 
 
+class ListSection(StrEnum):
+    WEAPONS = "weapons"
+    MECH_SKILLS = "mech_skills"
+    PILOT_SKILLS = "pilot_skills"
+
+
+@dataclass(frozen=True)
+class ListHeader:
+    section: ListSection
+    # The frame row of the top of the blue bar at the left of the header.
+    top: int
+
+
+# A crop of the frame that holds text for the LLM to read. Equality is identity.
+@dataclass(frozen=True, eq=False)
+class TextImage:
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class WeaponCard:
+    # The frame rows of the card, the shadow under it excluded.
+    top: int
+    bottom: int
+    # 'MAP', or the least and the greatest range as '1-2'.
+    range: str | None
+    power: int | None
+    en: int | None
+
+
+@dataclass(frozen=True)
+class SkillCard:
+    top: int
+    bottom: int
+    # None when the card shows no level or no SP cost, as on a mech skill.
+    level: int | None
+    sp: int | None
+    # The title without the level.
+    name: TextImage
+    description: TextImage
+
+
+@dataclass(frozen=True)
+class WeaponSkillList:
+    # Only the headers and the cards that the frame shows whole.
+    headers: tuple[ListHeader, ...]
+    weapons: tuple[WeaponCard, ...]
+    skills: tuple[SkillCard, ...]
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
 @dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
@@ -93,6 +148,7 @@ class UnitDetailReading:
     # Each field, as 'block.field', whose box holds ink that gives no value: a glyph matches
     # no template, or the glyphs do not form a number. These fields are None.
     unmatched: tuple[str, ...] = ()
+    weapon_skill_list: WeaponSkillList | None = None
 
 
 class BlocksNotShown(Exception):

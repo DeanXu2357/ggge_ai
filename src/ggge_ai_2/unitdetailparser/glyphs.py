@@ -37,6 +37,9 @@ GLYPH_SCORE = 0.5
 # fonts, so they take all ten digits from a font that has them. The ruled frames read the
 # same with these digits.
 DIGITS_FROM = {"card": "column", "mp": "column", "damage": "power"}
+# These fonts keep their own digits and take only the missing digits from another font.
+# The ruled frames show only some digits of these fonts, and their own digits score higher.
+DIGITS_FILL = {"skill": "weapon", "sp": "weapon"}
 
 
 def crop(image: np.ndarray, box: Box) -> np.ndarray:
@@ -136,6 +139,15 @@ def templates(font: str) -> dict[str, np.ndarray]:
     if font in DIGITS_FROM:
         digits = templates(DIGITS_FROM[font])
         found.update({label: image for label, image in digits.items() if label.isdigit()})
+    if font in DIGITS_FILL:
+        digits = templates(DIGITS_FILL[font])
+        found.update(
+            {
+                label: image
+                for label, image in digits.items()
+                if label.isdigit() and label not in found
+            }
+        )
     return found
 
 
