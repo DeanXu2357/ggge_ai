@@ -9,6 +9,14 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.belief.contract import (
+    DamageType,
+    ListHeader,
+    ListSection,
+    WeaponCard,
+    WeaponCategory,
+    WeaponInfo,
+    WeaponSkillList,
+    TextCrop,
     Belief,
     CellPlace,
     CellReading,
@@ -595,7 +603,11 @@ def test_tap_mark_tracking_uses_frame_seq_even_when_old_history_is_dropped():
 
 
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
-TAB = UiScreen.UNIT_DETAIL_STATE
+TAB = UiScreen.UNIT_DETAIL_ACTION
+WEAPON_INFO_PAGE = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
+LIST_VIEW = np.random.default_rng(1).integers(0, 255, (688, 300), dtype=np.uint8)
+WEAPONS_HEADER = (ListHeader(ListSection.WEAPONS, 243),)
+CARD = WeaponCard(293, 518, "MAP", 4200, 54)
 LOCKED = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
 UNLOCKED = full_map((unit((1, 1)), unit((2, 0), True)), None)
 
@@ -621,6 +633,36 @@ def tab_page(kind: ParameterKind) -> UnitDetailReading:
         MechParameters(10, hp, total, total, total, total, total),
         PilotParameters(9, total, total, total, total, total, total),
     )
+
+
+def listed(reading: UnitDetailReading, weapons: tuple[WeaponCard, ...] = ()) -> UnitDetailReading:
+    """The reading with a list frame at the top of the list."""
+    return replace(
+        reading, weapon_skill_list=WeaponSkillList(WEAPONS_HEADER, weapons, (), LIST_VIEW)
+    )
+
+
+def weapon_info(card: WeaponCard) -> UnitDetailReading:
+    crop = TextCrop(np.zeros((30, 300, 3), np.uint8))
+    info = WeaponInfo(
+        level=5,
+        ex=False,
+        categories=frozenset({WeaponCategory.RANGED}),
+        range=card.range,
+        power=card.power,
+        en=card.en,
+        hit=100,
+        critical=0,
+        ammo=1,
+        damage_types=frozenset({DamageType.BEAM}),
+        target="敵方",
+        grid=None,
+        name=crop,
+        effect=crop,
+        core=None,
+        limit=crop,
+    )
+    return UnitDetailReading(None, None, None, None, None, weapon_info=info)
 
 
 def pressed() -> MapSyncPlanner:
@@ -720,44 +762,88 @@ def test_after_a_previous_visit_to_another_tab_the_search_still_opens_and_switch
 
 def test_the_planner_waits_on_a_tab_for_the_bonus_of_a_raised_total():
     plan = pressed()
-    details = ((2.0, tab_page(ParameterKind.RAISED_TOTAL)),)
+    details = ((2.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
+    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+    details += ((3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
 
-    action = plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+    action = plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details)))
 
     assert action == Wait()
 
 
 def test_after_the_tab_wait_the_planner_goes_on_without_the_bonus():
     plan = pressed()
-    details = ((2.0, tab_page(ParameterKind.RAISED_TOTAL)), (13.0, tab_page(ParameterKind.TOTAL)))
+    details = ((2.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
+    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+    details += ((13.0, listed(tab_page(ParameterKind.TOTAL))),)
 
     action = plan.decide(given(on(TAB, 13.0), history((1.0, LOCKED), details=details)))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_state__basic_info"
+    assert action.operation.name == "unit_detail_action__basic_info"
 
 
-def test_with_the_summary_and_both_kinds_of_the_tab_read_the_planner_closes_the_detail():
+def test_on_the_tab_the_planner_taps_a_whole_weapon_card_in_its_middle():
     plan = pressed()
-    details = (
-        (2.0, summary_page()),
-        (3.0, tab_page(ParameterKind.RAISED_TOTAL)),
-        (4.0, tab_page(ParameterKind.BONUS)),
-    )
+    details = ((2.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
+
+    action = plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_action__weapon_card"
+    assert action.point == (MapSyncPlanner.CARD_TAP_X, (CARD.top + CARD.bottom) // 2)
+
+
+def test_on_the_weapon_info_the_planner_reads_it_and_goes_back_to_the_tab():
+    plan = pressed()
+    details = ((2.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
+    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+    details += ((3.0, weapon_info(CARD)),)
+
+    action = plan.decide(given(on(WEAPON_INFO_PAGE, 3.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "weapon_info_in_unit_detail__close"
+
+
+def test_with_every_weapon_card_read_the_planner_scrolls_the_list():
+    plan = pressed()
+    details = ((2.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
+    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+    details += ((3.0, weapon_info(CARD)),)
+    plan.decide(given(on(WEAPON_INFO_PAGE, 3.0), history((1.0, LOCKED), details=details)))
+    details += ((4.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
 
     action = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_state__close"
+    assert action.operation.name == "unit_detail_action__scroll"
+
+
+def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
+    """Read the summary, then the tab and its list to the end, and return the readings."""
+    details: tuple[tuple[float, UnitDetailReading], ...] = ((2.0, summary_page()),)
+    plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
+    details += ((3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
+    scroll = plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details)))
+    assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_action__scroll"
+    details += ((4.0, listed(tab_page(ParameterKind.BONUS))),)
+    return details
+
+
+def test_with_the_summary_the_tab_and_the_list_read_the_planner_closes_the_detail():
+    plan = pressed()
+    details = finished_visit(plan)
+
+    action = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_action__close"
 
 
 def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishes():
     plan = pressed()
-    details = (
-        (2.0, summary_page()),
-        (3.0, tab_page(ParameterKind.RAISED_TOTAL)),
-        (4.0, tab_page(ParameterKind.BONUS)),
-    )
+    details = finished_visit(plan)
     plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
     back = given(on(OVERVIEW, 5.0), history((1.0, LOCKED), (5.0, LOCKED), details=details))
 
@@ -766,4 +852,6 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     assert isinstance(action, SurveyDone)
     assert action.judgment is plan.judgment
     assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
+    surveyed = plan.lists[(1, 1)]
+    assert surveyed is not None and surveyed.weapons == ()
     assert plan.finished()

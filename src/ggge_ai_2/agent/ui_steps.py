@@ -8,6 +8,7 @@ from ggge_ai_2.belief.contract import Belief
 from ggge_ai_2.uisim.contract import (
     Operation,
     RatioPoint,
+    RatioRect,
     UiKey,
     UiSim,
     UiSwipe,
@@ -16,8 +17,14 @@ from ggge_ai_2.uisim.contract import (
 
 
 def operation_step(
-    operation: Operation, belief: Belief, uisim: UiSim, screen: tuple[int, int]
+    operation: Operation,
+    belief: Belief,
+    uisim: UiSim,
+    screen: tuple[int, int],
+    point: ScreenPoint | None = None,
 ) -> Step:
+    """'point' is the frame point that the planner picked inside the tap area of a button
+    whose place the screen content gives."""
     width, height = screen
 
     def touch(point: RatioPoint) -> ScreenPoint:
@@ -25,8 +32,10 @@ def operation_step(
 
     gesture: Gesture | None
     match operation.gesture:
-        case UiTap(point):
-            gesture = Tap(touch(point))
+        case UiTap(centre, area):
+            gesture = Tap(
+                touch(centre) if point is None else _inside(operation.name, area, point, screen)
+            )
         case UiSwipe(start, end, duration):
             gesture = Swipe(touch(start), touch(end), duration)
         case UiKey(code):
@@ -36,6 +45,21 @@ def operation_step(
     expected = tuple(replace(belief, ui=outcome.then) for outcome in operation.outcomes)
     band = danger_rects(uisim, belief, screen)
     return Step(operation.name, gesture, band, operation.deadline, expected)
+
+
+def _inside(
+    name: str, area: RatioRect | None, point: ScreenPoint, screen: tuple[int, int]
+) -> ScreenPoint:
+    if area is None:
+        raise ValueError(f"{name}: a point for a button with no tap area")
+    width, height = screen
+    x, y = point
+    if not (
+        area.left * width <= x <= area.right * width
+        and area.top * height <= y <= area.bottom * height
+    ):
+        raise ValueError(f"{name}: the point {point} is outside the tap area")
+    return point
 
 
 def danger_rects(uisim: UiSim, belief: Belief, screen: tuple[int, int]) -> tuple[Rect, ...]:
