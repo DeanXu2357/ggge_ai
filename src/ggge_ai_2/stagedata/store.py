@@ -6,17 +6,20 @@ from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import fields
 from types import TracebackType
-from typing import cast
+from typing import Any, cast
 
 import cv2
 import numpy as np
 import psycopg
 from psycopg import sql
 from psycopg.rows import TupleRow
+from psycopg.types.json import Jsonb
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
+    DamageType,
     Faction,
+    GridMark,
     MechCondition,
     MechParameters,
     NameMask,
@@ -24,13 +27,17 @@ from ggge_ai_2.stagedata.contract import (
     PilotCondition,
     PilotParameters,
     PilotState,
+    RangeGrid,
     StageCell,
     StageData,
+    StageSkill,
     StageUnit,
+    StageWeapon,
     Terrain,
     UnitBrief,
     UnitDetail,
     UnitRole,
+    WeaponCategory,
 )
 
 UNIT_COLUMNS = (
@@ -66,6 +73,7 @@ DETAIL_COLUMNS = (
         for part in ("total", "bonus")
     ),
 )
+LIST_COLUMNS = ("weapons", "mech_skills", "pilot_skills")
 KEY = "stage_id = %s AND stage_app_version = %s"
 
 
@@ -114,7 +122,7 @@ class PostgresStageStore:
                 _unit(row)
                 for row in cursor.execute(
                     sql.SQL("SELECT {} FROM stage_unit WHERE " + KEY + " ORDER BY sort").format(
-                        _names(UNIT_COLUMNS + DETAIL_COLUMNS)
+                        _names(UNIT_COLUMNS + DETAIL_COLUMNS + LIST_COLUMNS)
                     ),
                     key,
                 )
@@ -157,13 +165,24 @@ class PostgresStageStore:
                 " VALUES (%s, %s, %s, %s, %s)",
                 [(*key, slot, column, row) for slot, (column, row) in enumerate(data.deploy_cells)],
             )
-            columns = ("stage_id", "stage_app_version", *UNIT_COLUMNS, *DETAIL_COLUMNS)
+            columns = (
+                "stage_id",
+                "stage_app_version",
+                *UNIT_COLUMNS,
+                *DETAIL_COLUMNS,
+                *LIST_COLUMNS,
+            )
             cursor.executemany(
                 sql.SQL("INSERT INTO stage_unit ({}) VALUES ({})").format(
                     _names(columns), sql.SQL(", ").join(sql.Placeholder() * len(columns))
                 ),
                 [
-                    (*key, *_unit_row(sort, unit), *_detail_row(unit.detail))
+                    (
+                        *key,
+                        *_unit_row(sort, unit),
+                        *_detail_row(unit.detail),
+                        *_list_row(unit.detail),
+                    )
                     for sort, unit in enumerate(data.units)
                 ],
             )
@@ -218,8 +237,133 @@ def _parameter_values(
         yield parameter.bonus
 
 
+def _list_row(detail: UnitDetail) -> tuple[Jsonb | None, ...]:
+    return (
+        None if detail.weapons is None else Jsonb([_weapon_json(item) for item in detail.weapons]),
+        None
+        if detail.mech_skills is None
+        else Jsonb([_skill_json(item) for item in detail.mech_skills]),
+        None
+        if detail.pilot_skills is None
+        else Jsonb([_skill_json(item) for item in detail.pilot_skills]),
+    )
+
+
+def _text_json(text: tuple[str, ...] | None) -> list[str] | None:
+    return None if text is None else list(text)
+
+
+def _values(items: frozenset[WeaponCategory] | frozenset[DamageType] | None) -> list[str] | None:
+    return None if items is None else sorted(item.value for item in items)
+
+
+def _weapon_json(weapon: StageWeapon) -> dict[str, object]:
+    grid = weapon.grid
+    return {
+        "name": _text_json(weapon.name),
+        "level": weapon.level,
+        "ex": weapon.ex,
+        "categories": _values(weapon.categories),
+        "range": weapon.range,
+        "power": weapon.power,
+        "en": weapon.en,
+        "hit": weapon.hit,
+        "critical": weapon.critical,
+        "ammo": weapon.ammo,
+        "damage_types": _values(weapon.damage_types),
+        "target": weapon.target,
+        "grid": None
+        if grid is None
+        else {
+            "size": grid.size,
+            "cells": [
+                [column, row, sorted(mark.value for mark in marks)]
+                for (column, row), marks in sorted(grid.cells.items())
+            ],
+            "origin": None if grid.origin is None else list(grid.origin),
+        },
+        "effect": _text_json(weapon.effect),
+        "core": _text_json(weapon.core),
+        "limit": _text_json(weapon.limit),
+        "crops": dict(weapon.crops),
+    }
+
+
+def _skill_json(skill: StageSkill) -> dict[str, object]:
+    return {
+        "name": _text_json(skill.name),
+        "level": skill.level,
+        "sp": skill.sp,
+        "description": _text_json(skill.description),
+        "crops": dict(skill.crops),
+    }
+
+
+def _text(value: object) -> tuple[str, ...] | None:
+    return None if value is None else tuple(str(line) for line in cast(list[object], value))
+
+
+def _weapon(item: dict[str, Any]) -> StageWeapon:
+    grid = item["grid"]
+    return StageWeapon(
+        name=_text(item["name"]),
+        level=item["level"],
+        ex=item["ex"],
+        categories=None
+        if item["categories"] is None
+        else frozenset(WeaponCategory(value) for value in item["categories"]),
+        range=item["range"],
+        power=item["power"],
+        en=item["en"],
+        hit=item["hit"],
+        critical=item["critical"],
+        ammo=item["ammo"],
+        damage_types=None
+        if item["damage_types"] is None
+        else frozenset(DamageType(value) for value in item["damage_types"]),
+        target=item["target"],
+        grid=None
+        if grid is None
+        else RangeGrid(
+            grid["size"],
+            {
+                (column, row): frozenset(GridMark(mark) for mark in marks)
+                for column, row, marks in grid["cells"]
+            },
+            None if grid["origin"] is None else (grid["origin"][0], grid["origin"][1]),
+        ),
+        effect=_text(item["effect"]),
+        core=_text(item["core"]),
+        limit=_text(item["limit"]),
+        crops=dict(item["crops"]),
+    )
+
+
+def _skill(item: dict[str, Any]) -> StageSkill:
+    return StageSkill(
+        name=_text(item["name"]),
+        level=item["level"],
+        sp=item["sp"],
+        description=_text(item["description"]),
+        crops=dict(item["crops"]),
+    )
+
+
+def _lists(
+    values: Sequence[object],
+) -> tuple[
+    tuple[StageWeapon, ...] | None, tuple[StageSkill, ...] | None, tuple[StageSkill, ...] | None
+]:
+    weapons, mech, pilot = (cast(list[dict[str, Any]] | None, value) for value in values)
+    return (
+        None if weapons is None else tuple(_weapon(item) for item in weapons),
+        None if mech is None else tuple(_skill(item) for item in mech),
+        None if pilot is None else tuple(_skill(item) for item in pilot),
+    )
+
+
 def _detail(values: Sequence[object]) -> UnitDetail:
-    named = dict(zip(DETAIL_COLUMNS, values, strict=True))
+    named = dict(zip(DETAIL_COLUMNS, values[: len(DETAIL_COLUMNS)], strict=True))
 
     def number(column: str) -> int | None:
         return cast(int | None, named[column])
@@ -231,6 +375,7 @@ def _detail(values: Sequence[object]) -> UnitDetail:
         }
 
     state = named["pilot_condition_state"]
+    weapons, mech_skills, pilot_skills = _lists(values[len(DETAIL_COLUMNS) :])
     return UnitDetail(
         total_power=number("total_power"),
         mech_condition=MechCondition(
@@ -250,6 +395,9 @@ def _detail(values: Sequence[object]) -> UnitDetail:
         pilot_parameters=PilotParameters(
             number("pilot_parameters_level"), **parameters("pilot_parameters", PILOT_PARAMETERS)
         ),
+        weapons=weapons,
+        mech_skills=mech_skills,
+        pilot_skills=pilot_skills,
     )
 
 

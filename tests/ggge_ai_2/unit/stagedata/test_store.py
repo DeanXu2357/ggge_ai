@@ -16,7 +16,9 @@ import pytest
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
+    DamageType,
     Faction,
+    GridMark,
     MechCondition,
     MechParameters,
     NameMask,
@@ -24,12 +26,16 @@ from ggge_ai_2.stagedata.contract import (
     PilotCondition,
     PilotParameters,
     PilotState,
+    RangeGrid,
     StageData,
+    StageSkill,
     StageUnit,
+    StageWeapon,
     Terrain,
     UnitBrief,
     UnitDetail,
     UnitRole,
+    WeaponCategory,
 )
 from ggge_ai_2.stagedata.store import PostgresStageStore
 
@@ -57,8 +63,65 @@ def enemy(pos: tuple[int, int], seed: int) -> StageUnit:
     return StageUnit(pos, (1, 1), Faction.ENEMY, False, brief, detail(seed))
 
 
+WEAPON = StageWeapon(
+    name=("MEGA光束加農",),
+    level=5,
+    ex=False,
+    categories=frozenset({WeaponCategory.RANGED}),
+    range="MAP",
+    power=4200,
+    en=54,
+    hit=100,
+    critical=0,
+    ammo=1,
+    damage_types=frozenset({DamageType.BEAM}),
+    target="敵方",
+    grid=RangeGrid(9, {(4, 7): frozenset({GridMark.USE, GridMark.RANGE})}, (4, 7)),
+    effect=("絕對命中",),
+    core=(),
+    limit=("僅限於移動前使用", "對水下敵人的傷害減半"),
+    crops={"name": "crops/u0-w0-name.png"},
+)
+# A weapon whose '武裝詳情' page the survey did not read: only the card values.
+CARD_ONLY = StageWeapon(
+    None,
+    None,
+    None,
+    None,
+    "3-5",
+    4800,
+    28,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    {},
+)
+MECH_SKILL = StageSkill(("單位技能【V2突擊暴風鋼彈 (EX)】",), None, None, ("(每場戰鬥1次)",), {})
+PILOT_SKILL = StageSkill(("射程增幅",), 1, 5, None, {"name": "crops/u0-p0-name.png"})
+
+
+def lists(
+    seed: int,
+) -> tuple[
+    tuple[StageWeapon, ...] | None, tuple[StageSkill, ...] | None, tuple[StageSkill, ...] | None
+]:
+    """Unit 1 has its lists, unit 2 has no list read, and unit 3 has empty lists."""
+    if seed == 1:
+        return (WEAPON, CARD_ONLY), (MECH_SKILL,), (PILOT_SKILL,)
+    if seed == 3:
+        return (), (), ()
+    return None, None, None
+
+
 def detail(seed: int) -> UnitDetail:
     parameter = Parameter(1000 + seed, None if seed == 2 else seed)
+    weapons, mech_skills, pilot_skills = lists(seed)
     return UnitDetail(
         total_power=None if seed == 3 else 90000 + seed,
         mech_condition=MechCondition(None, 5000 + seed, 120, 5, 40000),
@@ -71,6 +134,9 @@ def detail(seed: int) -> UnitDetail:
         pilot_parameters=PilotParameters(
             seed, parameter, parameter, parameter, parameter, parameter, parameter
         ),
+        weapons=weapons,
+        mech_skills=mech_skills,
+        pilot_skills=pilot_skills,
     )
 
 
