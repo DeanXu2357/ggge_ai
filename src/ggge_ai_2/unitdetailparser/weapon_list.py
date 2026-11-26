@@ -148,9 +148,7 @@ def _headers(image: np.ndarray, dx: int) -> list[tuple[ListHeader, int]]:
     return found
 
 
-def _whole_cards(
-    rows: _Rows, headers: Sequence[tuple[ListHeader, int]]
-) -> list[tuple[int, int]]:
+def _whole_cards(rows: _Rows, headers: Sequence[tuple[ListHeader, int]]) -> list[tuple[int, int]]:
     """Return the first and the last row of each card that the frame shows whole.
 
     The bottom of a card is the row above its shadow. Its top is the first card row after
@@ -190,7 +188,7 @@ def _is_weapon(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
 
 
 def _weapon(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> WeaponCard:
-    columns = _table_columns(image, top, bottom, dx)
+    columns = table_columns(image, top, bottom, dx)
     if columns is None:
         unmatched.extend(f"weapon_skill_list.{name}" for name in ("range", "power", "en"))
         return WeaponCard(top, bottom, None, None, None)
@@ -198,12 +196,12 @@ def _weapon(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[s
         top,
         bottom,
         read_range(image, columns["range"], "weapon_skill_list.range", unmatched),
-        _int(read_table_value(image, columns["power"], "weapon_skill_list.power", unmatched)),
-        _int(read_table_value(image, columns["en"], "weapon_skill_list.en", unmatched)),
+        table_int(read_table_value(image, columns["power"], "weapon_skill_list.power", unmatched)),
+        table_int(read_table_value(image, columns["en"], "weapon_skill_list.en", unmatched)),
     )
 
 
-def _table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[str, Box] | None:
+def table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[str, Box] | None:
     """Return the value box of each column of the card table, or None when the card shows
     no table with a known count of columns."""
     band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
@@ -213,7 +211,7 @@ def _table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[st
         return None
     first, last = runs[0]
     names = image[first:last, TABLE_NAMES[0] + dx : TABLE_NAMES[1] + dx]
-    centers = _clusters((names.min(axis=2) > NAME_WHITE), TABLE_NAMES[0] + dx)
+    centers = column_centers((names.min(axis=2) > NAME_WHITE), TABLE_NAMES[0] + dx)
     if len(centers) == len(COLUMNS_WITH_AMMO):
         keys = COLUMNS_WITH_AMMO
     elif len(centers) == len(COLUMNS):
@@ -230,7 +228,7 @@ def _table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[st
     }
 
 
-def _clusters(mask: np.ndarray, x0: int) -> list[int]:
+def column_centers(mask: np.ndarray, x0: int) -> list[int]:
     """Return the center column of each group of marked columns."""
     columns = np.nonzero(mask.any(axis=0))[0]
     centers: list[int] = []
@@ -248,12 +246,15 @@ def _clusters(mask: np.ndarray, x0: int) -> list[int]:
     return centers
 
 
-def read_table_value(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> str | None:
-    """Read a weapon table value as text: digits, '-' between two ranges, 'MAP' or '%'."""
+def read_table_value(
+    image: np.ndarray, box: Box, name: str, unmatched: list[str], split: bool = True
+) -> str | None:
+    """Read a weapon table value as text: digits, or digits and '%'. A '%' is wider than a
+    digit, so a value with '%' is read with 'split' False."""
     mask = ink_mask(ink_score(crop(image, box)))
     if mask is None:
         return None
-    labels = read_glyphs(mask, "weapon")
+    labels = read_glyphs(mask, "weapon", split)
     if labels is None:
         unmatched.append(name)
         return None
@@ -283,7 +284,7 @@ def read_range(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> 
     return text
 
 
-def _int(text: str | None) -> int | None:
+def table_int(text: str | None) -> int | None:
     if text is None:
         return None
     digits = text.removesuffix("%")
@@ -337,7 +338,7 @@ def _name_right(glyphs: Sequence[Box], end: int, box: Box) -> int:
 
 
 def _label(glyph: np.ndarray, font: str) -> str | None:
-    return _best(glyph, templates(font))
+    return best_label(glyph, templates(font))
 
 
 def _sp(image: np.ndarray, top: int, dx: int, unmatched: list[str]) -> int | None:
@@ -355,16 +356,16 @@ def _sp(image: np.ndarray, top: int, dx: int, unmatched: list[str]) -> int | Non
     digits = {label: image for label, image in font.items() if label.isdigit()}
     if len(glyphs) < 3:
         return None
-    if [_best(glyph_image(mask, glyph), letters) for glyph in glyphs[:2]] != ["S", "P"]:
+    if [best_label(glyph_image(mask, glyph), letters) for glyph in glyphs[:2]] != ["S", "P"]:
         return None
-    read = [_best(glyph_image(mask, glyph), digits) for glyph in glyphs[2:]]
+    read = [best_label(glyph_image(mask, glyph), digits) for glyph in glyphs[2:]]
     if not all(label is not None for label in read):
         unmatched.append("weapon_skill_list.sp")
         return None
     return int("".join(label for label in read if label is not None))
 
 
-def _best(glyph: np.ndarray, choices: dict[str, np.ndarray]) -> str | None:
+def best_label(glyph: np.ndarray, choices: dict[str, np.ndarray]) -> str | None:
     label, score = max(
         ((label, similarity(glyph, template)) for label, template in choices.items()),
         key=lambda item: item[1],

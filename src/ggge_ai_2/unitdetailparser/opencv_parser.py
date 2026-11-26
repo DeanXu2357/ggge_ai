@@ -11,6 +11,7 @@ from ggge_ai_2.unitdetailparser.tabs import (
     read_pilot_parameters,
     read_total_power,
 )
+from ggge_ai_2.unitdetailparser.weapon_info import read_weapon_info
 from ggge_ai_2.unitdetailparser.weapon_list import read_weapon_skill_list
 
 
@@ -51,6 +52,11 @@ class OpenCvUnitDetailParser:
             weapon_skill_list=(
                 read_weapon_skill_list(image, unmatched, shifts[ReadingBlock.WEAPON_SKILL_LIST])
                 if ReadingBlock.WEAPON_SKILL_LIST in blocks
+                else None
+            ),
+            weapon_info=(
+                read_weapon_info(image, unmatched, shifts[ReadingBlock.WEAPON_INFO])
+                if ReadingBlock.WEAPON_INFO in blocks
                 else None
             ),
             unmatched=tuple(unmatched),

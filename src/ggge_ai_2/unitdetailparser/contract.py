@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -16,6 +17,7 @@ class ReadingBlock(StrEnum):
     MECH_PARAMETERS = "mech_parameters"
     PILOT_PARAMETERS = "pilot_parameters"
     WEAPON_SKILL_LIST = "weapon_skill_list"
+    WEAPON_INFO = "weapon_info"
 
 
 class ParameterKind(StrEnum):
@@ -138,6 +140,65 @@ class WeaponSkillList:
     view: np.ndarray
 
 
+class WeaponCategory(StrEnum):
+    RANGED = "射擊"
+    MELEE = "格鬥"
+    AWAKEN = "覺醒"
+
+
+class DamageType(StrEnum):
+    BEAM = "光束"
+    PHYSICAL = "物理"
+    SPECIAL = "特殊"
+
+
+class GridMark(StrEnum):
+    # The fills of a cell: the blue RANGE and the light cyan 效果範圍.
+    RANGE = "range"
+    EFFECT = "effect"
+    # The icons of a cell: the 使用地點 (a chevron on a map weapon, a down triangle on the
+    # others) and the 選擇地點 (an X in a diamond).
+    USE = "use"
+    SELECT = "select"
+
+
+# A cell of the range grid is (column, row); (0, 0) is the top-left cell.
+GridCell = tuple[int, int]
+
+
+@dataclass(frozen=True)
+class RangeGrid:
+    # The grid has this many columns and rows.
+    size: int
+    # Only the cells that hold a mark.
+    cells: Mapping[GridCell, frozenset[GridMark]]
+    # The cell of the 使用地點 that the page selects: the one with a fill, or the only one.
+    # None when the grid gives no single cell.
+    origin: GridCell | None
+
+
+@dataclass(frozen=True)
+class WeaponInfoReading:
+    level: int | None
+    ex: bool
+    categories: frozenset[WeaponCategory] | None
+    range: str | None
+    power: int | None
+    en: int | None
+    hit: int | None
+    critical: int | None
+    ammo: int | None
+    damage_types: frozenset[DamageType] | None
+    # The text of the 目標 row as its template names it. None on a page without the row.
+    target: str | None
+    grid: RangeGrid | None
+    name: TextImage
+    effect: TextImage
+    # None when the page shows no such section.
+    core: TextImage | None
+    limit: TextImage | None
+
+
 @dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
@@ -149,6 +210,7 @@ class UnitDetailReading:
     # no template, or the glyphs do not form a number. These fields are None.
     unmatched: tuple[str, ...] = ()
     weapon_skill_list: WeaponSkillList | None = None
+    weapon_info: WeaponInfoReading | None = None
 
 
 class BlocksNotShown(Exception):

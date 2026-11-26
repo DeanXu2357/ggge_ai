@@ -39,4 +39,7 @@ the text reports of a vision subagent that read the frames.
   `damage_types`, `categories`, `level`, `ex` (the EX badge), `range`,
   `power`, `en`, `hit`, `critical`, `ammo`, `target`, and the text lines of
   `effect`, `limit` and `core`. A value is `null` when the page does not
-  show it.
+  show it. `grid` holds the range grid: `size`, one text line for each
+  row with one token for each cell (`.` for no mark, `U` for 使用地點, `S`
+  for 選擇地點, `R` for the RANGE fill, `E` for the 效果範圍 fill), and
+  `origin`, the (column, row) of the selected 使用地點.
