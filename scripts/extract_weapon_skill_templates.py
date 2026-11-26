@@ -134,7 +134,11 @@ SECTION_CASES = {
 # The labeled frame of the enhance page is the only frame with a 改裝核心 section.
 CORE_FRAME = "labeled/frames/00208_00306.75.jpg"
 CORE_TOP = 586
-DAMAGE_WORDS = {"光束": "v2tab20261126-info-w1", "特殊": "v2tab20261126-info-w2"}
+DAMAGE_WORDS = {
+    "光束": "v2tab20261126-info-w1",
+    "特殊": "v2tab20261126-info-w2",
+    "物理": "run20261126-171545-107",
+}
 # Each grid icon: the drafted frame and its cell (column, row).
 GRID_ICONS = {
     "use_chevron": ("v2tab20261126-info-w1", (4, 7)),

@@ -39,7 +39,7 @@ GLYPH_SCORE = 0.5
 DIGITS_FROM = {"card": "column", "mp": "column", "damage": "power"}
 # These fonts keep their own digits and take only the missing digits from another font.
 # The ruled frames show only some digits of these fonts, and their own digits score higher.
-DIGITS_FILL = {"skill": "weapon", "sp": "weapon"}
+DIGITS_FILL = {"skill": "weapon", "sp": "weapon", "info": "weapon"}
 
 
 def crop(image: np.ndarray, box: Box) -> np.ndarray:
