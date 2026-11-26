@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from ggge_ai_2.interpreter.contract import (
+    SeenDamageType,
+    SeenGridMark,
+    SeenListHeader,
+    SeenListSection,
     SeenMechCondition,
     SeenMechParameters,
     SeenParameter,
@@ -8,7 +12,14 @@ from ggge_ai_2.interpreter.contract import (
     SeenPilotCondition,
     SeenPilotParameters,
     SeenPilotState,
+    SeenRangeGrid,
+    SeenSkillCard,
+    SeenText,
     SeenUnitDetail,
+    SeenWeaponCard,
+    SeenWeaponCategory,
+    SeenWeaponInfo,
+    SeenWeaponSkillList,
 )
 from ggge_ai_2.unitdetailparser.contract import (
     MechCondition,
@@ -16,7 +27,11 @@ from ggge_ai_2.unitdetailparser.contract import (
     Parameter,
     PilotCondition,
     PilotParameters,
+    RangeGrid,
+    TextImage,
     UnitDetailReading,
+    WeaponInfoReading,
+    WeaponSkillList,
 )
 
 
@@ -27,6 +42,8 @@ def seen_unit_detail(reading: UnitDetailReading) -> SeenUnitDetail:
         pilot_condition=_pilot_condition(reading.pilot_condition),
         mech_parameters=_mech_parameters(reading.mech_parameters),
         pilot_parameters=_pilot_parameters(reading.pilot_parameters),
+        weapon_skill_list=_weapon_skill_list(reading.weapon_skill_list),
+        weapon_info=_weapon_info(reading.weapon_info),
     )
 
 
@@ -87,3 +104,74 @@ def _seen(parameter: Parameter | None) -> SeenParameter | None:
     if parameter is None:
         return None
     return SeenParameter(parameter.value, SeenParameterKind(parameter.kind.value))
+
+
+def _weapon_skill_list(listing: WeaponSkillList | None) -> SeenWeaponSkillList | None:
+    if listing is None:
+        return None
+    return SeenWeaponSkillList(
+        headers=tuple(
+            SeenListHeader(SeenListSection(header.section.value), header.top)
+            for header in listing.headers
+        ),
+        weapons=tuple(
+            SeenWeaponCard(card.top, card.bottom, card.range, card.power, card.en)
+            for card in listing.weapons
+        ),
+        skills=tuple(
+            SeenSkillCard(
+                card.top,
+                card.bottom,
+                card.level,
+                card.sp,
+                _text(card.name),
+                _text(card.description),
+            )
+            for card in listing.skills
+        ),
+        view=listing.view,
+    )
+
+
+def _text(text: TextImage) -> SeenText:
+    return SeenText(text.image)
+
+
+def _weapon_info(info: WeaponInfoReading | None) -> SeenWeaponInfo | None:
+    if info is None:
+        return None
+    return SeenWeaponInfo(
+        level=info.level,
+        ex=info.ex,
+        categories=None
+        if info.categories is None
+        else frozenset(SeenWeaponCategory(kind.value) for kind in info.categories),
+        range=info.range,
+        power=info.power,
+        en=info.en,
+        hit=info.hit,
+        critical=info.critical,
+        ammo=info.ammo,
+        damage_types=None
+        if info.damage_types is None
+        else frozenset(SeenDamageType(kind.value) for kind in info.damage_types),
+        target=info.target,
+        grid=_grid(info.grid),
+        name=_text(info.name),
+        effect=_text(info.effect),
+        core=None if info.core is None else _text(info.core),
+        limit=None if info.limit is None else _text(info.limit),
+    )
+
+
+def _grid(grid: RangeGrid | None) -> SeenRangeGrid | None:
+    if grid is None:
+        return None
+    return SeenRangeGrid(
+        grid.size,
+        {
+            cell: frozenset(SeenGridMark(mark.value) for mark in marks)
+            for cell, marks in grid.cells.items()
+        },
+        grid.origin,
+    )

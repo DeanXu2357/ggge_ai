@@ -254,6 +254,99 @@ class SeenPilotParameters:
     sp: SeenParameter | None
 
 
+class SeenListSection(StrEnum):
+    WEAPONS = "weapons"
+    MECH_SKILLS = "mech_skills"
+    PILOT_SKILLS = "pilot_skills"
+
+
+@dataclass(frozen=True)
+class SeenListHeader:
+    section: SeenListSection
+    top: int
+
+
+# A crop of the frame with text for the LLM. Equality is identity.
+@dataclass(frozen=True, eq=False)
+class SeenText:
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class SeenWeaponCard:
+    top: int
+    bottom: int
+    range: str | None
+    power: int | None
+    en: int | None
+
+
+@dataclass(frozen=True)
+class SeenSkillCard:
+    top: int
+    bottom: int
+    level: int | None
+    sp: int | None
+    name: SeenText
+    description: SeenText
+
+
+# The list of the '武裝、技能' tab as one frame shows it. Equality is identity: the view is an
+# image.
+@dataclass(frozen=True, eq=False)
+class SeenWeaponSkillList:
+    headers: tuple[SeenListHeader, ...]
+    weapons: tuple[SeenWeaponCard, ...]
+    skills: tuple[SeenSkillCard, ...]
+    view: np.ndarray
+
+
+class SeenWeaponCategory(StrEnum):
+    RANGED = "射擊"
+    MELEE = "格鬥"
+    AWAKEN = "覺醒"
+
+
+class SeenDamageType(StrEnum):
+    BEAM = "光束"
+    PHYSICAL = "物理"
+    SPECIAL = "特殊"
+
+
+class SeenGridMark(StrEnum):
+    RANGE = "range"
+    EFFECT = "effect"
+    USE = "use"
+    SELECT = "select"
+
+
+@dataclass(frozen=True)
+class SeenRangeGrid:
+    size: int
+    cells: Mapping[tuple[int, int], frozenset[SeenGridMark]]
+    origin: tuple[int, int] | None
+
+
+@dataclass(frozen=True)
+class SeenWeaponInfo:
+    level: int | None
+    ex: bool
+    categories: frozenset[SeenWeaponCategory] | None
+    range: str | None
+    power: int | None
+    en: int | None
+    hit: int | None
+    critical: int | None
+    ammo: int | None
+    damage_types: frozenset[SeenDamageType] | None
+    target: str | None
+    grid: SeenRangeGrid | None
+    name: SeenText
+    effect: SeenText
+    core: SeenText | None
+    limit: SeenText | None
+
+
 @dataclass(frozen=True)
 class SeenUnitDetail:
     total_power: int | None = None
@@ -261,6 +354,8 @@ class SeenUnitDetail:
     pilot_condition: SeenPilotCondition | None = None
     mech_parameters: SeenMechParameters | None = None
     pilot_parameters: SeenPilotParameters | None = None
+    weapon_skill_list: SeenWeaponSkillList | None = None
+    weapon_info: SeenWeaponInfo | None = None
 
 
 @dataclass(frozen=True)

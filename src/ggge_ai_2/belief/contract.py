@@ -199,6 +199,103 @@ class PilotParameters:
     sp: Parameter | None
 
 
+class ListSection(StrEnum):
+    WEAPONS = "weapons"
+    MECH_SKILLS = "mech_skills"
+    PILOT_SKILLS = "pilot_skills"
+
+
+@dataclass(frozen=True)
+class ListHeader:
+    section: ListSection
+    # The frame row of the top of the header bar.
+    top: int
+
+
+# A crop of the frame with text for the LLM. Equality is identity.
+@dataclass(frozen=True, eq=False)
+class TextCrop:
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class WeaponCard:
+    # The frame rows of the card.
+    top: int
+    bottom: int
+    range: str | None
+    power: int | None
+    en: int | None
+
+
+@dataclass(frozen=True)
+class SkillCard:
+    top: int
+    bottom: int
+    level: int | None
+    sp: int | None
+    name: TextCrop
+    description: TextCrop
+
+
+# The list of the '武裝、技能' tab as one frame shows it: only the headers and the cards that
+# the frame shows whole. Equality is identity: the view is an image.
+@dataclass(frozen=True, eq=False)
+class WeaponSkillList:
+    headers: tuple[ListHeader, ...]
+    weapons: tuple[WeaponCard, ...]
+    skills: tuple[SkillCard, ...]
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
+class WeaponCategory(StrEnum):
+    RANGED = "射擊"
+    MELEE = "格鬥"
+    AWAKEN = "覺醒"
+
+
+class DamageType(StrEnum):
+    BEAM = "光束"
+    PHYSICAL = "物理"
+    SPECIAL = "特殊"
+
+
+class GridMark(StrEnum):
+    RANGE = "range"
+    EFFECT = "effect"
+    USE = "use"
+    SELECT = "select"
+
+
+@dataclass(frozen=True)
+class RangeGrid:
+    size: int
+    # (column, row) from the top-left cell; only the cells that hold a mark.
+    cells: Mapping[tuple[int, int], frozenset[GridMark]]
+    origin: tuple[int, int] | None
+
+
+@dataclass(frozen=True)
+class WeaponInfo:
+    level: int | None
+    ex: bool
+    categories: frozenset[WeaponCategory] | None
+    range: str | None
+    power: int | None
+    en: int | None
+    hit: int | None
+    critical: int | None
+    ammo: int | None
+    damage_types: frozenset[DamageType] | None
+    target: str | None
+    grid: RangeGrid | None
+    name: TextCrop
+    effect: TextCrop
+    core: TextCrop | None
+    limit: TextCrop | None
+
+
 @dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
@@ -206,6 +303,8 @@ class UnitDetailReading:
     pilot_condition: PilotCondition | None
     mech_parameters: MechParameters | None
     pilot_parameters: PilotParameters | None
+    weapon_skill_list: WeaponSkillList | None = None
+    weapon_info: WeaponInfo | None = None
 
 
 class DomainState(Protocol):
