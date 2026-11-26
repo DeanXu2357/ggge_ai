@@ -201,21 +201,31 @@ LOCKED = MapReading(
 
 
 def surveyed_plan(setup: StageSurvey) -> tuple[StagePlan, Belief]:
-    """Return a plan whose survey has read the unit detail of the enemy of 'board', and the
-    belief on which the survey finished."""
+    """Return a plan whose survey has read the unit detail of the enemy of 'board' and its
+    list to the end, and the belief on which the survey finished."""
     plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
     sync = plan.survey
     assert sync is not None
+    tab = UiScreen.UNIT_DETAIL_ACTION
+    listed = replace(
+        TAB_PAGE,
+        weapon_skill_list=read.WeaponSkillList(
+            (read.ListHeader(read.ListSection.WEAPONS, 243),),
+            (),
+            (),
+            np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8),
+        ),
+    )
     senses = (
         Sensed(still(1.0), OVERVIEW, map=LOCKED),
         Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
-        Sensed(still(3.0), UiScreen.UNIT_DETAIL_STATE, detail=TAB_PAGE),
-        Sensed(still(4.0), OVERVIEW, map=LOCKED),
+        Sensed(still(3.0), tab, detail=listed),
+        Sensed(still(4.0), tab, detail=listed),
+        Sensed(still(5.0), OVERVIEW, map=LOCKED),
     )
-    sync.next(given(on(OVERVIEW, at=1.0), senses[:1]))
-    sync.next(given(on(UiScreen.UNIT_DETAIL_SUMMARY, at=2.0), senses[:2]))
-    sync.next(given(on(UiScreen.UNIT_DETAIL_STATE, at=3.0), senses[:3]))
-    back = given(on(OVERVIEW, at=4.0), senses)
+    for index, screen in enumerate((OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, tab, tab)):
+        sync.next(given(on(screen, at=float(index + 1)), senses[: index + 1]))
+    back = given(on(OVERVIEW, at=5.0), senses)
     sync.next(back)
     return plan, back
 
