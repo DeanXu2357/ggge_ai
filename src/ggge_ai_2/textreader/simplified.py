@@ -5,7 +5,7 @@ from __future__ import annotations
 # game text, and the common forms of the same words.
 SIMPLIFIED = frozenset(
     "们这个为发动击损伤减级机体战斗时对敌驾驶员弹药场胜门选择详范围应载阵"
-    "复强两状态单设无属类远离尽数据线钢导"
+    "复强两状态单设无属类远离尽数据线钢导装备护卫进过会头实开关号变"
 )
 
 

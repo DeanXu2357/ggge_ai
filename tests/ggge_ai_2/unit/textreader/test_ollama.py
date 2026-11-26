@@ -78,3 +78,10 @@ def test_a_failed_request_gives_no_lines() -> None:
     post = FakePost(error=TimeoutError("timed out"))
 
     assert reader(post).read(IMAGE, TextKind.NAME) is None
+
+
+def test_a_simplified_form_inside_traditional_text_gives_no_lines() -> None:
+    # Run 20261126-172537 read '武装' in a line that is Traditional Chinese otherwise.
+    post = FakePost({"lines": ["賦予敵方「特殊武装POWER減少10%」(1回合)"]})
+
+    assert reader(post).read(IMAGE, TextKind.TEXT) is None
