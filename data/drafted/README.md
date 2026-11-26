@@ -19,6 +19,11 @@ the text reports of a vision subagent that read the frames.
 
 - `frames/`: the full frames, 2340x1080 PNG.
 - `cases.jsonl`: one row for each frame.
+- `texts.jsonl`: the text of each crop that the LLM reads, for
+  `scripts/benchmark_text_reader.py`: `crop` (the case ID and the crop
+  name), `kind` (`name` or `text`) and `lines`. The text comes from
+  vision subagent reports and was checked on enlarged crops where two
+  reports differed.
 
 ## Fields of `cases.jsonl`
 
