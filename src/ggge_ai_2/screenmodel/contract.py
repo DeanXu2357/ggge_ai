@@ -23,6 +23,7 @@ class ModelScreen(StrEnum):
     UNIT_DETAIL_ACTION = "unit_detail_action"
     UNIT_DETAIL_ABILITY = "unit_detail_ability"
     UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
+    WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
 
 
 class ModelElement(StrEnum):
@@ -64,6 +65,8 @@ class ModelElement(StrEnum):
     LEFT_UNIT_PANEL = "left_unit_panel"
     RIGHT_UNIT_PANEL = "right_unit_panel"
     DESCRIPTION_PANEL = "description_panel"
+    WEAPON_INFO_TITLE = "weapon_info_title"
+    WEAPON_INFO_LEGEND = "weapon_info_legend"
 
 
 class ModelPhase(StrEnum):

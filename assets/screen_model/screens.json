@@ -141,6 +141,16 @@
         {"element": "unit_detail_bottom", "content": "roster"}
       ],
       "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
+    },
+    {
+      "screen": "weapon_info_in_unit_detail",
+      "needs": [
+        {"element": "overlay_frame"},
+        {"element": "weapon_info_title"},
+        {"element": "weapon_info_legend"},
+        {"element": "unit_detail_close_button"}
+      ],
+      "note": "Warning: the '武裝詳情' window that the enhance page opens has the same layout, so it also matches. The survey opens this window only from the '武裝、技能' tab."
     }
   ]
 }
