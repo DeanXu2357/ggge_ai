@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.stitch import same_name
@@ -17,12 +17,21 @@ from ggge_ai_2.stagedata.contract import (
     PilotState,
     StageCell,
     StageData,
+    StageSkill,
     StageUnit,
+    StageWeapon,
     UnitBrief,
     UnitDetail,
     UnitRole,
 )
 from ggge_ai_2.belief import contract as read
+
+
+# The weapon list, the mech skills and the pilot skills of one unit.
+UnitLists = tuple[tuple[StageWeapon, ...], tuple[StageSkill, ...], tuple[StageSkill, ...]]
+# The lists are not compared: no stored stage data holds them yet, and each survey writes the
+# crops to its own run directory.
+UNCOMPARED = frozenset({"weapons", "mech_skills", "pilot_skills"})
 
 
 def stage_data(
@@ -31,9 +40,10 @@ def stage_data(
     stage: str,
     app_version: str,
     code_version: str,
+    lists: Mapping[geo.MapCell, UnitLists | None] | None = None,
 ) -> StageData:
     """'details' holds the readings of the unit detail pages of each unit, by the anchor cell
-    of the unit, in time order."""
+    of the unit, in time order. 'lists' holds the '武裝、技能' lists by the same cell."""
     columns, rows = judgment.columns.size(), judgment.rows.size()
     assert columns is not None and rows is not None, "a finished survey closes both axes"
     unit_cells: defaultdict[geo.UnitId, list[geo.MapCell]] = defaultdict(list)
@@ -58,7 +68,7 @@ def stage_data(
                 faction,
                 False,
                 _brief(unit.brief),
-                unit_detail(details.get(anchor, ())),
+                _with_lists(unit_detail(details.get(anchor, ())), (lists or {}).get(anchor)),
             )
         )
     return StageData(
@@ -73,6 +83,13 @@ def stage_data(
         victory=(),
         events=(),
     )
+
+
+def _with_lists(detail: UnitDetail, lists: UnitLists | None) -> UnitDetail:
+    if lists is None:
+        return detail
+    weapons, mech_skills, pilot_skills = lists
+    return replace(detail, weapons=weapons, mech_skills=mech_skills, pilot_skills=pilot_skills)
 
 
 def differences(stored: StageData, surveyed: StageData) -> tuple[str, ...]:
@@ -113,7 +130,8 @@ def _unit_differences(old: StageUnit, new: StageUnit) -> list[str]:
                 found.append(f"{item.name} differs")
         elif before != after:
             found.append(f"{item.name} {before} -> {after}")
-    old_detail, new_detail = dict(_items(old.detail)), dict(_items(new.detail))
+    old_detail = {name: value for name, value in _items(old.detail) if name not in UNCOMPARED}
+    new_detail = {name: value for name, value in _items(new.detail) if name not in UNCOMPARED}
     found.extend(
         f"{name} {before} -> {new_detail[name]}"
         for name, before in old_detail.items()
