@@ -14,13 +14,13 @@ from ggge_ai_2.unitdetailparser.contract import (
     WeaponSkillList,
 )
 from ggge_ai_2.unitdetailparser.glyphs import (
+    GLYPH_SCORE,
     Box,
     crop,
     glyph_boxes,
     glyph_image,
     ink_mask,
     ink_score,
-    GLYPH_SCORE,
     read_glyphs,
     similarity,
     templates,
@@ -56,6 +56,7 @@ HEADER_SCORE = 0.8
 TABLE_BAND = (1117, 1917)
 TABLE_DARK = 200
 TABLE_SHARE = 0.6
+TABLE_BAND_ROWS = 20
 TABLE_NAMES = (917, 2007)
 NAME_WHITE = 225
 NAME_GAP = 14
@@ -74,12 +75,12 @@ SP = (834, 146, 892, 178)
 # gray with a low red channel, so only a higher floor keeps the panel out.
 SP_WHITE = 233
 DESCRIPTION = (937, 58, 2007, -6)
-# A gap of this many columns ends the name before the level.
+# The name crop keeps this many columns after the last glyph of the name.
 LEVEL_GAP = 12
 
 
 def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> WeaponSkillList:
-    rows = _rows(image, dx)
+    rows = _Rows(image, dx)
     headers = _headers(image, dx)
     weapons: list[WeaponCard] = []
     skills: list[SkillCard] = []
@@ -108,12 +109,8 @@ class _Rows:
         self.shadow = _share(band, SHADOW, SHADOW_TOLERANCE) > SHADOW_SHARE
 
 
-def _rows(image: np.ndarray, dx: int) -> _Rows:
-    return _Rows(image, dx)
-
-
-def _runs(mask: np.ndarray, least: int) -> list[tuple[int, int]]:
-    """Return the runs of True as (first, last) frame rows."""
+def _runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[int, int]]:
+    """Return the runs of True as (first, last) frame rows; the mask starts at 'start_row'."""
     found: list[tuple[int, int]] = []
     start: int | None = None
     for index, value in enumerate([*mask.tolist(), False]):
@@ -121,7 +118,7 @@ def _runs(mask: np.ndarray, least: int) -> list[tuple[int, int]]:
             start = index
         if not value and start is not None:
             if index - start >= least:
-                found.append((LIST_TOP + start, LIST_TOP + index - 1))
+                found.append((start_row + start, start_row + index - 1))
             start = None
     return found
 
@@ -206,7 +203,7 @@ def table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[str
     no table with a known count of columns."""
     band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
     dark = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
-    runs = [(first - LIST_TOP + top, last - LIST_TOP + top) for first, last in _runs(dark, 20)]
+    runs = _runs(dark, TABLE_BAND_ROWS, top)
     if not runs:
         return None
     first, last = runs[0]
