@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from random import Random
@@ -54,6 +56,8 @@ from ggge_ai_2.uisim.contract import (
     UiSim,
     UiUnitList,
 )
+
+log = logging.getLogger(__name__)
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 Move = tuple[int, int]
@@ -266,7 +270,9 @@ class MapSyncPlanner:
                 return self._read_detail(visit, belief)
             if visit.opened:
                 self._details[visit.anchor] = tuple(_detail(record) for record in visit.readings)
-                self._lists[visit.anchor] = visit.survey.result() if visit.survey.finished else None
+                surveyed = visit.survey.result() if visit.survey.finished else None
+                self._lists[visit.anchor] = surveyed
+                _log_list(visit, surveyed)
                 self._visit = None
                 if self.finished():
                     assert self._judgment is not None, "a finished survey has a judgment"
@@ -497,6 +503,23 @@ class MapSyncPlanner:
 # gesture.
 def _way_back(operation: Operation) -> bool:
     return operation.gesture is None or operation.name.endswith(("__back", "__close"))
+
+
+def _log_list(visit: _Visit, surveyed: SurveyedList | None) -> None:
+    if surveyed is None:
+        reason = visit.survey.failure or "the visit closed before the list end"
+        log.warning("weapon skill list unread", extra={"anchor": visit.anchor, "reason": reason})
+        return
+    log.info(
+        "weapon skill list",
+        extra={
+            "anchor": visit.anchor,
+            "weapons": len(surveyed.weapons),
+            "weapon_infos": sum(item.info is not None for item in surveyed.weapons),
+            "mech_skills": len(surveyed.mech_skills),
+            "pilot_skills": len(surveyed.pilot_skills),
+        },
+    )
 
 
 def _in_detail(operation: Operation) -> bool:

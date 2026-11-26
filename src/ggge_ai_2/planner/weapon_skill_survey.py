@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 import numpy as np
@@ -130,12 +130,17 @@ class ListSurvey:
     _scrolls: int = field(default=0, init=False)
     _moved: int | None = field(default=None, init=False)
     _current: WeaponSkillList | None = field(default=None, init=False)
-    _failed: bool = field(default=False, init=False)
+    _failure: str | None = field(default=None, init=False)
     _done: bool = field(default=False, init=False)
 
     @property
     def finished(self) -> bool:
-        return self._done or self._failed
+        return self._done or self._failure is not None
+
+    @property
+    def failure(self) -> str | None:
+        """Why the list is unread, or None while the list is not unread."""
+        return self._failure
 
     def observe(self, listing: WeaponSkillList, frame_seq: int) -> None:
         if self._last_frame is not None and frame_seq <= self._last_frame:
@@ -148,13 +153,13 @@ class ListSurvey:
             self._pending = None
         if self._view is None:
             if not any(header.section is ListSection.WEAPONS for header in listing.headers):
-                self._failed = True
+                self._failure = "the first frame shows no weapons header"
                 return
             self._moved = None
         else:
             shift = list_shift(self._view, listing.view)
             if shift is None:
-                self._failed = True
+                self._failure = "a frame does not register with the frame before"
                 return
             self._offset += shift
             self._moved = shift
@@ -165,21 +170,17 @@ class ListSurvey:
         for card in (*listing.weapons, *listing.skills):
             position = self._find(self._cards, self._offset + card.top)
             known = self._cards.get(position)
-            if known is not None and _values(known) != _values(card):
-                self._failed = True
+            merged = card if known is None else _merged(known, card)
+            if merged is None:
+                self._failure = "one card reads in two ways"
                 return
-            self._cards.setdefault(position, card)
+            self._cards[position] = merged
 
     def observe_info(self, info: WeaponInfo) -> None:
+        """Keep the info for the tapped card. 'result' checks it against the card."""
         if self._pending is None:
             return
-        card = self._cards.get(self._pending)
-        matches = isinstance(card, WeaponCard) and (card.range, card.power, card.en) == (
-            info.range,
-            info.power,
-            info.en,
-        )
-        self._infos[self._pending] = info if matches else None
+        self._infos[self._pending] = info
         self._pending = None
 
     def next(self) -> ListAction:
@@ -204,7 +205,7 @@ class ListSurvey:
         return Scroll()
 
     def result(self) -> SurveyedList | None:
-        if self._failed:
+        if self._failure is not None:
             return None
         headers = sorted(self._headers.items())
         weapons: list[SurveyedWeapon] = []
@@ -214,7 +215,13 @@ class ListSurvey:
             above = [section for top, section in headers if top < position]
             section = above[-1] if above else None
             if isinstance(card, WeaponCard):
-                weapons.append(SurveyedWeapon(position, card, self._infos.get(position)))
+                info = self._infos.get(position)
+                matches = info is not None and (card.range, card.power, card.en) == (
+                    info.range,
+                    info.power,
+                    info.en,
+                )
+                weapons.append(SurveyedWeapon(position, card, info if matches else None))
             elif section is ListSection.MECH_SKILLS:
                 mech.append(SurveyedSkill(position, card))
             elif section is ListSection.PILOT_SKILLS:
@@ -226,7 +233,21 @@ class ListSurvey:
         return next((seen for seen in known if abs(seen - position) <= self.SAME_ROWS), position)
 
 
-def _values(card: WeaponCard | SkillCard) -> tuple[object, ...]:
-    if isinstance(card, WeaponCard):
-        return ("weapon", card.range, card.power, card.en)
-    return ("skill", card.level, card.sp)
+def _merged(
+    known: WeaponCard | SkillCard, seen: WeaponCard | SkillCard
+) -> WeaponCard | SkillCard | None:
+    """Return the card with the values of both readings, or None when they disagree.
+
+    A frame can leave a value unread, for example the press effect of a tap over a value, so
+    an unread value takes the value of the other reading.
+    """
+    if type(known) is not type(seen):
+        return None
+    names = ("range", "power", "en") if isinstance(known, WeaponCard) else ("level", "sp")
+    values: dict[str, object] = {}
+    for name in names:
+        first, second = getattr(known, name), getattr(seen, name)
+        if first is not None and second is not None and first != second:
+            return None
+        values[name] = first if first is not None else second
+    return replace(known, **values)

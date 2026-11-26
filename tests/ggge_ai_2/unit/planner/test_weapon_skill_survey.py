@@ -150,9 +150,7 @@ def test_skills_take_the_section_of_the_header_above_them() -> None:
         1,
     )
     survey.next()
-    survey.observe(
-        listing(293, (ListHeader(ListSection.PILOT_SKILLS, 500),), (), (skill(540),)), 2
-    )
+    survey.observe(listing(293, (ListHeader(ListSection.PILOT_SKILLS, 500),), (), (skill(540),)), 2)
     survey.next()
     survey.observe(listing(293, (), (), (skill(540),)), 3)
 
@@ -232,3 +230,33 @@ def test_one_frame_is_observed_once() -> None:
     assert survey.next() == Scroll()
     survey.observe(first, 2)
     assert survey.next() == ListDone()
+
+
+def test_a_card_with_an_unread_value_takes_the_value_of_another_frame() -> None:
+    survey = ListSurvey()
+    weapons = ListHeader(ListSection.WEAPONS, 243)
+    survey.observe(listing(0, (weapons,), (WeaponCard(293, 518, "MAP", 4200, None),)), 1)
+    survey.next()
+    survey.observe_info(info(4200, 54, "MAP"))
+
+    survey.observe(listing(0, (weapons,), (WeaponCard(293, 518, "MAP", 4200, 54),)), 2)
+
+    result = survey.result()
+    assert result is not None
+    assert result.weapons[0].card.en == 54
+    assert result.weapons[0].info is not None
+
+
+def test_an_unread_list_tells_why() -> None:
+    no_header = ListSurvey()
+    no_header.observe(listing(293), 1)
+    no_shift = ListSurvey()
+    no_shift.observe(listing(0, (ListHeader(ListSection.WEAPONS, 243),)), 1)
+    no_shift.next()
+    no_shift.observe(
+        WeaponSkillList((), (), (), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8)), 2
+    )
+
+    assert no_header.failure == "the first frame shows no weapons header"
+    assert no_shift.failure == "a frame does not register with the frame before"
+    assert ListSurvey().failure is None
