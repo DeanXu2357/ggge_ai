@@ -102,3 +102,12 @@ def test_a_chip_answer_with_simplified_chinese_gives_no_lines() -> None:
     post = FakePost({"lines": ["SERIES", "机动战士V高达"]})
 
     assert reader(post).read(IMAGE, TextKind.CHIP) is None
+
+
+@pytest.mark.parametrize(
+    "text", ["地球联邦军(宇宙世纪)", "神圣軍事同盟", "「額外行动」+1次", "上述「标籤」時"]
+)
+def test_a_simplified_form_of_the_ability_text_gives_no_lines(text: str) -> None:
+    post = FakePost({"lines": ["TAG", text]})
+
+    assert reader(post).read(IMAGE, TextKind.CHIP) is None
