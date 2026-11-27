@@ -111,3 +111,10 @@ def test_a_simplified_form_of_the_ability_text_gives_no_lines(text: str) -> None
     post = FakePost({"lines": ["TAG", text]})
 
     assert reader(post).read(IMAGE, TextKind.CHIP) is None
+
+
+def test_a_japanese_form_of_a_character_gives_no_lines() -> None:
+    # Run 20261127-154458 read '支援攻撃／支援反撃' where the frame shows '擊'.
+    post = FakePost({"lines": ["支援攻撃／支援反撃"]})
+
+    assert reader(post).read(IMAGE, TextKind.NAME) is None

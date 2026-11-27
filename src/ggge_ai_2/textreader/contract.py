@@ -20,6 +20,7 @@ class TextReader(Protocol):
         """Return the text lines of the image in Traditional Chinese, as the game shows them.
 
         Return None when the reader gives no answer in the schema, or an answer with a
-        Simplified Chinese character. Do not guess the text: the survey stores it.
+        Simplified Chinese or Japanese form of a character. Do not guess the text: the survey
+        stores it.
         """
         ...

@@ -13,7 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ValidationError
 
 from ggge_ai_2.textreader.contract import TextKind
-from ggge_ai_2.textreader.simplified import has_simplified
+from ggge_ai_2.textreader.foreign_forms import has_foreign_form
 
 log = logging.getLogger(__name__)
 
@@ -107,9 +107,10 @@ class OllamaTextReader:
         if not kept:
             log.warning("text answer has no line", extra={"model": self.model})
             return None
-        if any(has_simplified(line) for line in kept):
+        if any(has_foreign_form(line) for line in kept):
             log.warning(
-                "text answer has simplified chinese", extra={"model": self.model, "lines": kept}
+                "text answer has a simplified or japanese form",
+                extra={"model": self.model, "lines": kept},
             )
             return None
         log.info(
