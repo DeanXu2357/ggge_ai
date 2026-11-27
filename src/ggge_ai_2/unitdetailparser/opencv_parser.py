@@ -3,7 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ggge_ai_2.stream.contract import Frame
+from ggge_ai_2.unitdetailparser.ability_list import read_ability_list
 from ggge_ai_2.unitdetailparser.contract import BlocksNotShown, ReadingBlock, UnitDetailReading
+from ggge_ai_2.unitdetailparser.mech_property import (
+    read_mech_property_list,
+    read_mech_property_slot,
+)
 from ggge_ai_2.unitdetailparser.shown import block_shifts
 from ggge_ai_2.unitdetailparser.summary import read_mech_condition, read_pilot_condition
 from ggge_ai_2.unitdetailparser.tabs import (
@@ -57,6 +62,21 @@ class OpenCvUnitDetailParser:
             weapon_info=(
                 read_weapon_info(image, unmatched, shifts[ReadingBlock.WEAPON_INFO])
                 if ReadingBlock.WEAPON_INFO in blocks
+                else None
+            ),
+            ability_list=(
+                read_ability_list(image, unmatched, shifts[ReadingBlock.ABILITY_LIST])
+                if ReadingBlock.ABILITY_LIST in blocks
+                else None
+            ),
+            mech_property_list=(
+                read_mech_property_list(image, shifts[ReadingBlock.MECH_PROPERTY_LIST])
+                if ReadingBlock.MECH_PROPERTY_LIST in blocks
+                else None
+            ),
+            mech_property_slot=(
+                read_mech_property_slot(image, shifts[ReadingBlock.MECH_PROPERTY_SLOT])
+                if ReadingBlock.MECH_PROPERTY_SLOT in blocks
                 else None
             ),
             unmatched=tuple(unmatched),

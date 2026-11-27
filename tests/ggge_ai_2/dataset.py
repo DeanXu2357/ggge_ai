@@ -185,6 +185,9 @@ class DraftedCase:
     id: str
     frame: str
     screen: str
+    ability_list: dict[str, Any] | None = None
+    mech_property_list: dict[str, Any] | None = None
+    mech_property_slot: bool | None = None
 
 
 @functools.cache
@@ -195,7 +198,14 @@ def drafted_cases() -> tuple[DraftedCase, ...]:
         json.loads(line) for line in DRAFTED_CASES.read_text(encoding="utf-8").splitlines() if line
     ]
     return tuple(
-        DraftedCase(id=str(row["id"]), frame=str(row["frame"]), screen=str(row["screen"]))
+        DraftedCase(
+            id=str(row["id"]),
+            frame=str(row["frame"]),
+            screen=str(row["screen"]),
+            ability_list=row.get("ability_list"),
+            mech_property_list=row.get("mech_property_list"),
+            mech_property_slot=row.get("mech_property_slot"),
+        )
         for row in rows
     )
 

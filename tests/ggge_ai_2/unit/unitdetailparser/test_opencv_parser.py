@@ -29,6 +29,9 @@ def test_reads_the_ruled_numbers(case: Case) -> None:
     assert read.pop("unmatched") == []
     assert read.pop("weapon_skill_list") is None
     assert read.pop("weapon_info") is None
+    assert read.pop("ability_list") is None
+    assert read.pop("mech_property_list") is None
+    assert read.pop("mech_property_slot") is None
     assert read == case.unit_detail
 
 
@@ -75,6 +78,10 @@ def test_the_frames_of_other_pages_show_no_block() -> None:
     ]
 
     for case in others:
+        # The '裝置一覽' window outside a stage has the same title.
+        blocks = frozenset(ReadingBlock) - (
+            {ReadingBlock.MECH_PROPERTY_LIST} if case.screen == "mech_property_list" else set()
+        )
         with pytest.raises(BlocksNotShown) as raised:
-            OpenCvUnitDetailParser().parse(_frame(case), frozenset(ReadingBlock))
-        assert raised.value.blocks == frozenset(ReadingBlock), case.id
+            OpenCvUnitDetailParser().parse(_frame(case), blocks)
+        assert raised.value.blocks == blocks, case.id

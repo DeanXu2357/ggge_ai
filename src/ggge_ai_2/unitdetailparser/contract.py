@@ -18,6 +18,9 @@ class ReadingBlock(StrEnum):
     PILOT_PARAMETERS = "pilot_parameters"
     WEAPON_SKILL_LIST = "weapon_skill_list"
     WEAPON_INFO = "weapon_info"
+    ABILITY_LIST = "ability_list"
+    MECH_PROPERTY_LIST = "mech_property_list"
+    MECH_PROPERTY_SLOT = "mech_property_slot"
 
 
 class ParameterKind(StrEnum):
@@ -205,6 +208,115 @@ class WeaponInfoReading:
     limit: TextImage | None
 
 
+class AbilitySection(StrEnum):
+    MECH_ABILITIES = "mech_abilities"
+    PILOT_ABILITIES = "pilot_abilities"
+    OPTIONAL_PARTS = "optional_parts"
+
+
+@dataclass(frozen=True)
+class AbilityHeader:
+    section: AbilitySection
+    # The frame row of the top of the blue bar at the left of the header.
+    top: int
+
+
+class ChipKind(StrEnum):
+    TAG = "tag"
+    SERIES = "series"
+
+
+@dataclass(frozen=True)
+class AbilityChip:
+    # None when no kind template matches the kind word.
+    kind: ChipKind | None
+    # The whole chip: the kind word and the text.
+    image: TextImage
+
+
+@dataclass(frozen=True)
+class AbilityEntry:
+    # The label under the name, at the top of the description panel.
+    chip: AbilityChip | None
+    lines: TextImage
+
+
+@dataclass(frozen=True)
+class AbilityCard:
+    # None when no header stands above the card.
+    section: AbilitySection | None
+    top: int
+    bottom: int
+    # None when the name line shows no 'LV', as on an optional part and a group.
+    level: int | None
+    # True for a group such as 'EX角色能力': the name is the sub-heading, the icon is the
+    # pilot portrait, and each effect panel is one entry.
+    group: bool
+    name: TextImage
+    # None when no icon stands in the rows of the card.
+    icon: np.ndarray | None
+    entries: tuple[AbilityEntry, ...]
+
+
+@dataclass(frozen=True)
+class AbilityTitle:
+    # The top of the card and the last row of the rule under the name line.
+    top: int
+    bottom: int
+    level: int | None
+    # True for a group sub-heading such as 'EX角色能力': no icon tile stands next to it.
+    group: bool
+    # The name line without the level.
+    name: TextImage
+
+
+@dataclass(frozen=True)
+class AbilityPanel:
+    top: int
+    bottom: int
+    chip: AbilityChip | None
+    lines: TextImage
+
+
+@dataclass(frozen=True)
+class AbilityIcon:
+    # An icon tile, or the pilot portrait of a group.
+    top: int
+    bottom: int
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class AbilityList:
+    # Only the elements that the frame shows whole. A group card is taller than the list
+    # area, so the frame gives elements, and 'ability_cards' assembles the cards.
+    headers: tuple[AbilityHeader, ...]
+    # The sections that show only a centered '無'.
+    none: tuple[AbilitySection, ...]
+    titles: tuple[AbilityTitle, ...]
+    panels: tuple[AbilityPanel, ...]
+    icons: tuple[AbilityIcon, ...]
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
+@dataclass(frozen=True)
+class MechPropertyRow:
+    top: int
+    bottom: int
+    icon: np.ndarray
+    name: TextImage
+    description: TextImage
+
+
+@dataclass(frozen=True)
+class MechPropertyList:
+    # Only the rows that the frame shows whole.
+    rows: tuple[MechPropertyRow, ...]
+    # True when the bottom of the list area cuts a row.
+    cut: bool
+
+
 @dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
@@ -217,6 +329,10 @@ class UnitDetailReading:
     unmatched: tuple[str, ...] = ()
     weapon_skill_list: WeaponSkillList | None = None
     weapon_info: WeaponInfoReading | None = None
+    ability_list: AbilityList | None = None
+    mech_property_list: MechPropertyList | None = None
+    # True when the '裝置' slot of the summary shows an icon.
+    mech_property_slot: bool | None = None
 
 
 class BlocksNotShown(Exception):
