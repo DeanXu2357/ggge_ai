@@ -151,7 +151,7 @@
         {"element": "unit_detail_close_button"}
       ],
       "reading_blocks": ["weapon_info"],
-      "note": "Warning: the '武裝詳情' window that the enhance page opens has the same layout, so it also matches. The survey opens this window only from the '武裝、技能' tab."
+      "note": "Warning: the '武裝詳情' window that the enhance page opens has the same layout, so it also matches. Only the frames before and after tell the two windows apart. The survey opens this window only from the '武裝、技能' tab."
     }
   ]
 }

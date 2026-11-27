@@ -13,9 +13,11 @@ SCREENS = [definition.screen for definition in MODEL.definitions]
 pytestmark = pytest.mark.xdist_group("labeled_screens")
 
 # Frames of another screen that the definition of a screen matches. The user rules on each row.
+# A frame that fits the layouts of both screens is no error: the user ruled that both judgments
+# are right, because only the frames before and after tell the two screens apart.
 FALSE_MATCHES: dict[ModelScreen, dict[str, str]] = {
     ModelScreen.WEAPON_INFO_IN_UNIT_DETAIL: {
-        "rec20261014-208": "the same window opened from the enhance page; see screens.json",
+        "rec20261014-208": "fits both layouts: the same window opened outside a stage",
     },
 }
 
