@@ -1,8 +1,8 @@
-"""Make the templates of the weapon and skill survey from the drafted cases.
+"""Make the templates of the weapon and skill survey from the labeled and drafted cases.
 
 Usage: uv run python scripts/extract_weapon_skill_templates.py data assets/templates
 
-The title and the legend of '武裝詳情' are the HSV value channel of one drafted frame. Each
+The title and the legend of '武裝詳情' are the HSV value channel of one labeled frame. Each
 list header is the gray patch of the first frame that shows it whole. Each ruled weapon
 value, skill level and SP cost gives the label of each glyph; the glyphs of each label are
 averaged for each font. A value whose glyph count differs from its ruled text is skipped
@@ -126,7 +126,7 @@ def header_patches(image: np.ndarray, ruling: dict, headers: dict[str, np.ndarra
 WEAPON_INFO_CASE = "v2tab20261126-info-w1"
 # The sections that show only '無'.
 NONE_CASES = (("v2tab20261126-info-w3", "effect"), ("v2tab20261126-info-w4", "limit"))
-# The section headers: the drafted frame, the top row of the header text.
+# The section headers: the case of the frame, the top row of the header text.
 SECTION_CASES = {
     "effect": ("v2tab20261126-info-w1", 449),
     "limit": ("v2tab20261126-info-w1", 585),
@@ -139,12 +139,26 @@ DAMAGE_WORDS = {
     "特殊": "v2tab20261126-info-w2",
     "物理": "run20261126-171545-107",
 }
-# Each grid icon: the drafted frame and its cell (column, row).
+# Each grid icon: the case of the frame and its cell (column, row).
 GRID_ICONS = {
     "use_chevron": ("v2tab20261126-info-w1", (4, 7)),
     "use_triangle": ("v2tab20261126-info-w3", (4, 4)),
     "select": ("v2tab20261126-info-w3", (4, 2)),
 }
+
+
+def reading_rows(data: Path) -> list[tuple[dict, Path]]:
+    """Return each row that rules the '武裝、技能' tab or '武裝詳情', with its frame."""
+    found: list[tuple[dict, Path]] = []
+    for line in (data / "labeled" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row.get("weapon_skill_list") is not None or row.get("weapon_info") is not None:
+            found.append((row, data / "labeled" / "frames" / row["file"]))
+    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+        if line:
+            row = json.loads(line)
+            found.append((row, data / row["frame"]))
+    return found
 
 
 def ink_bbox(mask: np.ndarray) -> np.ndarray:
@@ -193,11 +207,9 @@ def grid_icon(image: np.ndarray, cell: tuple[int, int]) -> np.ndarray:
 def main(data: Path, out: Path) -> None:
     frames = {}
     rows = []
-    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
-        if line:
-            row = json.loads(line)
-            frames[row["id"]] = data / row["frame"]
-            rows.append(row)
+    for row, path in reading_rows(data):
+        frames[row["id"]] = path
+        rows.append(row)
 
     def load(case: str) -> np.ndarray:
         image = cv2.imread(str(frames[case]))

@@ -6,7 +6,7 @@ from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.screenmodel.contract import ModelScreen, ScreenJudgment
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
-from tests.ggge_ai_2.dataset import cases, drafted_cases, load_drafted_image, load_image
+from tests.ggge_ai_2.dataset import cases, drafted_cases, load_image, load_reading_image
 
 MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 SCREENS = [definition.screen for definition in MODEL.definitions]
@@ -34,7 +34,7 @@ def _judgments() -> dict[str, ScreenJudgment]:
             [found for detector in DETECTORS for found in detector.detect(image)]
         )
     for drafted in drafted_cases():
-        image = load_drafted_image(drafted)
+        image = load_reading_image(drafted)
         judgments[drafted.id] = MODEL.judge(
             [found for detector in DETECTORS for found in detector.detect(image)]
         )

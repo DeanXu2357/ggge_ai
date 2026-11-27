@@ -67,6 +67,8 @@ class Case:
     # The reading blocks of a unit detail page, by block name. None when the user has not
     # ruled the frame.
     unit_detail: dict[str, object] | None
+    weapon_skill_list: dict[str, Any] | None
+    weapon_info: dict[str, Any] | None
 
 
 @functools.cache
@@ -103,6 +105,8 @@ def _case(row: dict[str, object]) -> Case:
             if UNIT_DETAIL_BLOCKS[0] in row
             else None
         ),
+        weapon_skill_list=cast(dict[str, Any] | None, row.get("weapon_skill_list")),
+        weapon_info=cast(dict[str, Any] | None, row.get("weapon_info")),
     )
 
 
@@ -175,25 +179,26 @@ DRAFTED_CASES = DATA / "drafted" / "cases.jsonl"
 
 
 @dataclass(frozen=True)
-class DraftedCase:
-    """A case that Claude drafted and the user did not rule yet (data/drafted/README.md)."""
+class ReadingCase:
+    """A frame with a ruling of the '武裝、技能' tab or of '武裝詳情'."""
 
     id: str
-    frame: str
+    path: Path
     screen: str
     weapon_skill_list: dict[str, Any] | None
     weapon_info: dict[str, Any] | None
 
 
 @functools.cache
-def drafted_cases() -> tuple[DraftedCase, ...]:
+def drafted_cases() -> tuple[ReadingCase, ...]:
+    """Return the cases that Claude drafted and the user did not rule yet (data/drafted/README.md)."""
     rows = [
         json.loads(line) for line in DRAFTED_CASES.read_text(encoding="utf-8").splitlines() if line
     ]
     return tuple(
-        DraftedCase(
+        ReadingCase(
             id=str(row["id"]),
-            frame=str(row["frame"]),
+            path=DATA / str(row["frame"]),
             screen=str(row["screen"]),
             weapon_skill_list=row.get("weapon_skill_list"),
             weapon_info=row.get("weapon_info"),
@@ -202,9 +207,20 @@ def drafted_cases() -> tuple[DraftedCase, ...]:
     )
 
 
-def load_drafted_image(case: DraftedCase) -> np.ndarray:
-    path = DATA / case.frame
-    image = cv2.imread(str(path))
+@functools.cache
+def reading_cases() -> tuple[ReadingCase, ...]:
+    labeled = tuple(
+        ReadingCase(
+            case.id, FRAMES / case.file, case.screen, case.weapon_skill_list, case.weapon_info
+        )
+        for case in cases()
+        if case.weapon_skill_list is not None or case.weapon_info is not None
+    )
+    return labeled + drafted_cases()
+
+
+def load_reading_image(case: ReadingCase) -> np.ndarray:
+    image = cv2.imread(str(case.path))
     if image is None:
-        raise FileNotFoundError(path)
+        raise FileNotFoundError(case.path)
     return np.asarray(image)

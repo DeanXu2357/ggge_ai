@@ -30,7 +30,7 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     read_table_value,
 )
 
-# The places are in pixels of the drafted frame v2tab20261126-info-w1; 'dx' moves them sideways.
+# The places are in pixels of the labeled frame v2tab20261126-info-w1; 'dx' moves them sideways.
 NAME = (305, 136, 1060, 178)
 DAMAGE = (1060, 140, 1330, 178)
 # The table: a dark band with the white column names, and one value centered under each name.
@@ -69,7 +69,7 @@ NONE_SIZE = 1.5
 # A thin or a long part of the ink is a rule of the page, not a glyph.
 RULE_HEIGHT = 4
 RULE_WIDTH = 120
-# The two drafted '無' score 0.74 against each other, and the other sections at most 0.18.
+# The two labeled '無' score 0.74 against each other, and the other sections at most 0.18.
 NONE_SCORE = 0.6
 # Ink wider than this outside the brackets and the known words is an unknown damage type.
 UNKNOWN_WORD = 15

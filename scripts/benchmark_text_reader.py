@@ -1,4 +1,4 @@
-"""Compare local vision models on the text crops of the drafted cases.
+"""Compare local vision models on the text crops of the weapon and skill cases.
 
 Usage: uv run python scripts/benchmark_text_reader.py data OUT_DIR MODEL [MODEL ...]
 
@@ -28,12 +28,25 @@ BASE_URL = "http://localhost:11434"
 NONE_CROPS: set[str] = set()
 
 
+def reading_rows(data: Path) -> list[tuple[dict, Path]]:
+    """Return each row that rules the '武裝、技能' tab or '武裝詳情', with its frame."""
+    found: list[tuple[dict, Path]] = []
+    for line in (data / "labeled" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row.get("weapon_skill_list") is not None or row.get("weapon_info") is not None:
+            found.append((row, data / "labeled" / "frames" / row["file"]))
+    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+        if line:
+            row = json.loads(line)
+            found.append((row, data / row["frame"]))
+    return found
+
+
 def crops(data: Path) -> dict[str, np.ndarray]:
     found: dict[str, np.ndarray] = {}
     parser = OpenCvUnitDetailParser()
-    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
-        row = json.loads(line)
-        image = cv2.imread(str(data / row["frame"]))
+    for row, path in reading_rows(data):
+        image = cv2.imread(str(path))
         frame = Frame(image, captured_at=0.0, seq=0)
         if row.get("weapon_info") is not None:
             info = parser.parse(frame, frozenset({ReadingBlock.WEAPON_INFO})).weapon_info
@@ -63,7 +76,7 @@ def main(data: Path, out: Path, models: list[str]) -> None:
     out.mkdir(parents=True, exist_ok=True)
     truth = [
         json.loads(line)
-        for line in (data / "drafted" / "texts.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (data / "labeled" / "texts.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     images = crops(data)
     for row in truth:

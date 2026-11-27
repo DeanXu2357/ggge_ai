@@ -70,7 +70,7 @@ class OllamaTextReader:
                 "stream": False,
                 "format": SCHEMA,
                 # A model that repeats a line can run until the timeout; the cap ends it. The
-                # longest text of the drafted cases is 6 lines of about 20 characters.
+                # longest text of the labeled cases is 6 lines of about 20 characters.
                 "options": {
                     "temperature": 0,
                     "num_ctx": self.num_ctx,

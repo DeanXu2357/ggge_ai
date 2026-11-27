@@ -21,22 +21,31 @@ change the dataset, edit the files here: add or remove a frame in
 The first version (2026-10-26) comes from the frames of the recording
 `data/ui_recordings/20261014-234132` that the user reviewed. Later cases
 come from device runs in `data/runs/` and from device screenshots in
-`data/map_samples/`. The sources are not in git.
+`data/map_samples/` and `data/datasets/`. The sources are not in git.
 `source`, `index` and `sha256` in each row point back to the source frame.
 
 ## Files
 
 - `frames/`: the full frames, 2340x1080. Recording frames are JPG with the
   recording file name. Run frames are PNG, named `run<run>_<index>.png`. Screenshots are PNG,
-  named `map<day>_<index>.png`.
+  named `map<day>_<index>.png`. The screenshots of the '武裝、技能' tab of our
+  'V2突擊暴風鋼彈 (EX)' are PNG, named `v2tab<day>_<name>.png`.
 - `cases.jsonl`: one row for each frame, sorted by `source`, then `index`.
+- `texts.jsonl`: the text of each crop that the text reader reads, for
+  `scripts/benchmark_text_reader.py`: `crop` (the case ID and the crop name),
+  `kind` (`name` or `text`) and `lines`. The script cuts each crop from the
+  frame of its case with the OpenCV parser.
 
 ## Fields of `cases.jsonl`
 
-- `id`: the case ID, `rec20261014-<index>` or `run<run>-<index>`.
-- `source`: the recording directory or the run directory.
-- `index`: the frame index in the recording, or the frame sequence number
-  of the run.
+- `id`: the case ID, `rec20261014-<index>`, `run<run>-<index>`,
+  `map<day>-<index>` or `v2tab<day>-<name>`.
+- `source`: the recording directory, the run directory or the screenshot
+  directory.
+- `index`: the frame index in the recording, the frame sequence number
+  of the run, or the number in the file name of the screenshot. The file
+  names in `data/datasets/` have no number: there `index` is the position
+  of the file in the sorted list of the PNG files of its directory.
 - `file`: the frame file name.
 - `t`: the frame time in seconds from the start of the recording. `null`
   for a run frame.
@@ -203,6 +212,24 @@ come from device runs in `data/runs/` and from device screenshots in
   `total` (no mark: the number has no bonus), `raised_total` (▲: the total
   with the bonus) or `bonus` (+: the bonus only). A number that fades in or
   out is read as the frame shows it.
+
+  - `weapon_skill_list`: the list of the '武裝、技能' tab. Only the items
+    that the frame shows whole are in the lists. `top` and `bottom` are
+    frame rows.
+    - `headers`: the section headers whose blue bar the frame shows whole:
+      `section` (`weapons`, `mech_skills` or `pilot_skills`) and `top`, the
+      top row of the bar.
+    - `weapons`: the weapon cards: `range`, `power` and `en` of the card.
+    - `skills`: the skill cards: `level` and `sp`, or `null` when the card
+      does not show them.
+  - `weapon_info`: the content of the '武裝詳情' page: `name`,
+    `damage_types`, `categories`, `level`, `ex` (the EX badge), `range`,
+    `power`, `en`, `hit`, `critical`, `ammo`, `target`, and the text lines
+    of `effect`, `limit` and `core`. `grid` holds the range grid: `size`,
+    one text line for each row with one token for each cell (`.` for no
+    mark, `U` for 使用地點, `S` for 選擇地點, `R` for the RANGE fill, `E`
+    for the 效果範圍 fill), and `origin`, the (column, row) of the selected
+    使用地點.
 
 ## Later work
 
