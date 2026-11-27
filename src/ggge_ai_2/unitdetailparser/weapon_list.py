@@ -97,19 +97,19 @@ def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0)
     )
 
 
-def _share(band: np.ndarray, color: tuple[int, int, int], tolerance: int) -> np.ndarray:
+def share(band: np.ndarray, color: tuple[int, int, int], tolerance: int) -> np.ndarray:
     return (np.abs(band - np.array(color)).sum(axis=2) <= tolerance).mean(axis=1)
 
 
 class _Rows:
     def __init__(self, image: np.ndarray, dx: int) -> None:
         band = image[LIST_TOP:LIST_BOTTOM, BAND[0] + dx : BAND[1] + dx].astype(np.int32)
-        self.panel = _share(band, PANEL, PANEL_TOLERANCE) > PANEL_SHARE
-        self.card = _share(band, CARD, CARD_TOLERANCE) > CARD_SHARE
-        self.shadow = _share(band, SHADOW, SHADOW_TOLERANCE) > SHADOW_SHARE
+        self.panel = share(band, PANEL, PANEL_TOLERANCE) > PANEL_SHARE
+        self.card = share(band, CARD, CARD_TOLERANCE) > CARD_SHARE
+        self.shadow = share(band, SHADOW, SHADOW_TOLERANCE) > SHADOW_SHARE
 
 
-def _runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[int, int]]:
+def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[int, int]]:
     """Return the runs of True as (first, last) frame rows; the mask starts at 'start_row'."""
     found: list[tuple[int, int]] = []
     start: int | None = None
@@ -129,7 +129,7 @@ def _headers(image: np.ndarray, dx: int) -> list[tuple[ListHeader, int]]:
     bar = (column[:, 0] - column[:, 2] > BLUE_LEAD) & (column[:, 0] > 150)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     found: list[tuple[ListHeader, int]] = []
-    for top, last in _runs(bar, HEADER_BAR_ROWS):
+    for top, last in runs(bar, HEADER_BAR_ROWS):
         left, up, right, down = HEADER_BOX
         x = HEADER_BAR_X + dx
         patch = gray[top + up : top + down, x + left : x + right]
@@ -152,7 +152,7 @@ def _whole_cards(rows: _Rows, headers: Sequence[tuple[ListHeader, int]]) -> list
     the shadow of the card above, after a header, or after panel rows at the list top.
     """
     bounds = sorted(
-        [(first, last, True) for first, last in _runs(rows.shadow, SHADOW_ROWS)]
+        [(first, last, True) for first, last in runs(rows.shadow, SHADOW_ROWS)]
         + [(header.top, last, False) for header, last in headers]
     )
     cards: list[tuple[int, int]] = []
@@ -203,10 +203,10 @@ def table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[str
     no table with a known count of columns."""
     band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
     dark = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
-    runs = _runs(dark, TABLE_BAND_ROWS, top)
-    if not runs:
+    bands = runs(dark, TABLE_BAND_ROWS, top)
+    if not bands:
         return None
-    first, last = runs[0]
+    first, last = bands[0]
     names = image[first:last, TABLE_NAMES[0] + dx : TABLE_NAMES[1] + dx]
     centers = column_centers((names.min(axis=2) > NAME_WHITE), TABLE_NAMES[0] + dx)
     if len(centers) == len(COLUMNS_WITH_AMMO):
@@ -291,7 +291,7 @@ def table_int(text: str | None) -> int | None:
 def _skill(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> SkillCard:
     left, up, right, down = TITLE
     title_box = (left + dx, top + up, right + dx, top + down)
-    level, name_right = _level(image, title_box, unmatched)
+    level, name_right = read_level(image, title_box, unmatched)
     name = image[title_box[1] : title_box[3], title_box[0] : name_right]
     left, up, right, down = DESCRIPTION
     description = image[top + up : bottom + down, left + dx : right + dx]
@@ -305,7 +305,9 @@ def _skill(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[st
     )
 
 
-def _level(image: np.ndarray, box: Box, unmatched: list[str]) -> tuple[int | None, int]:
+def read_level(
+    image: np.ndarray, box: Box, unmatched: list[str], field: str = "weapon_skill_list.level"
+) -> tuple[int | None, int]:
     """Read 'LV' and the digits at the end of the title. Return the level and the right edge
     of the name; the name is the whole title when the title has no level."""
     mask = ink_mask(ink_score(crop(image, box)))
@@ -321,7 +323,7 @@ def _level(image: np.ndarray, box: Box, unmatched: list[str]) -> tuple[int | Non
         return None, box[2]
     digits = labels[start + 2 :]
     if not digits or not all(label is not None and label.isdigit() for label in digits):
-        unmatched.append("weapon_skill_list.level")
+        unmatched.append(field)
         return None, _name_right(glyphs, start, box)
     return int("".join(label for label in digits if label is not None)), _name_right(
         glyphs, start, box

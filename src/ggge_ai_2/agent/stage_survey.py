@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.stitch import same_name
@@ -17,7 +17,9 @@ from ggge_ai_2.stagedata.contract import (
     PilotState,
     StageCell,
     StageData,
+    StageAbility,
     StageSkill,
+    StageTextItem,
     StageUnit,
     StageWeapon,
     UnitBrief,
@@ -31,7 +33,26 @@ from ggge_ai_2.belief import contract as read
 UnitLists = tuple[tuple[StageWeapon, ...], tuple[StageSkill, ...], tuple[StageSkill, ...]]
 # The lists are not compared: no stored stage data holds them yet, and each survey writes the
 # crops to its own run directory.
-UNCOMPARED = frozenset({"weapons", "mech_skills", "pilot_skills"})
+UNCOMPARED = frozenset(
+    {
+        "weapons",
+        "mech_skills",
+        "pilot_skills",
+        "mech_abilities",
+        "pilot_abilities",
+        "optional_parts",
+        "mech_properties",
+    }
+)
+
+
+# A list is None when the survey did not read its page.
+@dataclass(frozen=True)
+class UnitAbilities:
+    mech_abilities: tuple[StageAbility, ...] | None
+    pilot_abilities: tuple[StageAbility, ...] | None
+    optional_parts: tuple[StageTextItem, ...] | None
+    mech_properties: tuple[StageTextItem, ...] | None
 
 
 def stage_data(
@@ -41,9 +62,11 @@ def stage_data(
     app_version: str,
     code_version: str,
     lists: Mapping[geo.MapCell, UnitLists | None] | None = None,
+    abilities: Mapping[geo.MapCell, UnitAbilities] | None = None,
 ) -> StageData:
     """'details' holds the readings of the unit detail pages of each unit, by the anchor cell
-    of the unit, in time order. 'lists' holds the '武裝、技能' lists by the same cell."""
+    of the unit, in time order. 'lists' holds the '武裝、技能' lists by the same cell, and
+    'abilities' the '能力' lists and the mech properties."""
     columns, rows = judgment.columns.size(), judgment.rows.size()
     assert columns is not None and rows is not None, "a finished survey closes both axes"
     unit_cells: defaultdict[geo.UnitId, list[geo.MapCell]] = defaultdict(list)
@@ -68,7 +91,10 @@ def stage_data(
                 faction,
                 False,
                 _brief(unit.brief),
-                _with_lists(unit_detail(details.get(anchor, ())), (lists or {}).get(anchor)),
+                _with_abilities(
+                    _with_lists(unit_detail(details.get(anchor, ())), (lists or {}).get(anchor)),
+                    (abilities or {}).get(anchor),
+                ),
             )
         )
     return StageData(
@@ -90,6 +116,18 @@ def _with_lists(detail: UnitDetail, lists: UnitLists | None) -> UnitDetail:
         return detail
     weapons, mech_skills, pilot_skills = lists
     return replace(detail, weapons=weapons, mech_skills=mech_skills, pilot_skills=pilot_skills)
+
+
+def _with_abilities(detail: UnitDetail, abilities: UnitAbilities | None) -> UnitDetail:
+    if abilities is None:
+        return detail
+    return replace(
+        detail,
+        mech_abilities=abilities.mech_abilities,
+        pilot_abilities=abilities.pilot_abilities,
+        optional_parts=abilities.optional_parts,
+        mech_properties=abilities.mech_properties,
+    )
 
 
 def differences(stored: StageData, surveyed: StageData) -> tuple[str, ...]:

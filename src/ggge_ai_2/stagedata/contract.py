@@ -180,9 +180,50 @@ class StageSkill:
     crops: Mapping[str, str]
 
 
+class ChipKind(StrEnum):
+    TAG = "TAG"
+    SERIES = "SERIES"
+
+
+# The chip of an ability entry. 'kind' comes from the OpenCV template and is None when no
+# template matched. 'label' and 'text' come from the LLM. 'kind' and 'label' can disagree;
+# both stay as read.
+@dataclass(frozen=True)
+class StageChip:
+    kind: ChipKind | None
+    label: str | None
+    text: str | None
+
+
+@dataclass(frozen=True)
+class StageAbilityEntry:
+    chip: StageChip | None
+    lines: Text
+
+
+# A mech ability or a pilot ability. A regular ability has one entry. An 'EX角色能力' group
+# has 'group' set, its sub-heading as the name, no level, and one entry for each effect.
+@dataclass(frozen=True)
+class StageAbility:
+    name: Text
+    level: int | None
+    group: bool
+    entries: tuple[StageAbilityEntry, ...]
+    # The crop file of each text and of the icon, relative to the run directory, by field name.
+    crops: Mapping[str, str]
+
+
+# An optional part or a mech property.
+@dataclass(frozen=True)
+class StageTextItem:
+    name: Text
+    description: Text
+    crops: Mapping[str, str]
+
+
 # The conditions come from the summary page and the parameters from the tabs. A number is
 # None when the survey did not read it. A list is None when the survey did not read the
-# '武裝、技能' list of the unit.
+# page of the list.
 @dataclass(frozen=True)
 class UnitDetail:
     total_power: int | None
@@ -193,6 +234,10 @@ class UnitDetail:
     weapons: tuple[StageWeapon, ...] | None = None
     mech_skills: tuple[StageSkill, ...] | None = None
     pilot_skills: tuple[StageSkill, ...] | None = None
+    mech_abilities: tuple[StageAbility, ...] | None = None
+    pilot_abilities: tuple[StageAbility, ...] | None = None
+    optional_parts: tuple[StageTextItem, ...] | None = None
+    mech_properties: tuple[StageTextItem, ...] | None = None
 
 
 @dataclass(frozen=True)

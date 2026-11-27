@@ -1,12 +1,22 @@
 from __future__ import annotations
 
 from ggge_ai_2.belief.contract import (
+    AbilityChip,
+    AbilityHeader,
+    AbilityIcon,
+    AbilityList,
+    AbilityPanel,
+    AbilitySection,
+    AbilityTitle,
+    ChipKind,
     DamageType,
     GridMark,
     ListHeader,
     ListSection,
     MechCondition,
     MechParameters,
+    MechPropertyList,
+    MechPropertyRow,
     Parameter,
     ParameterKind,
     PilotCondition,
@@ -22,8 +32,11 @@ from ggge_ai_2.belief.contract import (
     WeaponSkillList,
 )
 from ggge_ai_2.interpreter.contract import (
+    SeenAbilityChip,
+    SeenAbilityList,
     SeenMechCondition,
     SeenMechParameters,
+    SeenMechPropertyList,
     SeenParameter,
     SeenPilotCondition,
     SeenPilotParameters,
@@ -44,6 +57,9 @@ def unit_detail_reading(seen: SeenUnitDetail) -> UnitDetailReading:
         pilot_parameters=_pilot_parameters(seen.pilot_parameters),
         weapon_skill_list=_weapon_skill_list(seen.weapon_skill_list),
         weapon_info=_weapon_info(seen.weapon_info),
+        ability_list=_ability_list(seen.ability_list),
+        mech_property_list=_mech_property_list(seen.mech_property_list),
+        mech_property_slot=seen.mech_property_slot,
     )
 
 
@@ -171,4 +187,44 @@ def _grid(seen: SeenRangeGrid | None) -> RangeGrid | None:
             for cell, marks in seen.cells.items()
         },
         seen.origin,
+    )
+
+
+def _ability_list(seen: SeenAbilityList | None) -> AbilityList | None:
+    if seen is None:
+        return None
+    return AbilityList(
+        headers=tuple(
+            AbilityHeader(AbilitySection(header.section.value), header.top)
+            for header in seen.headers
+        ),
+        none=tuple(AbilitySection(section.value) for section in seen.none),
+        titles=tuple(
+            AbilityTitle(title.top, title.bottom, title.level, title.group, _crop(title.name))
+            for title in seen.titles
+        ),
+        panels=tuple(
+            AbilityPanel(panel.top, panel.bottom, _chip(panel.chip), _crop(panel.lines))
+            for panel in seen.panels
+        ),
+        icons=tuple(AbilityIcon(icon.top, icon.bottom, icon.image) for icon in seen.icons),
+        view=seen.view,
+    )
+
+
+def _chip(seen: SeenAbilityChip | None) -> AbilityChip | None:
+    if seen is None:
+        return None
+    return AbilityChip(None if seen.kind is None else ChipKind(seen.kind.value), _crop(seen.image))
+
+
+def _mech_property_list(seen: SeenMechPropertyList | None) -> MechPropertyList | None:
+    if seen is None:
+        return None
+    return MechPropertyList(
+        rows=tuple(
+            MechPropertyRow(row.top, row.bottom, row.icon, _crop(row.name), _crop(row.description))
+            for row in seen.rows
+        ),
+        cut=seen.cut,
     )

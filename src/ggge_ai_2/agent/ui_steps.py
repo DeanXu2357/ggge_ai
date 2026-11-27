@@ -22,9 +22,10 @@ def operation_step(
     uisim: UiSim,
     screen: tuple[int, int],
     point: ScreenPoint | None = None,
+    reverse: bool = False,
 ) -> Step:
     """'point' is the frame point that the planner picked inside the tap area of a button
-    whose place the screen content gives."""
+    whose place the screen content gives. 'reverse' swipes from the end to the start."""
     width, height = screen
 
     def touch(point: RatioPoint) -> ScreenPoint:
@@ -37,11 +38,15 @@ def operation_step(
                 touch(centre) if point is None else _inside(operation.name, area, point, screen)
             )
         case UiSwipe(start, end, duration):
+            if reverse:
+                start, end = end, start
             gesture = Swipe(touch(start), touch(end), duration)
         case UiKey(code):
             gesture = Key(code)
         case None:
             gesture = None
+    if reverse and not isinstance(operation.gesture, UiSwipe):
+        raise ValueError(f"{operation.name}: a reverse of a gesture that is not a swipe")
     expected = tuple(replace(belief, ui=outcome.then) for outcome in operation.outcomes)
     band = danger_rects(uisim, belief, screen)
     return Step(operation.name, gesture, band, operation.deadline, expected)

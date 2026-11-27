@@ -13,7 +13,7 @@ import numpy as np
 from pydantic import BaseModel, ValidationError
 
 from ggge_ai_2.textreader.contract import TextKind
-from ggge_ai_2.textreader.simplified import has_simplified
+from ggge_ai_2.textreader.foreign_forms import has_foreign_form
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,11 @@ PROMPTS = {
     TextKind.TEXT: (
         "這張圖是手機遊戲『SD鋼彈 G世代 永恆』畫面的一小段說明文字。"
         "依畫面上的換行逐行抄錄，每一行是 lines 的一個元素。"
+    ),
+    TextKind.CHIP: (
+        "這張圖是手機遊戲『SD鋼彈 G世代 永恆』畫面的一個標籤，"
+        "左邊小框裡是一個英文詞，右邊是一段文字。"
+        "lines 剛好放兩個元素：第一個是左邊小框裡的英文詞，第二個是右邊的文字。"
     ),
 }
 RULES = (
@@ -102,9 +107,10 @@ class OllamaTextReader:
         if not kept:
             log.warning("text answer has no line", extra={"model": self.model})
             return None
-        if any(has_simplified(line) for line in kept):
+        if any(has_foreign_form(line) for line in kept):
             log.warning(
-                "text answer has simplified chinese", extra={"model": self.model, "lines": kept}
+                "text answer has a simplified or japanese form",
+                extra={"model": self.model, "lines": kept},
             )
             return None
         log.info(

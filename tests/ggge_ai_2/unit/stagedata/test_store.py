@@ -16,6 +16,7 @@ import pytest
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
+    ChipKind,
     DamageType,
     Faction,
     GridMark,
@@ -27,8 +28,12 @@ from ggge_ai_2.stagedata.contract import (
     PilotParameters,
     PilotState,
     RangeGrid,
+    StageAbility,
+    StageAbilityEntry,
+    StageChip,
     StageData,
     StageSkill,
+    StageTextItem,
     StageUnit,
     StageWeapon,
     Terrain,
@@ -119,9 +124,51 @@ def lists(
     return None, None, None
 
 
+ABILITY = StageAbility(
+    name=("新人類",),
+    level=3,
+    group=False,
+    entries=(
+        StageAbilityEntry(StageChip(ChipKind.SERIES, "SERIES", "逆襲的夏亞"), ("命中率+10%",)),
+    ),
+    crops={"name": "crops/u0-a0-name.png", "icon": "crops/u0-a0-icon.png"},
+)
+# 'kind' and 'label' disagree on purpose: both stay as read.
+GROUP = StageAbility(
+    name=("EX角色能力",),
+    level=None,
+    group=True,
+    entries=(
+        StageAbilityEntry(StageChip(ChipKind.TAG, "SERIES", None), ("攻擊力+20%", "（剩餘1/1次）")),
+        StageAbilityEntry(StageChip(None, None, None), None),
+        StageAbilityEntry(None, ()),
+    ),
+    crops={},
+)
+OPTIONAL_PART = StageTextItem(("推進器",), None, {"icon": "crops/u0-o0-icon.png"})
+MECH_PROPERTY = StageTextItem(("變形",), ("可以變形",), {"name": "crops/u0-m0-name.png"})
+
+
+def abilities(
+    seed: int,
+) -> tuple[
+    tuple[StageAbility, ...] | None,
+    tuple[StageAbility, ...] | None,
+    tuple[StageTextItem, ...] | None,
+    tuple[StageTextItem, ...] | None,
+]:
+    """Unit 1 has its four lists, unit 2 has no list read, and unit 3 has empty lists."""
+    if seed == 1:
+        return (ABILITY,), (GROUP,), (OPTIONAL_PART,), (MECH_PROPERTY,)
+    if seed == 3:
+        return (), (), (), ()
+    return None, None, None, None
+
+
 def detail(seed: int) -> UnitDetail:
     parameter = Parameter(1000 + seed, None if seed == 2 else seed)
     weapons, mech_skills, pilot_skills = lists(seed)
+    mech_abilities, pilot_abilities, optional_parts, mech_properties = abilities(seed)
     return UnitDetail(
         total_power=None if seed == 3 else 90000 + seed,
         mech_condition=MechCondition(None, 5000 + seed, 120, 5, 40000),
@@ -137,6 +184,10 @@ def detail(seed: int) -> UnitDetail:
         weapons=weapons,
         mech_skills=mech_skills,
         pilot_skills=pilot_skills,
+        mech_abilities=mech_abilities,
+        pilot_abilities=pilot_abilities,
+        optional_parts=optional_parts,
+        mech_properties=mech_properties,
     )
 
 

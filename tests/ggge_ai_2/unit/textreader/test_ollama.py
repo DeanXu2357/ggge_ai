@@ -85,3 +85,36 @@ def test_a_simplified_form_inside_traditional_text_gives_no_lines() -> None:
     post = FakePost({"lines": ["賦予敵方「特殊武装POWER減少10%」(1回合)"]})
 
     assert reader(post).read(IMAGE, TextKind.TEXT) is None
+
+
+def test_a_chip_asks_for_the_kind_word_and_the_text_in_two_lines() -> None:
+    post = FakePost({"lines": ["SERIES", "機動戰士V鋼彈"]})
+
+    lines = reader(post).read(IMAGE, TextKind.CHIP)
+
+    assert lines == ("SERIES", "機動戰士V鋼彈")
+    ((_, body, _),) = post.calls
+    assert "兩個元素" in body["messages"][0]["content"]
+    assert body["options"]["temperature"] == 0
+
+
+def test_a_chip_answer_with_simplified_chinese_gives_no_lines() -> None:
+    post = FakePost({"lines": ["SERIES", "机动战士V高达"]})
+
+    assert reader(post).read(IMAGE, TextKind.CHIP) is None
+
+
+@pytest.mark.parametrize(
+    "text", ["地球联邦军(宇宙世纪)", "神圣軍事同盟", "「額外行动」+1次", "上述「标籤」時"]
+)
+def test_a_simplified_form_of_the_ability_text_gives_no_lines(text: str) -> None:
+    post = FakePost({"lines": ["TAG", text]})
+
+    assert reader(post).read(IMAGE, TextKind.CHIP) is None
+
+
+def test_a_japanese_form_of_a_character_gives_no_lines() -> None:
+    # Run 20261127-154458 read '支援攻撃／支援反撃' where the frame shows '擊'.
+    post = FakePost({"lines": ["支援攻撃／支援反撃"]})
+
+    assert reader(post).read(IMAGE, TextKind.NAME) is None

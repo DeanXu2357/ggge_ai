@@ -272,10 +272,10 @@ def _text(image: np.ndarray, dx: int, header: int | None, end: int | None) -> Te
     bottom = TEXT_BOTTOM if end is None else end - TEXT_PAD
     left, right = TEXT[0] + dx, TEXT[1] + dx
     area = image[top : max(bottom, top + 1), left:right].copy()
-    return TextImage(area, _shows_none(area))
+    return TextImage(area, shows_none(area))
 
 
-def _shows_none(area: np.ndarray) -> bool:
+def shows_none(area: np.ndarray) -> bool:
     """True when the only text of the area is one '無'."""
     template = templates("none").get("無")
     word = text_ink(area)

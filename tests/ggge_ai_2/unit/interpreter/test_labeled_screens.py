@@ -19,6 +19,9 @@ FALSE_MATCHES: dict[ModelScreen, dict[str, str]] = {
     ModelScreen.WEAPON_INFO_IN_UNIT_DETAIL: {
         "rec20261014-208": "fits both layouts: the same window opened outside a stage",
     },
+    ModelScreen.MECH_PROPERTY_LIST_IN_UNIT_DETAIL: {
+        "rec20261014-237": "fits both layouts: the same window opened outside a stage",
+    },
 }
 
 # Own frames that the screen model does not judge as their screen. The user rules on each row.

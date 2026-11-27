@@ -2245,6 +2245,25 @@
       ]
     },
     {
+      "name": "mech_property_list_in_unit_detail",
+      "zh": "裝置一覽",
+      "kind": "overlay",
+      "control": "player",
+      "description": "從單位設置總覽機體卡「裝置」格打開的「裝置一覽」視窗：標題「裝置一覽」，每個裝置一列，含圖示、名稱與淺藍底板的說明，底部「關閉」（只見過一列的樣本，沒有捲軸）。和關卡外的 mech_property_list 的版面相同，差別只在從哪裡打開。",
+      "buttons": [
+        {
+          "name": "mech_property_list_in_unit_detail__close",
+          "zh": "關閉",
+          "description": "底部「關閉」，回到單位設置總覽",
+          "to": [
+            "unit_detail_summary"
+          ],
+          "rect": [0.4209, 0.8685, 0.5735, 0.9722],
+          "deadline": 3.0
+        }
+      ]
+    },
+    {
       "name": "optional_part_list",
       "zh": "替換選擇性零件",
       "kind": "overlay",
@@ -3704,6 +3723,18 @@
           "deadline": 15.0
         },
         {
+          "name": "unit_detail_ability__scroll",
+          "zh": "能力、OP清單捲動",
+          "description": "右側的能力、OP清單，上下慢速滑動露出其他項目。2 秒滑 250 px 時清單約移動 290–300 px（R5CRC37JBYJ，2026-11-27）",
+          "gesture": "swipe_y",
+          "duration": 2.0,
+          "to": [
+            "unit_detail_ability"
+          ],
+          "rect": [0.3419, 0.4093, 0.8547, 0.7944],
+          "deadline": 3.0
+        },
+        {
           "name": "unit_detail_ability__close",
           "zh": "關閉",
           "description": "底部「關閉」",
@@ -4111,6 +4142,16 @@
           "to": [],
           "rect": [0.839, 0.484, 0.87, 0.547],
           "deadline": 15.0
+        },
+        {
+          "name": "unit_detail_summary__mech_property",
+          "zh": "裝置",
+          "description": "機體卡「裝置」格的圖示或放大鏡，點下去打開「裝置一覽」",
+          "to": [
+            "mech_property_list_in_unit_detail"
+          ],
+          "rect": [0.4124, 0.6065, 0.5128, 0.6685],
+          "deadline": 3.0
         },
         {
           "name": "unit_detail_summary__close",
@@ -6524,7 +6565,8 @@
       "inside": [
         "mech_normal_info",
         "pilot_normal_info",
-        "weapon_info_in_unit_detail"
+        "weapon_info_in_unit_detail",
+        "mech_property_list_in_unit_detail"
       ],
       "recall_entry": true,
       "note": "戰鬥畫面打開的單位設置詳情。總覽與三個分頁可以互相切換，三個分頁之間也可以互相切換。打開時停在上次離開的那一頁；遊戲的這份記憶和部隊清單打開的單位設置詳情共用。關閉後回到打開它的畫面。"

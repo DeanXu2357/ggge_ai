@@ -15,10 +15,16 @@ LABELS: dict[ReadingBlock, Box] = {
     ReadingBlock.PILOT_CONDITION: (1395, 615, 1480, 655),
     # The title '武裝詳情', in pixels of the labeled frame v2tab20261126-info-w1.
     ReadingBlock.WEAPON_INFO: (1078, 70, 1250, 116),
+    # The title '裝置一覽', in pixels of the labeled frame v2ab20261127_device_open.
+    ReadingBlock.MECH_PROPERTY_LIST: (1075, 64, 1250, 118),
 }
 # The list has no label of its own. The left column shows on every tab, so its label gives
 # the shift of the list too.
-LABEL_OF = {ReadingBlock.WEAPON_SKILL_LIST: ReadingBlock.MECH_PARAMETERS}
+LABEL_OF = {
+    ReadingBlock.WEAPON_SKILL_LIST: ReadingBlock.MECH_PARAMETERS,
+    ReadingBlock.ABILITY_LIST: ReadingBlock.MECH_PARAMETERS,
+    ReadingBlock.MECH_PROPERTY_SLOT: ReadingBlock.MECH_CONDITION,
+}
 # Display cutout insets shift centered modals horizontally between landscape orientations.
 LABEL_SHIFT = 48
 LABEL_MARGIN = 8

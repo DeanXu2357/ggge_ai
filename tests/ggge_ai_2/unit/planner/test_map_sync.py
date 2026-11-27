@@ -9,6 +9,11 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.belief.contract import (
+    AbilityHeader,
+    AbilityList,
+    AbilitySection,
+    MechPropertyList,
+    MechPropertyRow,
     DamageType,
     ListHeader,
     ListSection,
@@ -612,13 +617,14 @@ LOCKED = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel
 UNLOCKED = full_map((unit((1, 1)), unit((2, 0), True)), None)
 
 
-def summary_page() -> UnitDetailReading:
+def summary_page(slot: bool | None = False) -> UnitDetailReading:
     return UnitDetailReading(
         None,
         MechCondition(None, 20000, 271, 5, 40000),
         PilotCondition(None, 80, 0, 12, DetailPilotState.NORMAL, 0, 30000, 0, 0, 0),
         None,
         None,
+        mech_property_slot=slot,
     )
 
 
@@ -780,7 +786,7 @@ def test_after_the_tab_wait_the_planner_goes_on_without_the_bonus():
     action = plan.decide(given(on(TAB, 13.0), history((1.0, LOCKED), details=details)))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_action__basic_info"
+    assert action.operation.name == "unit_detail_action__tab_ability_op"
 
 
 def test_on_the_tab_the_planner_taps_a_whole_weapon_card_in_its_middle():
@@ -820,7 +826,29 @@ def test_with_every_weapon_card_read_the_planner_scrolls_the_list():
     assert action.operation.name == "unit_detail_action__scroll"
 
 
-def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
+ABILITY_PAGE = UiScreen.UNIT_DETAIL_ABILITY
+PROPERTY_PAGE = UiScreen.MECH_PROPERTY_LIST_IN_UNIT_DETAIL
+ABILITIES = UnitDetailReading(
+    None,
+    None,
+    None,
+    None,
+    None,
+    ability_list=AbilityList(
+        (AbilityHeader(AbilitySection.MECH_ABILITIES, 10),), (), (), (), (), LIST_VIEW
+    ),
+)
+
+
+def property_page(cut: bool) -> UnitDetailReading:
+    crop = TextCrop(np.zeros((30, 300, 3), np.uint8))
+    row = MechPropertyRow(160, 383, np.zeros((4, 4)), crop, crop)
+    return UnitDetailReading(
+        None, None, None, None, None, mech_property_list=MechPropertyList((row,), cut)
+    )
+
+
+def weapons_done(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
     """Read the summary, then the tab and its list to the end, and return the readings."""
     details: tuple[tuple[float, UnitDetailReading], ...] = ((2.0, summary_page()),)
     plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
@@ -831,21 +859,94 @@ def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading
     return details
 
 
-def test_with_the_summary_the_tab_and_the_list_read_the_planner_closes_the_detail():
+def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
+    """Read every page of the detail up to the end of the ability list."""
+    details = weapons_done(plan)
+    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
+    details += ((5.0, ABILITIES),)
+    scroll = plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details)))
+    assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_ability__scroll"
+    assert not scroll.reverse
+    details += ((6.0, ABILITIES),)
+    return details
+
+
+def test_a_summary_with_a_mech_property_slot_opens_the_mech_property_list():
     plan = pressed()
-    details = finished_visit(plan)
+    details = ((2.0, summary_page(slot=True)),)
+
+    action = plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_summary__mech_property"
+
+
+def test_on_the_mech_property_list_the_planner_reads_it_and_closes_it():
+    plan = pressed()
+    details = ((2.0, summary_page(slot=True)),)
+    plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
+    details += ((3.0, property_page(cut=False)),)
+
+    action = plan.decide(given(on(PROPERTY_PAGE, 3.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "mech_property_list_in_unit_detail__close"
+    details += ((4.0, summary_page(slot=True)),)
+    after = plan.decide(given(on(SUMMARY, 4.0), history((1.0, LOCKED), details=details)))
+    assert isinstance(after, UiAction)
+    assert after.operation.name == "unit_detail_summary__detail"
+
+
+def test_a_summary_without_a_mech_property_slot_goes_on_without_the_tap():
+    plan = pressed()
+    details = ((2.0, summary_page(slot=False)),)
+
+    action = plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_summary__detail"
+
+
+def test_after_the_weapon_list_the_planner_opens_the_ability_tab():
+    plan = pressed()
+    details = weapons_done(plan)
 
     action = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_action__close"
+    assert {outcome.then.screen for outcome in action.operation.outcomes} == {ABILITY_PAGE}
+
+
+def test_an_ability_list_without_its_top_scrolls_up():
+    plan = pressed()
+    details = weapons_done(plan)
+    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
+    assert ABILITIES.ability_list is not None
+    middle = replace(ABILITIES.ability_list, headers=())
+    details += ((5.0, replace(ABILITIES, ability_list=middle)),)
+
+    action = plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_ability__scroll"
+    assert action.reverse
+
+
+def test_with_the_summary_the_tab_and_the_list_read_the_planner_closes_the_detail():
+    plan = pressed()
+    details = finished_visit(plan)
+
+    action = plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_ability__close"
 
 
 def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishes():
     plan = pressed()
     details = finished_visit(plan)
-    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
-    back = given(on(OVERVIEW, 5.0), history((1.0, LOCKED), (5.0, LOCKED), details=details))
+    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
+    back = given(on(OVERVIEW, 7.0), history((1.0, LOCKED), (7.0, LOCKED), details=details))
 
     action = plan.decide(back)
 
@@ -854,4 +955,6 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
     surveyed = plan.lists[(1, 1)]
     assert surveyed is not None and surveyed.weapons == ()
+    assert plan.abilities[(1, 1)] is not None
+    assert plan.mech_properties == {(1, 1): ()}
     assert plan.finished()

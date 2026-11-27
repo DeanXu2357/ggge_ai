@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from ggge_ai_2.agent.stage_survey import differences, stage_data
+from ggge_ai_2.agent.stage_survey import UnitAbilities, differences, stage_data
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.belief import contract as read
@@ -274,3 +274,21 @@ def test_lists_that_differ_are_no_difference():
     after = stage_data(found, {}, STAGE, "1.4.0", "9416000a", {(1, 1): None})
 
     assert differences(before, after) == ()
+
+
+def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anchor():
+    found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
+    ability = stage.StageAbility(
+        ("新人類",), 3, False, (stage.StageAbilityEntry(None, ("命中率提升",)),), {}
+    )
+    item = stage.StageTextItem(("I力場",), ("光束傷害減輕",), {})
+    abilities = {(1, 1): UnitAbilities((ability,), (), (item,), None)}
+
+    data = stage_data(found, {}, STAGE, "1.4.0", "9416000a", None, abilities)
+
+    first, second = data.units
+    detail = first.detail
+    assert (detail.mech_abilities, detail.pilot_abilities) == ((ability,), ())
+    assert (detail.optional_parts, detail.mech_properties) == ((item,), None)
+    assert second.detail.mech_abilities is None
+    assert differences(data, stage_data(found, {}, STAGE, "1.4.0", "9416000a")) == ()

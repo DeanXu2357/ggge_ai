@@ -91,7 +91,7 @@
         {"element": "unit_detail_box_pilot_skills"},
         {"element": "unit_detail_box_pilot_abilities"}
       ],
-      "reading_blocks": ["mech_condition", "pilot_condition"],
+      "reading_blocks": ["mech_condition", "pilot_condition", "mech_property_slot"],
       "note": "The buttons also match the other tabs of the unit detail and 'mech_normal_info'. The title also matches the other tabs. Only the blocks are particular to the summary tab."
     },
     {
@@ -128,7 +128,7 @@
         {"element": "unit_detail_tabs", "content": "ability"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"]
     },
     {
       "screen": "unit_detail_state_roster",
@@ -152,6 +152,16 @@
       ],
       "reading_blocks": ["weapon_info"],
       "note": "Warning: the '武裝詳情' window that the enhance page opens has the same layout, so it also matches. Only the frames before and after tell the two windows apart. The survey opens this window only from the '武裝、技能' tab."
+    },
+    {
+      "screen": "mech_property_list_in_unit_detail",
+      "needs": [
+        {"element": "mech_property_list_corner"},
+        {"element": "mech_property_list_title"},
+        {"element": "unit_detail_close_button"}
+      ],
+      "reading_blocks": ["mech_property_list"],
+      "note": "Warning: the '裝置一覽' window that the '單位資料' page opens outside a stage has the same layout, so it also matches (screen 'mech_property_list', frame 'data/ui_recordings/20261014-234132/discovery/frames/00237_00348.29.jpg'). Only the frames before and after tell the two windows apart. The survey opens this window only from the '裝置' slot of the summary page."
     }
   ]
 }

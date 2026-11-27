@@ -61,6 +61,10 @@ term at its first use in each document, then use the short form.
 | damage type | 傷害類型 | One or more of 光束, 物理, 特殊 that the '武裝詳情' page shows next to the weapon name, for example '<光束、特殊>'; the datamine 'weapon_attr'. Not the weapon category |
 | skill | 技能 | A pilot skill: one item of the '技能' list under the helmet icon, with an SP cost. Not a mech skill and not an ability '能力' |
 | mech skill | 機體技能 | One item of the '技能' list under the robot icon on the '武裝、技能' tab. Always write the qualifier: the bare word skill is the pilot skill |
+| mech ability | 機體能力 | One item of the '能力' list under the robot icon on the '能力、OP' tab. Always write the qualifier: a weapon ability is a different concept |
+| pilot ability | 駕駛能力 | One item of the '能力' list under the helmet icon on the '能力、OP' tab; an 'EX角色能力' group is one pilot ability. Always write the qualifier |
+| optional part | 選擇性零件 | One item of the '選擇性零件' list on the '能力、OP' tab; the tab label 'OP' names it |
+| mech property | 裝置 | One item of the '裝置一覽' window that the '裝置' slot of the summary page opens, for example '盾牌防禦'. Not "device", which is the phone |
 | mech_sp | 機體 SP 化 | The upgrade of a mech below UR that raises its level cap to 100 and switches its stats to the 'sp_' group of the datamine. Not the bare word "SP", which stays the skill-point pool of the pilot |
 | mech_ssp | 機體 SSP 化 | The upgrade after 'mech_sp', in one stage: it adds the 'ssp_max_' value of each stat and applies the releases. Not a progress value |
 | holding | 持有 | One mech as the account holds it: its level, its limit break, its two upgrade flags, its pilot and its support crew. Not the definition of the mech, which is the data of the game |

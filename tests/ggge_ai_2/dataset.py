@@ -69,6 +69,9 @@ class Case:
     unit_detail: dict[str, object] | None
     weapon_skill_list: dict[str, Any] | None
     weapon_info: dict[str, Any] | None
+    ability_list: dict[str, Any] | None
+    mech_property_list: dict[str, Any] | None
+    mech_property_slot: bool | None
 
 
 @functools.cache
@@ -107,6 +110,9 @@ def _case(row: dict[str, object]) -> Case:
         ),
         weapon_skill_list=cast(dict[str, Any] | None, row.get("weapon_skill_list")),
         weapon_info=cast(dict[str, Any] | None, row.get("weapon_info")),
+        ability_list=cast(dict[str, Any] | None, row.get("ability_list")),
+        mech_property_list=cast(dict[str, Any] | None, row.get("mech_property_list")),
+        mech_property_slot=cast(bool | None, row.get("mech_property_slot")),
     )
 
 
