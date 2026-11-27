@@ -12,7 +12,7 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     share,
 )
 
-# The places are in pixels of the drafted frame v2ab20261127_device_open; 'dx' moves them
+# The places are in pixels of the labeled frame v2ab20261127_device_open; 'dx' moves them
 # sideways.
 # The list area of '裝置一覽' is between the two rules under the title and above '關閉'.
 LIST_TOP, LIST_BOTTOM = 142, 907

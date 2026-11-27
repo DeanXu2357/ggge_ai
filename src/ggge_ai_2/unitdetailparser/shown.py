@@ -15,7 +15,7 @@ LABELS: dict[ReadingBlock, Box] = {
     ReadingBlock.PILOT_CONDITION: (1395, 615, 1480, 655),
     # The title '武裝詳情', in pixels of the labeled frame v2tab20261126-info-w1.
     ReadingBlock.WEAPON_INFO: (1078, 70, 1250, 116),
-    # The title '裝置一覽', in pixels of the drafted frame v2ab20261127_device_open.
+    # The title '裝置一覽', in pixels of the labeled frame v2ab20261127_device_open.
     ReadingBlock.MECH_PROPERTY_LIST: (1075, 64, 1250, 118),
 }
 # The list has no label of its own. The left column shows on every tab, so its label gives

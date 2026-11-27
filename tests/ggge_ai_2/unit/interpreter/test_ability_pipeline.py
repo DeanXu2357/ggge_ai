@@ -18,7 +18,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
-from tests.ggge_ai_2.dataset import DraftedCase, drafted_cases, load_drafted_image
+from tests.ggge_ai_2.dataset import Case, cases, load_image
 
 INTERPRETER = ElementFirstInterpreter(
     DETECTORS,
@@ -31,8 +31,8 @@ SHIFT_ROWS = 3
 FRAMES = 7
 
 
-def _belief(case: DraftedCase) -> UnitDetailReading:
-    frame = Frame(load_drafted_image(case), captured_at=0.0, seq=0)
+def _belief(case: Case) -> UnitDetailReading:
+    frame = Frame(load_image(case), captured_at=0.0, seq=0)
     situation = INTERPRETER.interpret(frame, frozenset())
     assert situation is not None and situation.screen is Screen(case.screen)
     assert situation.unit_detail is not None
@@ -41,10 +41,10 @@ def _belief(case: DraftedCase) -> UnitDetailReading:
 
 @pytest.mark.parametrize(
     "case",
-    [case for case in drafted_cases() if case.ability_list is not None],
+    [case for case in cases() if case.ability_list is not None],
     ids=lambda case: case.id,
 )
-def test_an_ability_frame_gives_the_drafted_elements(case: DraftedCase) -> None:
+def test_an_ability_frame_gives_the_labeled_elements(case: Case) -> None:
     assert case.ability_list is not None
 
     listing = _belief(case).ability_list
@@ -61,7 +61,7 @@ def test_an_ability_frame_gives_the_drafted_elements(case: DraftedCase) -> None:
 
 
 def test_the_mech_property_window_gives_its_rows() -> None:
-    case = next(case for case in drafted_cases() if case.id.endswith("device_open"))
+    case = next(case for case in cases() if case.id.endswith("device_open"))
     assert case.mech_property_list is not None
 
     listing = _belief(case).mech_property_list
@@ -73,13 +73,13 @@ def test_the_mech_property_window_gives_its_rows() -> None:
 
 
 def test_the_summary_gives_the_mech_property_slot() -> None:
-    case = next(case for case in drafted_cases() if case.id.endswith("summary_0"))
+    case = next(case for case in cases() if case.id.endswith("summary_0"))
 
     assert _belief(case).mech_property_slot is True
 
 
-def _case(name: str) -> DraftedCase:
-    return next(case for case in drafted_cases() if case.id.endswith(name))
+def _case(name: str) -> Case:
+    return next(case for case in cases() if case.id.endswith(name))
 
 
 def _merged(elements: list[tuple[int, Any]]) -> list[Any]:

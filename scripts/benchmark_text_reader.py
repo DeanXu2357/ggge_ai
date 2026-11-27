@@ -1,4 +1,4 @@
-"""Compare local vision models on the text crops of the labeled and the drafted cases.
+"""Compare local vision models on the text crops of the labeled cases.
 
 Usage: uv run python scripts/benchmark_text_reader.py data OUT_DIR MODEL [MODEL ...]
 
@@ -38,13 +38,15 @@ def reading_rows(data: Path) -> list[tuple[dict, Path]]:
     return found
 
 
-def drafted_crops(data: Path) -> dict[str, np.ndarray]:
-    """Cut the crops of the '能力、OP' tab and of '裝置一覽' from the drafted frames."""
+def ability_crops(data: Path) -> dict[str, np.ndarray]:
+    """Cut the crops of the '能力、OP' tab and of '裝置一覽' from the labeled frames."""
     found: dict[str, np.ndarray] = {}
     parser = OpenCvUnitDetailParser()
-    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in (data / "labeled" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
-        image = cv2.imread(str(data / row["frame"]))
+        if row.get("ability_list") is None and row.get("mech_property_list") is None:
+            continue
+        image = cv2.imread(str(data / "labeled" / "frames" / row["file"]))
         assert image is not None
         frame = Frame(image, captured_at=0.0, seq=0)
         if row.get("ability_list") is not None:
@@ -107,8 +109,8 @@ def texts(data: Path, name: str) -> list[dict]:
 
 def main(data: Path, out: Path, models: list[str]) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    truth = texts(data, "labeled") + texts(data, "drafted")
-    images = labeled_crops(data) | drafted_crops(data)
+    truth = texts(data, "labeled")
+    images = labeled_crops(data) | ability_crops(data)
     for row in truth:
         cv2.imwrite(str(out / (row["crop"].replace("/", "__") + ".png")), images[row["crop"]])
     summary: list[str] = [
@@ -130,8 +132,7 @@ def main(data: Path, out: Path, models: list[str]) -> None:
             )
             seconds[row["crop"]] = time.monotonic() - start
             answers[model][row["crop"]] = None if got is None else list(got)
-        groups = [(name, kind) for name in ("labeled", "drafted") for kind in TextKind]
-        groups += [(name, None) for name in ("labeled", "drafted")]
+        groups = [("labeled", kind) for kind in TextKind] + [("labeled", None)]
         for name, kind in groups:
             rows = [r for r in truth if r["set"] == name and kind in (None, r["kind"])]
             if not rows:

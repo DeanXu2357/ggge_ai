@@ -21,3 +21,26 @@
 {"crop": "v2tab20261126-scroll4/skill1/description", "kind": "text", "lines": ["對敵方造成的損傷提升25%(1回合)"]}
 {"crop": "v2tab20261126-scroll5/skill1/name", "kind": "name", "lines": ["射擊增幅&保留EN"]}
 {"crop": "v2tab20261126-scroll5/skill1/description", "kind": "text", "lines": ["自身射擊值提升20%(1回合)", "自身武裝消耗EN減輕20%(1回合)"]}
+{"crop": "v2ab20261127-ability_0/title0", "kind": "name", "lines": ["攻擊力提升"]}
+{"crop": "v2ab20261127-ability_0/panel0", "kind": "text", "lines": ["自身攻擊力提升15%"]}
+{"crop": "v2ab20261127-ability_0/title1", "kind": "name", "lines": ["I力場"]}
+{"crop": "v2ab20261127-ability_0/panel1", "kind": "text", "lines": ["發起對戰的敵方使用光束射擊武裝攻擊時，", "自身受到的損傷減輕50%"]}
+{"crop": "v2ab20261127-ability_0/title2", "kind": "name", "lines": ["最大HP提升"]}
+{"crop": "v2ab20261127-ability_0/panel2", "kind": "text", "lines": ["自身最大HP提升10%"]}
+{"crop": "v2ab20261127-ability_2/title0", "kind": "name", "lines": ["造成的損傷提升"]}
+{"crop": "v2ab20261127-ability_2/panel0", "kind": "text", "lines": ["自身造成的損傷提升20%"]}
+{"crop": "v2ab20261127-ability_2/title1", "kind": "name", "lines": ["新人類(V)"]}
+{"crop": "v2ab20261127-ability_2/panel1/chip", "kind": "chip", "lines": ["SERIES", "機動戰士V鋼彈"]}
+{"crop": "v2ab20261127-ability_2/panel1", "kind": "text", "lines": ["搭乘單位含有上述「系列」時，", "自身射擊值、格鬥值及反應值提升15%"]}
+{"crop": "v2ab20261127-ability_2/title2", "kind": "name", "lines": ["EX角色能力"]}
+{"crop": "v2ab20261127-ability_2/panel2", "kind": "text", "lines": ["「額外行動」+1次"]}
+{"crop": "v2ab20261127-ability_4/panel0/chip", "kind": "chip", "lines": ["TAG", "神聖軍事同盟"]}
+{"crop": "v2ab20261127-ability_4/panel0", "kind": "text", "lines": ["搭乘單位含有上述「標籤」時，", "自身MP增加6", "自身受到的損傷減輕15%"]}
+{"crop": "v2ab20261127-ability_4/panel1/chip", "kind": "chip", "lines": ["TAG", "神聖軍事同盟"]}
+{"crop": "v2ab20261127-ability_4/panel1", "kind": "text", "lines": ["搭乘單位含有上述「標籤」，", "且自身戰意為「超一擊」以上時，", "「無條件額外行動」+1次", "※透過此能力增加的次數，在使用前不會被消耗。", "(每場戰鬥1次)", "（剩餘1/1次）"]}
+{"crop": "v2ab20261127-ability_6/title0", "kind": "name", "lines": ["射擊值提升"]}
+{"crop": "v2ab20261127-ability_6/panel0", "kind": "text", "lines": ["自身射擊值提升5%"]}
+{"crop": "v2ab20261127-ability_6/title1", "kind": "name", "lines": ["橙哈囉【Half Anniv.】"]}
+{"crop": "v2ab20261127-ability_6/panel1", "kind": "text", "lines": ["自身攻擊力提升946", "自身機動力減少86"]}
+{"crop": "v2ab20261127-device_open/row0/name", "kind": "name", "lines": ["盾牌防禦"]}
+{"crop": "v2ab20261127-device_open/row0/description", "kind": "text", "lines": ["在防禦及支援防禦時，能夠進一步減少損傷。", "自身受到的損傷減輕20%"]}

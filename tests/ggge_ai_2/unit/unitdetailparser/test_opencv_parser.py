@@ -78,9 +78,11 @@ def test_the_frames_of_other_pages_show_no_block() -> None:
     ]
 
     for case in others:
-        # The '裝置一覽' window outside a stage has the same title.
+        # Both '裝置一覽' windows, in a stage and outside it, show the mech property list.
         blocks = frozenset(ReadingBlock) - (
-            {ReadingBlock.MECH_PROPERTY_LIST} if case.screen == "mech_property_list" else set()
+            {ReadingBlock.MECH_PROPERTY_LIST}
+            if case.screen.startswith("mech_property_list")
+            else set()
         )
         with pytest.raises(BlocksNotShown) as raised:
             OpenCvUnitDetailParser().parse(_frame(case), blocks)

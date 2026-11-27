@@ -22,7 +22,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
-from tests.ggge_ai_2.dataset import drafted_cases, load_drafted_image
+from tests.ggge_ai_2.dataset import cases, load_image
 
 HEIGHT = 688
 CONTENT = (np.random.default_rng(11).random((2400, 300)) * 255).astype(np.uint8)
@@ -135,7 +135,7 @@ def test_one_frame_is_observed_once() -> None:
 
 
 @pytest.mark.xdist_group("ability_pipeline")
-def test_the_drafted_frames_give_the_whole_v2_list() -> None:
+def test_the_labeled_frames_give_the_whole_v2_list() -> None:
     interpreter = ElementFirstInterpreter(
         DETECTORS,
         DefinitionScreenModel(load_definitions(SCREENS)),
@@ -144,8 +144,8 @@ def test_the_drafted_frames_give_the_whole_v2_list() -> None:
     )
 
     def frame(name: str) -> AbilityList:
-        case = next(case for case in drafted_cases() if case.id.endswith(name))
-        situation = interpreter.interpret(Frame(load_drafted_image(case), 0.0, 0), frozenset())
+        case = next(case for case in cases() if case.id.endswith(name))
+        situation = interpreter.interpret(Frame(load_image(case), 0.0, 0), frozenset())
         assert situation is not None and situation.unit_detail is not None
         found = unit_detail_reading(situation.unit_detail).ability_list
         assert found is not None

@@ -69,6 +69,9 @@ class Case:
     unit_detail: dict[str, object] | None
     weapon_skill_list: dict[str, Any] | None
     weapon_info: dict[str, Any] | None
+    ability_list: dict[str, Any] | None
+    mech_property_list: dict[str, Any] | None
+    mech_property_slot: bool | None
 
 
 @functools.cache
@@ -107,6 +110,9 @@ def _case(row: dict[str, object]) -> Case:
         ),
         weapon_skill_list=cast(dict[str, Any] | None, row.get("weapon_skill_list")),
         weapon_info=cast(dict[str, Any] | None, row.get("weapon_info")),
+        ability_list=cast(dict[str, Any] | None, row.get("ability_list")),
+        mech_property_list=cast(dict[str, Any] | None, row.get("mech_property_list")),
+        mech_property_slot=cast(bool | None, row.get("mech_property_slot")),
     )
 
 
@@ -168,50 +174,6 @@ def _extra(unit: dict[str, Any]) -> list[tuple[int, int]]:
 
 def load_image(case: Case) -> np.ndarray:
     path = FRAMES / case.file
-    image = cv2.imread(str(path))
-    if image is None:
-        raise FileNotFoundError(path)
-    return np.asarray(image)
-
-
-DATA = LABELED.parent
-DRAFTED_CASES = DATA / "drafted" / "cases.jsonl"
-
-
-@dataclass(frozen=True)
-class DraftedCase:
-    """A case that Claude drafted and the user did not rule yet (data/drafted/README.md)."""
-
-    id: str
-    frame: str
-    screen: str
-    ability_list: dict[str, Any] | None = None
-    mech_property_list: dict[str, Any] | None = None
-    mech_property_slot: bool | None = None
-
-
-@functools.cache
-def drafted_cases() -> tuple[DraftedCase, ...]:
-    if not DRAFTED_CASES.exists():
-        return ()
-    rows = [
-        json.loads(line) for line in DRAFTED_CASES.read_text(encoding="utf-8").splitlines() if line
-    ]
-    return tuple(
-        DraftedCase(
-            id=str(row["id"]),
-            frame=str(row["frame"]),
-            screen=str(row["screen"]),
-            ability_list=row.get("ability_list"),
-            mech_property_list=row.get("mech_property_list"),
-            mech_property_slot=row.get("mech_property_slot"),
-        )
-        for row in rows
-    )
-
-
-def load_drafted_image(case: DraftedCase) -> np.ndarray:
-    path = DATA / case.frame
     image = cv2.imread(str(path))
     if image is None:
         raise FileNotFoundError(path)

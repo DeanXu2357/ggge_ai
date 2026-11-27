@@ -1,8 +1,8 @@
-"""Make the templates of the ability and mech property survey from the drafted frames.
+"""Make the templates of the ability and mech property survey from the labeled frames.
 
 Usage: uv run python scripts/extract_ability_templates.py data assets/templates
 
-Each section header is the gray patch of a drafted frame that shows it whole. Each chip kind
+Each section header is the gray patch of a labeled frame that shows it whole. Each chip kind
 is the gray patch of the kind word. The title of '裝置一覽' is a gray patch of 'device_open'.
 Only the PNG frames are used: the recording frames have false shadows.
 """
@@ -18,7 +18,7 @@ from ggge_ai_2.unitdetailparser.contract import ReadingBlock
 from ggge_ai_2.unitdetailparser.shown import LABELS, block_shifts
 from ggge_ai_2.unitdetailparser.weapon_list import HEADER_BAR_X, HEADER_BOX
 
-FRAMES = Path("drafted") / "frames"
+FRAMES = Path("labeled") / "frames"
 # The section: the frame, the top row of the blue bar of the header.
 HEADERS = {
     "mech_abilities": ("v2ab20261127_ability_0.png", 243),

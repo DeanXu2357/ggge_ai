@@ -1,8 +1,8 @@
-"""Make the templates of '裝置一覽' from the drafted cases.
+"""Make the templates of '裝置一覽' from the labeled cases.
 
 Usage: uv run python scripts/extract_mech_property_templates.py data assets/templates
 
-The title and the frame corner are the HSV value channel of one drafted frame.
+The title and the frame corner are the HSV value channel of one labeled frame.
 """
 
 import json
@@ -20,11 +20,11 @@ MECH_PROPERTY_CASE = "v2ab20261127-device_open"
 def main(data: Path, out: Path) -> None:
     rows = [
         json.loads(line)
-        for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (data / "labeled" / "cases.jsonl").read_text(encoding="utf-8").splitlines()
         if line
     ]
-    frame = next(row["frame"] for row in rows if row["id"] == MECH_PROPERTY_CASE)
-    image = cv2.imread(str(data / frame))
+    frame = next(row["file"] for row in rows if row["id"] == MECH_PROPERTY_CASE)
+    image = cv2.imread(str(data / "labeled" / "frames" / frame))
     assert image is not None, frame
     for name, (left, top, right, bottom) in {
         "mech_property_list_title": TITLE_BOX,

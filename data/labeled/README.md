@@ -29,17 +29,25 @@ come from device runs in `data/runs/` and from device screenshots in
 - `frames/`: the full frames, 2340x1080. Recording frames are JPG with the
   recording file name. Run frames are PNG, named `run<run>_<index>.png`. Screenshots are PNG,
   named `map<day>_<index>.png`. The screenshots of the '武裝、技能' tab of our
-  'V2突擊暴風鋼彈 (EX)' are PNG, named `v2tab<day>_<name>.png`.
+  'V2突擊暴風鋼彈 (EX)' are PNG, named `v2tab<day>_<name>.png`. The screenshots of
+  the '能力、OP' tab and of '裝置一覽' of the same unit are PNG, named
+  `v2ab<day>_<name>.png`.
 - `cases.jsonl`: one row for each frame, sorted by `source`, then `index`.
 - `texts.jsonl`: the text of each crop that the text reader reads, for
   `scripts/benchmark_text_reader.py`: `crop` (the case ID and the crop name),
-  `kind` (`name` or `text`) and `lines`. The script cuts each crop from the
-  frame of its case with the OpenCV parser.
+  `kind` (`name`, `text` or `chip`) and `lines`. The script cuts each crop from the
+  frame of its case with the OpenCV parser. The crop names of the '能力、OP' tab
+  and of '裝置一覽' are `title<n>` (the name line without the level), `panel<n>`
+  (the lines of a panel without its chip), `panel<n>/chip` (two lines: the kind
+  word, then the text), `row<n>/name` and `row<n>/description`. `<n>` is the
+  index in the reading of the frame. Each element has one crop, from one frame
+  that shows it whole. The lines use half-width `%`, `+` and `()`, except where
+  the frame shows full-width parentheses.
 
 ## Fields of `cases.jsonl`
 
 - `id`: the case ID, `rec20261014-<index>`, `run<run>-<index>`,
-  `map<day>-<index>` or `v2tab<day>-<name>`.
+  `map<day>-<index>`, `v2tab<day>-<name>` or `v2ab<day>-<name>`.
 - `source`: the recording directory, the run directory or the screenshot
   directory.
 - `index`: the frame index in the recording, the frame sequence number
@@ -231,6 +239,26 @@ come from device runs in `data/runs/` and from device screenshots in
     for the 效果範圍 fill, `M` for the move path: the light chevrons on the
     效果範圍 fill of a weapon that moves the unit after it is used), and
     `origin`, the (column, row) of the selected 使用地點.
+  - `ability_list`: the elements of the '能力、OP' tab. Only the elements
+    that the frame shows whole are in the lists. `top` and `bottom` are frame
+    rows.
+    - `headers`: the section headers whose blue bar the frame shows whole:
+      `section` (`mech_abilities`, `pilot_abilities` or `optional_parts`)
+      and `top`, the top row of the bar.
+    - `none`: the sections that show only a centered '無'.
+    - `titles`: the title of each card: the name line of a card, or the
+      sub-heading of a group such as 'EX角色能力'. `top` is the top row of
+      the card, `bottom` the last row of the rule under the name, `level`
+      (`null` when the name line shows no 'LV'), and `group` (true for a
+      group sub-heading).
+    - `panels`: the description panels: `top`, `bottom`, and `chip`, the
+      chip kind (`tag` or `series`), or `null` for a panel without a chip.
+    - `icons`: the icon tiles and the group portraits: `top` and `bottom`.
+  - `mech_property_list`: the rows of the '裝置一覽' window: `rows` with
+    `top` and `bottom` of each whole row, and `cut`, true when the list
+    bottom cuts a row.
+  - `mech_property_slot`: true when the '裝置' slot of the summary shows an
+    icon.
 
 ## Later work
 
