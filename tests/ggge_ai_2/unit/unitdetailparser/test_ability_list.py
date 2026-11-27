@@ -81,7 +81,7 @@ def test_reads_the_whole_titles_panels_and_icons(case: Case) -> None:
         (t["level"], t["group"]) for t in labeled["titles"]
     ]
     assert [p.chip and p.chip.kind and p.chip.kind.value for p in listing.panels] == [
-        p["chip"] for p in labeled["panels"]
+        p["chip"] and p["chip"]["kind"] for p in labeled["panels"]
     ]
     assert _rows(listing.titles, labeled["titles"])
     assert _rows(listing.panels, labeled["panels"])
@@ -144,3 +144,33 @@ def test_a_frame_without_the_list_raises_blocks_not_shown() -> None:
         OpenCvUnitDetailParser().parse(frame, frozenset({ReadingBlock.ABILITY_LIST}))
 
     assert raised.value.blocks == frozenset({ReadingBlock.ABILITY_LIST})
+
+
+# The labeled tops of one element in two frames can differ by a few rows from the measured scroll.
+SAME_ELEMENT_ROWS = 6
+
+
+def test_each_labeled_element_holds_its_text_and_the_same_text_in_each_frame() -> None:
+    offsets = [0]
+    for shift in SHIFTS:
+        offsets.append(offsets[-1] + shift)
+    seen: dict[str, list[tuple[int, Any]]] = {"titles": [], "panels": []}
+
+    for index, offset in enumerate(offsets):
+        labeled = _labeled(_case(f"ability_{index}"))
+        for title in labeled["titles"]:
+            assert title["name"]
+            seen["titles"].append((title["top"] + offset, title["name"]))
+        for panel in labeled["panels"]:
+            assert panel["lines"]
+            chip = panel["chip"]
+            assert chip is None or (chip["label"] and chip["text"] and chip["kind"])
+            seen["panels"].append((panel["top"] + offset, (panel["lines"], chip)))
+
+    for elements in seen.values():
+        for top, content in elements:
+            assert all(
+                other == content
+                for other_top, other in elements
+                if abs(other_top - top) <= SAME_ELEMENT_ROWS
+            )

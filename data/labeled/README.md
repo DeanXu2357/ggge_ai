@@ -249,14 +249,17 @@ come from device runs in `data/runs/` and from device screenshots in
     - `titles`: the title of each card: the name line of a card, or the
       sub-heading of a group such as 'EX角色能力'. `top` is the top row of
       the card, `bottom` the last row of the rule under the name, `level`
-      (`null` when the name line shows no 'LV'), and `group` (true for a
-      group sub-heading).
-    - `panels`: the description panels: `top`, `bottom`, and `chip`, the
-      chip kind (`tag` or `series`), or `null` for a panel without a chip.
+      (`null` when the name line shows no 'LV'), `group` (true for a
+      group sub-heading), and `name`, the text lines of the name.
+    - `panels`: the description panels: `top`, `bottom`, `lines`, the text
+      lines of the panel without its chip, and `chip`, or `null` for a
+      panel without a chip. A chip has `kind` (`tag` or `series`), `label`,
+      the kind word as the game shows it ('TAG' or 'SERIES'), and `text`,
+      the text of the chip.
     - `icons`: the icon tiles and the group portraits: `top` and `bottom`.
   - `mech_property_list`: the rows of the '裝置一覽' window: `rows` with
-    `top` and `bottom` of each whole row, and `cut`, true when the list
-    bottom cuts a row.
+    `top`, `bottom`, `name` and `description` (the text lines) of each
+    whole row, and `cut`, true when the list bottom cuts a row.
   - `mech_property_slot`: true when the '裝置' slot of the summary shows an
     icon.
 
