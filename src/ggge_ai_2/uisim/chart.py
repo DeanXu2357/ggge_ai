@@ -21,6 +21,10 @@ class Transition:
     targets: tuple[UiScreen, ...]
     deadline: float
     gesture: Gesture = Gesture.TAP
+    # True when the screen content gives the place of the button, so the rect is an area.
+    dynamic: bool = False
+    # The swipe time in seconds. None uses the default swipe time.
+    duration: float | None = None
 
 
 @dataclass(frozen=True)

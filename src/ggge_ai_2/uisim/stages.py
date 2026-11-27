@@ -154,7 +154,18 @@ def _screen_chart(raw: Raw, screens: Mapping[str, Raw], groups: Mapping[str, Raw
             unit_list = UnitListButton(name, rect, _rect(button.get("closed_rect")), deadline)
         elif targets := _screens(_button_targets(button, groups), screens, groups):
             gesture = Gesture(button.get("gesture", Gesture.TAP.value))
-            transitions.append(Transition(name, rect, targets, deadline, gesture))
+            duration = button.get("duration")
+            transitions.append(
+                Transition(
+                    name,
+                    rect,
+                    targets,
+                    deadline,
+                    gesture,
+                    bool(button.get("dynamic", False)),
+                    None if duration is None else float(duration),
+                )
+            )
     waits = _screens(raw.get("game_to", ()), screens, groups)
     return ScreenChart(tuple(transitions), auto, unit_list, waits, tuple(danger))
 

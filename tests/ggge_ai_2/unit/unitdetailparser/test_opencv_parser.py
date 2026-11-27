@@ -19,12 +19,16 @@ def _frame(case: Case) -> Frame:
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
 def test_reads_the_ruled_numbers(case: Case) -> None:
     assert case.unit_detail is not None
-    shown = frozenset(block for block in ReadingBlock if case.unit_detail[block.value] is not None)
+    shown = frozenset(
+        block for block in ReadingBlock if case.unit_detail.get(block.value) is not None
+    )
 
     reading = OpenCvUnitDetailParser().parse(_frame(case), shown)
 
     read = json.loads(json.dumps(asdict(reading)))
     assert read.pop("unmatched") == []
+    assert read.pop("weapon_skill_list") is None
+    assert read.pop("weapon_info") is None
     assert read == case.unit_detail
 
 
@@ -66,7 +70,9 @@ def test_a_block_that_the_frame_does_not_show_raises() -> None:
 
 
 def test_the_frames_of_other_pages_show_no_block() -> None:
-    others = [case for case in cases() if not case.screen.startswith("unit_detail")]
+    others = [
+        case for case in cases() if not case.screen.startswith(("unit_detail", "weapon_info"))
+    ]
 
     for case in others:
         with pytest.raises(BlocksNotShown) as raised:

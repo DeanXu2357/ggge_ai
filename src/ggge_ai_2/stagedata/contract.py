@@ -112,8 +112,77 @@ class PilotParameters:
     sp: Parameter
 
 
+class WeaponCategory(StrEnum):
+    RANGED = "射擊"
+    MELEE = "格鬥"
+    AWAKEN = "覺醒"
+
+
+class DamageType(StrEnum):
+    BEAM = "光束"
+    PHYSICAL = "物理"
+    SPECIAL = "特殊"
+
+
+class GridMark(StrEnum):
+    RANGE = "range"
+    EFFECT = "effect"
+    USE = "use"
+    SELECT = "select"
+    MOVE = "move"
+
+
+# The range grid of '武裝詳情' as the page draws it. A cell is (column, row) from the top-left
+# cell; the origin is the selected 使用地點, or None when the grid shows no single one.
+@dataclass(frozen=True)
+class RangeGrid:
+    size: int
+    cells: Mapping[tuple[int, int], frozenset[GridMark]]
+    origin: tuple[int, int] | None
+
+
+# A text that the local LLM read: its lines, or None when the LLM gave no answer. An empty
+# tuple is a section that the page does not show.
+Text = tuple[str, ...] | None
+
+
+# One weapon of the '武裝、技能' list, in list order. RANGE, POWER and EN come from '武裝詳情'
+# when the survey read it, and from the card when not. The other values come from '武裝詳情'.
+@dataclass(frozen=True)
+class StageWeapon:
+    name: Text
+    level: int | None
+    ex: bool | None
+    categories: frozenset[WeaponCategory] | None
+    range: str | None
+    power: int | None
+    en: int | None
+    hit: int | None
+    critical: int | None
+    ammo: int | None
+    damage_types: frozenset[DamageType] | None
+    target: str | None
+    grid: RangeGrid | None
+    effect: Text
+    core: Text
+    limit: Text
+    # The crop file of each text, relative to the run directory, by field name.
+    crops: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class StageSkill:
+    name: Text
+    # None on a mech skill: its card shows no level and no SP cost.
+    level: int | None
+    sp: int | None
+    description: Text
+    crops: Mapping[str, str]
+
+
 # The conditions come from the summary page and the parameters from the tabs. A number is
-# None when the survey did not read it.
+# None when the survey did not read it. A list is None when the survey did not read the
+# '武裝、技能' list of the unit.
 @dataclass(frozen=True)
 class UnitDetail:
     total_power: int | None
@@ -121,6 +190,9 @@ class UnitDetail:
     pilot_condition: PilotCondition
     mech_parameters: MechParameters
     pilot_parameters: PilotParameters
+    weapons: tuple[StageWeapon, ...] | None = None
+    mech_skills: tuple[StageSkill, ...] | None = None
+    pilot_skills: tuple[StageSkill, ...] | None = None
 
 
 @dataclass(frozen=True)

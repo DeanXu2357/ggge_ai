@@ -13,7 +13,12 @@ LABELS: dict[ReadingBlock, Box] = {
     ReadingBlock.PILOT_PARAMETERS: (486, 595, 600, 880),
     ReadingBlock.MECH_CONDITION: (355, 615, 440, 655),
     ReadingBlock.PILOT_CONDITION: (1395, 615, 1480, 655),
+    # The title '武裝詳情', in pixels of the labeled frame v2tab20261126-info-w1.
+    ReadingBlock.WEAPON_INFO: (1078, 70, 1250, 116),
 }
+# The list has no label of its own. The left column shows on every tab, so its label gives
+# the shift of the list too.
+LABEL_OF = {ReadingBlock.WEAPON_SKILL_LIST: ReadingBlock.MECH_PARAMETERS}
 # Display cutout insets shift centered modals horizontally between landscape orientations.
 LABEL_SHIFT = 48
 LABEL_MARGIN = 8
@@ -23,6 +28,7 @@ LABEL_SCORE = 0.8
 
 
 def _locate_label(gray: np.ndarray, block: ReadingBlock) -> tuple[float, int]:
+    block = LABEL_OF.get(block, block)
     left, top, right, bottom = LABELS[block]
     search_left = max(0, left - LABEL_SHIFT)
     search_top = max(0, top - LABEL_MARGIN)

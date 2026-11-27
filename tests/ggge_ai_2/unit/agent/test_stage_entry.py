@@ -36,6 +36,7 @@ from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
+from ggge_ai_2.textreader.contract import TextKind
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.stages import load_chart
@@ -200,21 +201,31 @@ LOCKED = MapReading(
 
 
 def surveyed_plan(setup: StageSurvey) -> tuple[StagePlan, Belief]:
-    """Return a plan whose survey has read the unit detail of the enemy of 'board', and the
-    belief on which the survey finished."""
+    """Return a plan whose survey has read the unit detail of the enemy of 'board' and its
+    list to the end, and the belief on which the survey finished."""
     plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
     sync = plan.survey
     assert sync is not None
+    tab = UiScreen.UNIT_DETAIL_ACTION
+    listed = replace(
+        TAB_PAGE,
+        weapon_skill_list=read.WeaponSkillList(
+            (read.ListHeader(read.ListSection.WEAPONS, 243),),
+            (),
+            (),
+            np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8),
+        ),
+    )
     senses = (
         Sensed(still(1.0), OVERVIEW, map=LOCKED),
         Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
-        Sensed(still(3.0), UiScreen.UNIT_DETAIL_STATE, detail=TAB_PAGE),
-        Sensed(still(4.0), OVERVIEW, map=LOCKED),
+        Sensed(still(3.0), tab, detail=listed),
+        Sensed(still(4.0), tab, detail=listed),
+        Sensed(still(5.0), OVERVIEW, map=LOCKED),
     )
-    sync.next(given(on(OVERVIEW, at=1.0), senses[:1]))
-    sync.next(given(on(UiScreen.UNIT_DETAIL_SUMMARY, at=2.0), senses[:2]))
-    sync.next(given(on(UiScreen.UNIT_DETAIL_STATE, at=3.0), senses[:3]))
-    back = given(on(OVERVIEW, at=4.0), senses)
+    for index, screen in enumerate((OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, tab, tab)):
+        sync.next(given(on(screen, at=float(index + 1)), senses[: index + 1]))
+    back = given(on(OVERVIEW, at=5.0), senses)
     sync.next(back)
     return plan, back
 
@@ -357,3 +368,67 @@ def test_a_lock_frame_in_the_survey_gives_the_unlock_step():
     step = stage_plan(StageEntry.PASSED, setup, surveying=True).next(given(locked, readings(1.0)))
 
     assert step.name == "power_save_unlock"
+
+
+class ConstantReader:
+    def __init__(self, lines: tuple[str, ...]) -> None:
+        self.lines = lines
+
+    def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
+        return self.lines
+
+
+LIST_VIEW = np.random.default_rng(3).integers(0, 255, (688, 300), dtype=np.uint8)
+PILOT_SKILL = read.SkillCard(
+    450,
+    667,
+    1,
+    5,
+    read.TextCrop(np.full((30, 200, 3), 210, np.uint8)),
+    read.TextCrop(np.full((80, 900, 3), 210, np.uint8)),
+)
+LISTED_TAB = replace(
+    TAB_PAGE,
+    weapon_skill_list=read.WeaponSkillList(
+        (
+            read.ListHeader(read.ListSection.WEAPONS, 243),
+            read.ListHeader(read.ListSection.PILOT_SKILLS, 400),
+        ),
+        (),
+        (PILOT_SKILL,),
+        LIST_VIEW,
+    ),
+)
+
+
+def test_a_finished_survey_saves_the_lists_with_the_read_text_and_the_crops(tmp_path: Path):
+    store = MockStageStore()
+    setup = replace(
+        survey(store, board()), text_reader=ConstantReader(("射程增幅",)), run_dir=tmp_path
+    )
+    plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    sync = plan.survey
+    assert sync is not None
+    action = UiScreen.UNIT_DETAIL_ACTION
+    senses = (
+        Sensed(still(1.0), OVERVIEW, map=LOCKED),
+        Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
+        Sensed(still(3.0), action, detail=LISTED_TAB),
+        Sensed(still(4.0), action, detail=LISTED_TAB),
+        Sensed(still(5.0), OVERVIEW, map=LOCKED),
+    )
+    for index, screen in enumerate((OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, action, action)):
+        sync.next(given(on(screen, at=float(index + 1)), senses[: index + 1]))
+    back = given(on(OVERVIEW, at=5.0), senses)
+    sync.next(back)
+
+    controller(setup).think(back, [plan])
+
+    saved = store.load(STAGE, APP_VERSION)
+    assert saved is not None
+    detail = saved.units[0].detail
+    assert (detail.weapons, detail.mech_skills) == ((), ())
+    assert detail.pilot_skills is not None
+    (skill,) = detail.pilot_skills
+    assert (skill.name, skill.level, skill.sp) == (("射程增幅",), 1, 5)
+    assert all((tmp_path / path).is_file() for path in skill.crops.values())

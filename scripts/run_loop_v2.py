@@ -51,6 +51,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.adb import AdbScreencapStream
+from ggge_ai_2.textreader.config import load_text_reader
 from ggge_ai_2.stream.contract import Stream
 from ggge_ai_2.stream.kept import KeptStream
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -103,6 +104,12 @@ def parse_args() -> argparse.Namespace:
         "--auto-checked",
         action="store_true",
         help="start on the overview of a stage in progress; AUTO was turned off by hand",
+    )
+    parser.add_argument(
+        "--text-reader",
+        type=Path,
+        default=Path("config/text_reader.yaml"),
+        help="the local LLM that reads the weapon and skill text of the survey",
     )
     parser.add_argument(
         "--resurvey",
@@ -219,6 +226,8 @@ def main() -> int:
             StitchMapGeometry(),
             Random(seed),
             args.auto_checked,
+            load_text_reader(args.text_reader),
+            run_dir,
         )
         return play(
             run_dir,

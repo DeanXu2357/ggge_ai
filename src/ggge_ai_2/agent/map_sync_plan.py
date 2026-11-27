@@ -20,6 +20,7 @@ from ggge_ai_2.planner.map_sync import (
     UiAction,
     Wait,
 )
+from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.contract import UiSim
 
@@ -47,6 +48,10 @@ class MapSyncPlan:
     def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
         return self.planner.details
 
+    @property
+    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
+        return self.planner.lists
+
     def finished(self) -> bool:
         return self.planner.finished()
 
@@ -58,8 +63,8 @@ class MapSyncPlan:
         match self.planner.decide(belief):
             case Wait() | SurveyDone():
                 return WAIT
-            case UiAction(operation):
-                return operation_step(operation, belief, self.uisim, self.screen)
+            case UiAction(operation, point):
+                return operation_step(operation, belief, self.uisim, self.screen, point)
             case Unreachable(goal):
                 raise UnreachableGoal(belief, goal)
             case TapEnemy(cell):

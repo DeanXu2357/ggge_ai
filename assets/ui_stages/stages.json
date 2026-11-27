@@ -2226,6 +2226,25 @@
       ]
     },
     {
+      "name": "weapon_info_in_unit_detail",
+      "zh": "武裝詳情（單位設置詳情）",
+      "kind": "overlay",
+      "control": "player",
+      "description": "從單位設置詳情「武裝、技能」分頁點武裝卡打開的「武裝詳情」視窗：左上武裝名稱，同列右側是傷害類型（例如 <光束>），下方「武裝類型」標籤與 RANGE／POWER／EN／命中／爆擊／彈藥量數值表、MAP 武裝才有的「目標」、「武裝效果」、有時出現的「改裝核心」、「使用限制」，右側射程格子圖與圖例（使用地點、選擇地點、RANGE、效果範圍），底部「關閉」。和 weapon_info 的版面相同，差別只在從哪裡打開。",
+      "buttons": [
+        {
+          "name": "weapon_info_in_unit_detail__close",
+          "zh": "關閉",
+          "description": "底部「關閉」，回到「武裝、技能」分頁，清單位置不變",
+          "to": [
+            "unit_detail_action"
+          ],
+          "rect": [0.429, 0.867, 0.58, 0.972],
+          "deadline": 3.0
+        }
+      ]
+    },
+    {
       "name": "optional_part_list",
       "zh": "替換選擇性零件",
       "kind": "overlay",
@@ -3815,6 +3834,29 @@
           ],
           "rect": [0.774, 0.067, 0.883, 0.108],
           "deadline": 15.0
+        },
+        {
+          "name": "unit_detail_action__scroll",
+          "zh": "武裝、技能清單捲動",
+          "description": "右側的武裝、技能清單，上下慢速滑動露出其他項目。2 秒滑 250 px 時清單約移動 290 px（R5CRC37JBYJ，2026-11-26）",
+          "gesture": "swipe_y",
+          "duration": 2.0,
+          "to": [
+            "unit_detail_action"
+          ],
+          "rect": [0.3419, 0.4093, 0.8547, 0.7944],
+          "deadline": 3.0
+        },
+        {
+          "name": "unit_detail_action__weapon_card",
+          "zh": "武裝卡",
+          "description": "清單裡的一張武裝卡，點下去打開那把武裝的「武裝詳情」。點機體技能卡沒有反應",
+          "dynamic": true,
+          "to": [
+            "weapon_info_in_unit_detail"
+          ],
+          "rect": [0.3333, 0.2056, 0.8547, 0.8426],
+          "deadline": 3.0
         },
         {
           "name": "unit_detail_action__close",
@@ -6482,7 +6524,7 @@
       "inside": [
         "mech_normal_info",
         "pilot_normal_info",
-        "weapon_info"
+        "weapon_info_in_unit_detail"
       ],
       "recall_entry": true,
       "note": "戰鬥畫面打開的單位設置詳情。總覽與三個分頁可以互相切換，三個分頁之間也可以互相切換。打開時停在上次離開的那一頁；遊戲的這份記憶和部隊清單打開的單位設置詳情共用。關閉後回到打開它的畫面。"

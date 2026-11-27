@@ -1,0 +1,23 @@
+{"crop": "v2tab20261126-info-w1/name", "kind": "name", "lines": ["MEGA光束加農"]}
+{"crop": "v2tab20261126-info-w1/effect", "kind": "text", "lines": ["絕對命中"]}
+{"crop": "v2tab20261126-info-w1/limit", "kind": "text", "lines": ["僅限於移動前使用", "對水下敵人的傷害減半"]}
+{"crop": "v2tab20261126-info-w2/name", "kind": "name", "lines": ["光之翼"]}
+{"crop": "v2tab20261126-info-w2/effect", "kind": "text", "lines": ["絕對命中"]}
+{"crop": "v2tab20261126-info-w2/limit", "kind": "text", "lines": ["僅限於移動前使用"]}
+{"crop": "v2tab20261126-info-w3/name", "kind": "name", "lines": ["光束軍刀"]}
+{"crop": "v2tab20261126-info-w3/effect", "kind": "text", "lines": ["無"]}
+{"crop": "v2tab20261126-info-w3/limit", "kind": "text", "lines": ["對水下敵人的傷害減半"]}
+{"crop": "v2tab20261126-info-w4/name", "kind": "name", "lines": ["齊射 EX"]}
+{"crop": "v2tab20261126-info-w4/effect", "kind": "text", "lines": ["絕對命中", "武裝屬性&武裝類型損傷減輕無效", "對戰開始時，自身MP越高，武裝POWER越為提升(最高提升", "20%)"]}
+{"crop": "v2tab20261126-info-w4/limit", "kind": "text", "lines": ["無"]}
+{"crop": "v2tab20261126-info-w5/name", "kind": "name", "lines": ["MEGA光束加農"]}
+{"crop": "v2tab20261126-info-w5/effect", "kind": "text", "lines": ["自身剩餘HP越高，武裝POWER越為提升(最高提升15%)"]}
+{"crop": "v2tab20261126-info-w5/limit", "kind": "text", "lines": ["對水下敵人的傷害減半"]}
+{"crop": "v2tab20261126-scroll3/skill0/name", "kind": "name", "lines": ["單位技能【V2突擊暴風鋼彈（EX）】"]}
+{"crop": "v2tab20261126-scroll3/skill0/description", "kind": "text", "lines": ["自身MP提升3(1次)、", "自身移動力提升1(1次)、", "自身機動力提升10%(1回合)、", "發起對戰的敵方使用光束武裝攻擊時，", "自身受到的損傷減輕20%(1回合)", "(每場戰鬥1次)"]}
+{"crop": "v2tab20261126-scroll3/skill1/name", "kind": "name", "lines": ["射程增幅"]}
+{"crop": "v2tab20261126-scroll3/skill1/description", "kind": "text", "lines": ["效果發動後的下次對戰時", "武裝最大射程提升1"]}
+{"crop": "v2tab20261126-scroll4/skill1/name", "kind": "name", "lines": ["攻擊爆裂"]}
+{"crop": "v2tab20261126-scroll4/skill1/description", "kind": "text", "lines": ["對敵方造成的損傷提升25%(1回合)"]}
+{"crop": "v2tab20261126-scroll5/skill1/name", "kind": "name", "lines": ["射擊增幅&保留EN"]}
+{"crop": "v2tab20261126-scroll5/skill1/description", "kind": "text", "lines": ["自身射擊值提升20%(1回合)", "自身武裝消耗EN減輕20%(1回合)"]}

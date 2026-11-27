@@ -5,6 +5,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from pathlib import Path
 from random import Random
 
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
@@ -15,6 +16,7 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.skill_texts import unit_lists
 from ggge_ai_2.agent.stage_survey import differences, stage_data
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
@@ -22,9 +24,13 @@ from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageData, StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
+from ggge_ai_2.textreader.contract import TextReader
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
 
 log = logging.getLogger(__name__)
+
+# The text crops of the weapon and skill lists, under the run directory.
+CROPS = Path("crops")
 
 GREEDY_BUTTONS: Mapping[UiScreen, str] = {
     UiScreen.BATTLE_INFO_PREVIEW: "battle_info_preview__tap_next",
@@ -67,6 +73,10 @@ class StageSurvey:
     # Warning: only for a run that starts on the overview of a stage in progress. The
     # caller checked by hand that AUTO is off and that no unit moved.
     auto_checked: bool = False
+    # The reader of the weapon and skill text. None leaves the texts None.
+    text_reader: TextReader | None = None
+    # The run directory that keeps the text crops. None keeps no crop.
+    run_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -203,8 +213,14 @@ class StagePlanController:
                 return entry, survey
             judgment = survey.judgment
             assert judgment is not None, "a finished survey has a judgment"
+            lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
             surveyed = stage_data(
-                judgment, survey.details, setup.stage, setup.app_version, setup.code_version
+                judgment,
+                survey.details,
+                setup.stage,
+                setup.app_version,
+                setup.code_version,
+                lists,
             )
             self._settle(setup, surveyed)
             return entry, None

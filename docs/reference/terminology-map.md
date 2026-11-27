@@ -57,7 +57,10 @@ term at its first use in each document, then use the short form.
 | hit rate | 命中率 | The percent chance that one strike lands, the number the attack forecast screen shows. Not the weapon accuracy |
 | weapon accuracy | 武裝命中值 | A fixed value of one weapon, the same against every target; the datamine names it 'hit_rate' |
 | unit role | 類型 | The enum 'role' of a unit row and of a pilot row of the datamine: 1 攻擊型, 2 耐久型, 3 支援型; the filter '類型' of the game |
-| weapon category | 武裝類別 | One of 射擊, 格鬥, 覺醒 of a weapon. Not a tag, not an attack attribute, not the datamine 'type' (normal, Ex, map) and not the damage attribute 'weapon_attr' (物理, 光束, 特殊) |
+| weapon category | 武裝類別 | One of 射擊, 格鬥, 覺醒 of a weapon; the '武裝詳情' page labels it '武裝類型'. Not a tag, not an attack attribute, not the datamine 'type' (normal, Ex, map) and not the damage type |
+| damage type | 傷害類型 | One or more of 光束, 物理, 特殊 that the '武裝詳情' page shows next to the weapon name, for example '<光束、特殊>'; the datamine 'weapon_attr'. Not the weapon category |
+| skill | 技能 | A pilot skill: one item of the '技能' list under the helmet icon, with an SP cost. Not a mech skill and not an ability '能力' |
+| mech skill | 機體技能 | One item of the '技能' list under the robot icon on the '武裝、技能' tab. Always write the qualifier: the bare word skill is the pilot skill |
 | mech_sp | 機體 SP 化 | The upgrade of a mech below UR that raises its level cap to 100 and switches its stats to the 'sp_' group of the datamine. Not the bare word "SP", which stays the skill-point pool of the pilot |
 | mech_ssp | 機體 SSP 化 | The upgrade after 'mech_sp', in one stage: it adds the 'ssp_max_' value of each stat and applies the releases. Not a progress value |
 | holding | 持有 | One mech as the account holds it: its level, its limit break, its two upgrade flags, its pilot and its support crew. Not the definition of the mech, which is the data of the game |

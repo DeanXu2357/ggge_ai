@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
+from ggge_ai_2.actuator.contract import Tap
 from ggge_ai_2.agent.ui_steps import operation_step
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.uisim.contract import (
     DangerBand,
     Operation,
     Outcome,
+    RatioRect,
     UiGesture,
     UiScreen,
     UiState,
@@ -49,3 +53,28 @@ def test_operation_with_two_outcomes_expects_both_in_outcome_order():
     step = operation_step(operation, belief(), sim(operation), SCREEN)
 
     assert step.expected == (replace(belief(), ui=SKIP), replace(belief(), ui=PREP))
+
+
+AREA = RatioRect(0.3, 0.2, 0.9, 0.85)
+
+
+def test_a_point_inside_the_tap_area_gives_a_tap_at_that_point() -> None:
+    operation = open_prep(UiTap((0.6, 0.5), AREA), (Outcome("opened", PREP),))
+
+    step = operation_step(operation, belief(), sim(operation), SCREEN, (1400, 405))
+
+    assert step.gesture == Tap((1400, 405))
+
+
+def test_a_point_outside_the_tap_area_is_refused() -> None:
+    operation = open_prep(UiTap((0.6, 0.5), AREA), (Outcome("opened", PREP),))
+
+    with pytest.raises(ValueError, match="outside"):
+        operation_step(operation, belief(), sim(operation), SCREEN, (100, 405))
+
+
+def test_a_point_for_a_fixed_button_is_refused() -> None:
+    operation = open_prep(UiTap((0.6, 0.5)), (Outcome("opened", PREP),))
+
+    with pytest.raises(ValueError, match="no tap area"):
+        operation_step(operation, belief(), sim(operation), SCREEN, (1400, 405))

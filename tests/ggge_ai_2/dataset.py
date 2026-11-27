@@ -67,6 +67,8 @@ class Case:
     # The reading blocks of a unit detail page, by block name. None when the user has not
     # ruled the frame.
     unit_detail: dict[str, object] | None
+    weapon_skill_list: dict[str, Any] | None
+    weapon_info: dict[str, Any] | None
 
 
 @functools.cache
@@ -103,6 +105,8 @@ def _case(row: dict[str, object]) -> Case:
             if UNIT_DETAIL_BLOCKS[0] in row
             else None
         ),
+        weapon_skill_list=cast(dict[str, Any] | None, row.get("weapon_skill_list")),
+        weapon_info=cast(dict[str, Any] | None, row.get("weapon_info")),
     )
 
 

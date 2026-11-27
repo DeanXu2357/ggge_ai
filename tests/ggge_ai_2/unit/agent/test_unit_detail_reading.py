@@ -1,6 +1,10 @@
+import numpy as np
+
 from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
 from ggge_ai_2.belief import contract as belief
+from ggge_ai_2.interpreter.contract import SeenGridMark
 from ggge_ai_2.interpreter.seen_unit_detail import seen_unit_detail
+from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.unitdetailparser import contract as parsed
 
 
@@ -45,3 +49,83 @@ def test_a_unit_detail_reading_comes_back_whole_from_the_interpreter() -> None:
     )
 
     assert unit_detail_reading(seen_unit_detail(reading)) == expected
+
+
+def _empty_reading(**blocks: object) -> parsed.UnitDetailReading:
+    return parsed.UnitDetailReading(None, None, None, None, None, **blocks)  # type: ignore[arg-type]
+
+
+def test_the_weapon_skill_list_comes_back_whole_and_keeps_its_images() -> None:
+    name, text, view = np.zeros((30, 80, 3)), np.zeros((60, 900, 3)), np.zeros((688, 1180))
+    listing = parsed.WeaponSkillList(
+        headers=(parsed.ListHeader(parsed.ListSection.PILOT_SKILLS, 622),),
+        weapons=(parsed.WeaponCard(293, 518, "MAP", 4200, 54),),
+        skills=(parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),),
+        view=view,
+    )
+
+    read = unit_detail_reading(seen_unit_detail(_empty_reading(weapon_skill_list=listing)))
+
+    assert read.weapon_skill_list is not None
+    assert read.weapon_skill_list.headers == (
+        belief.ListHeader(belief.ListSection.PILOT_SKILLS, 622),
+    )
+    assert read.weapon_skill_list.weapons == (belief.WeaponCard(293, 518, "MAP", 4200, 54),)
+    (skill,) = read.weapon_skill_list.skills
+    assert (skill.top, skill.bottom, skill.level, skill.sp) == (672, 890, 1, 5)
+    assert skill.name.image is name and skill.description.image is text
+    assert read.weapon_skill_list.view is view
+
+
+def test_the_weapon_info_comes_back_whole_and_keeps_its_images() -> None:
+    crops = [np.zeros((30, 100, 3)) for _ in range(4)]
+    info = parsed.WeaponInfoReading(
+        level=5,
+        ex=True,
+        categories=frozenset({parsed.WeaponCategory.RANGED, parsed.WeaponCategory.AWAKEN}),
+        range="1-4",
+        power=7200,
+        en=50,
+        hit=100,
+        critical=0,
+        ammo=None,
+        damage_types=frozenset({parsed.DamageType.BEAM, parsed.DamageType.SPECIAL}),
+        target="敵方",
+        grid=parsed.RangeGrid(
+            11, {(5, 5): frozenset({parsed.GridMark.USE, parsed.GridMark.RANGE})}, (5, 5)
+        ),
+        name=parsed.TextImage(crops[0]),
+        effect=parsed.TextImage(crops[1]),
+        core=None,
+        limit=parsed.TextImage(crops[3]),
+    )
+
+    read = unit_detail_reading(seen_unit_detail(_empty_reading(weapon_info=info)))
+
+    assert read.weapon_info is not None
+    got = read.weapon_info
+    assert (got.level, got.ex, got.range, got.power, got.en, got.hit, got.critical) == (
+        5,
+        True,
+        "1-4",
+        7200,
+        50,
+        100,
+        0,
+    )
+    assert (got.ammo, got.target, got.core) == (None, "敵方", None)
+    assert got.categories == frozenset({belief.WeaponCategory.RANGED, belief.WeaponCategory.AWAKEN})
+    assert got.damage_types == frozenset({belief.DamageType.BEAM, belief.DamageType.SPECIAL})
+    assert got.grid == belief.RangeGrid(
+        11, {(5, 5): frozenset({belief.GridMark.USE, belief.GridMark.RANGE})}, (5, 5)
+    )
+    assert got.name.image is crops[0] and got.effect.image is crops[1]
+    assert got.limit is not None and got.limit.image is crops[3]
+
+
+def test_every_layer_has_every_grid_mark() -> None:
+    values = {mark.value for mark in parsed.GridMark}
+
+    assert {mark.value for mark in SeenGridMark} == values
+    assert {mark.value for mark in belief.GridMark} == values
+    assert {mark.value for mark in stage.GridMark} == values

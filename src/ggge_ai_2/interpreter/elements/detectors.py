@@ -54,6 +54,10 @@ from ggge_ai_2.interpreter.elements.unit_card import unit_cards
 from ggge_ai_2.interpreter.elements.unit_detail import TITLE_REGION as UNIT_DETAIL_TITLE_REGION
 from ggge_ai_2.interpreter.elements.unit_list import UnitListButton, unit_list
 from ggge_ai_2.interpreter.elements.unit_panel import left_unit_panel, right_unit_panel
+from ggge_ai_2.interpreter.elements.weapon_info import LEGEND_BOX as WEAPON_INFO_LEGEND_BOX
+from ggge_ai_2.interpreter.elements.weapon_info import SCORE as WEAPON_INFO_SCORE
+from ggge_ai_2.interpreter.elements.weapon_info import TITLE_BOX as WEAPON_INFO_TITLE_BOX
+from ggge_ai_2.interpreter.elements.weapon_info import element_box, search
 from ggge_ai_2.interpreter.phase_cue import TITLE_BAND, phase
 from ggge_ai_2.screenmodel.contract import ModelElement, Rect, SeenElement
 
@@ -278,4 +282,18 @@ DETECTORS: tuple[ElementDetector, ...] = (
     PlaceDetector(ModelElement.LEFT_UNIT_PANEL, left_unit_panel),
     PlaceDetector(ModelElement.RIGHT_UNIT_PANEL, right_unit_panel),
     PlaceDetector(ModelElement.DESCRIPTION_PANEL, description_panel),
+    TemplateDetector(
+        ModelElement.WEAPON_INFO_TITLE,
+        "weapon_info_title",
+        search(WEAPON_INFO_TITLE_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(WEAPON_INFO_TITLE_BOX),
+    ),
+    TemplateDetector(
+        ModelElement.WEAPON_INFO_LEGEND,
+        "weapon_info_legend",
+        search(WEAPON_INFO_LEGEND_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(WEAPON_INFO_LEGEND_BOX),
+    ),
 )

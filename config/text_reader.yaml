@@ -1,0 +1,7 @@
+# The local vision model that reads the weapon and skill text crops of the survey.
+# The model won the benchmark of 2026-11-26 on the labeled crops
+# ('scripts/benchmark_text_reader.py'): 22 of 23 exact, 0.58 s a crop on the RTX 4090.
+base_url: http://localhost:11434
+model: gemma4:31b
+timeout_s: 60
+num_ctx: 8192

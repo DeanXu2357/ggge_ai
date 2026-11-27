@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from random import Random
@@ -39,6 +41,13 @@ from ggge_ai_2.mapgeom.contract import (
     ViewPhase,
     ViewUnit,
 )
+from ggge_ai_2.planner.weapon_skill_survey import (
+    ListDone,
+    ListSurvey,
+    Scroll,
+    SurveyedList,
+    TapCard,
+)
 from ggge_ai_2.uisearch.contract import Allowed, AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
     Operation,
@@ -48,18 +57,22 @@ from ggge_ai_2.uisim.contract import (
     UiUnitList,
 )
 
+log = logging.getLogger(__name__)
+
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 Move = tuple[int, int]
 
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
-# Every tab shows the same left column; any tab serves as the search target.
-DETAIL_TAB = UiScreen.UNIT_DETAIL_STATE
+# Every tab shows the same left column. The '武裝、技能' tab also holds the list.
+DETAIL_TAB = UiScreen.UNIT_DETAIL_ACTION
+WEAPON_INFO = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
 DETAIL_PAGES = frozenset(
     {
         SUMMARY,
         DETAIL_TAB,
-        UiScreen.UNIT_DETAIL_ACTION,
+        UiScreen.UNIT_DETAIL_STATE,
         UiScreen.UNIT_DETAIL_ABILITY,
+        WEAPON_INFO,
     }
 )
 MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
@@ -85,6 +98,8 @@ class Area:
 @dataclass(frozen=True)
 class UiAction:
     operation: Operation
+    # The frame point to tap for an operation whose tap area the screen content places.
+    point: ScreenPoint | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +143,7 @@ class _Visit:
     deadline: float
     opened: bool = False
     readings: list[Sensed] = field(default_factory=lambda: list[Sensed]())
+    survey: ListSurvey = field(default_factory=ListSurvey)
 
 
 @dataclass
@@ -147,6 +163,8 @@ class MapSyncPlanner:
     # each in recording 20261014 (#515 to #532). A glyph without a template keeps a number
     # unread, so the planner stops waiting after this time. This value is a hypothesis.
     TAB_WAIT: ClassVar[float] = 10.0
+    # The column of a weapon card tap. The cards span x 790 to 2010 on the test phone.
+    CARD_TAP_X: ClassVar[int] = 1400
 
     stage: str
     # The frame number of the belief that started the survey. The survey reads only the
@@ -177,6 +195,15 @@ class MapSyncPlanner:
         default_factory=lambda: dict[MapCell, tuple[UnitDetailReading, ...]](), init=False
     )
     _visit: _Visit | None = field(default=None, init=False)
+    _lists: dict[MapCell, SurveyedList | None] = field(
+        default_factory=lambda: dict[MapCell, SurveyedList | None](), init=False
+    )
+
+    @property
+    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
+        """The '武裝、技能' list of each unit, by the anchor cell of the unit on the finished
+        map. None when the list survey of the unit did not finish."""
+        return self._lists
 
     @property
     def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
@@ -243,6 +270,9 @@ class MapSyncPlanner:
                 return self._read_detail(visit, belief)
             if visit.opened:
                 self._details[visit.anchor] = tuple(_detail(record) for record in visit.readings)
+                surveyed = visit.survey.result() if visit.survey.finished else None
+                self._lists[visit.anchor] = surveyed
+                _log_list(visit, surveyed)
                 self._visit = None
                 if self.finished():
                     assert self._judgment is not None, "a finished survey has a judgment"
@@ -374,6 +404,26 @@ class MapSyncPlanner:
         records = visit.readings
         if still is None or not records or records[-1].still != still:
             return Wait()
+        screen = belief.ui.screen
+        latest = _detail(records[-1])
+        if screen is WEAPON_INFO:
+            if latest.weapon_info is None:
+                return Wait()
+            visit.survey.observe_info(latest.weapon_info)
+            return self._detail_move(belief, DETAIL_TAB)
+        if screen is DETAIL_TAB and latest.weapon_skill_list is not None:
+            visit.survey.observe(latest.weapon_skill_list, records[-1].still.frame_seq)
+            match visit.survey.next():
+                case TapCard(row):
+                    card = self._operation(belief, UiOperation.UNIT_DETAIL_ACTION_WEAPON_CARD)
+                    if card is not None:
+                        return UiAction(card, (self.CARD_TAP_X, row))
+                case Scroll():
+                    scroll = self._operation(belief, UiOperation.UNIT_DETAIL_ACTION_SCROLL)
+                    if scroll is not None:
+                        return UiAction(scroll)
+                case ListDone():
+                    pass
         summary_read = any(
             (reading := _detail(record)).mech_condition is not None
             and reading.pilot_condition is not None
@@ -389,20 +439,39 @@ class MapSyncPlanner:
             _tab_complete([_detail(record) for record in tabs])
             or still.since - tabs[0].still.since >= self.TAB_WAIT
         )
-        screen = belief.ui.screen
-        if summary_read and tab_read:
-            goal, allowed = OVERVIEW, _way_back
-        elif screen is SUMMARY and summary_read:
-            goal, allowed = DETAIL_TAB, _in_detail
-        elif screen is not SUMMARY and tab_read:
-            goal, allowed = SUMMARY, _in_detail
-        else:
-            return Wait()
-        match self.search.first_move(belief.ui, screen_history(belief), goal, allowed):
+        list_read = visit.survey.finished
+        if summary_read and tab_read and list_read:
+            match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
+                case UiMove(operation):
+                    return UiAction(operation)
+                case Unreachable() | AlreadyAtGoal():
+                    return Unreachable(OVERVIEW)
+        if screen is SUMMARY and summary_read:
+            return self._detail_move(belief, DETAIL_TAB)
+        if screen is not SUMMARY and tab_read and list_read:
+            return self._detail_move(belief, SUMMARY)
+        if screen is not SUMMARY and screen is not DETAIL_TAB:
+            return self._detail_move(belief, DETAIL_TAB)
+        return Wait()
+
+    def _detail_move(self, belief: Belief, goal: UiScreen) -> MapSyncAction:
+        assert belief.ui is not None
+        match self.search.first_move(belief.ui, screen_history(belief), goal, _in_detail):
             case UiMove(operation):
                 return UiAction(operation)
             case Unreachable() | AlreadyAtGoal():
                 return Unreachable(goal)
+
+    def _operation(self, belief: Belief, name: UiOperation) -> Operation | None:
+        assert belief.ui is not None
+        return next(
+            (
+                operation
+                for operation in self.uisim.successors(belief.ui, screen_history(belief))
+                if operation.name == name
+            ),
+            None,
+        )
 
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap:
         area = self.SWIPE_AREA
@@ -434,6 +503,23 @@ class MapSyncPlanner:
 # gesture.
 def _way_back(operation: Operation) -> bool:
     return operation.gesture is None or operation.name.endswith(("__back", "__close"))
+
+
+def _log_list(visit: _Visit, surveyed: SurveyedList | None) -> None:
+    if surveyed is None:
+        reason = visit.survey.failure or "the visit closed before the list end"
+        log.warning("weapon skill list unread", extra={"anchor": visit.anchor, "reason": reason})
+        return
+    log.info(
+        "weapon skill list",
+        extra={
+            "anchor": visit.anchor,
+            "weapons": len(surveyed.weapons),
+            "weapon_infos": sum(item.info is not None for item in surveyed.weapons),
+            "mech_skills": len(surveyed.mech_skills),
+            "pilot_skills": len(surveyed.pilot_skills),
+        },
+    )
 
 
 def _in_detail(operation: Operation) -> bool:

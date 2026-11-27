@@ -229,3 +229,48 @@ def test_a_number_of_the_detail_that_differs_is_a_difference():
     new = surveyed(found, details={(1, 1): (tab(replace(RAISED, value=21100)),)})
 
     assert differences(old, new) == ("unit (1, 1): mech_parameters.hp.total 21000 -> 21100",)
+
+
+SKILL = stage.StageSkill(("射程增幅",), 1, 5, ("武裝最大射程提升1",), {})
+WEAPON = stage.StageWeapon(
+    ("光束軍刀",),
+    5,
+    False,
+    None,
+    "1-2",
+    4320,
+    22,
+    100,
+    5,
+    None,
+    None,
+    None,
+    None,
+    ("無",),
+    (),
+    ("對水下敵人的傷害減半",),
+    {},
+)
+
+
+def test_a_unit_takes_the_lists_surveyed_at_its_anchor():
+    found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
+    lists = {(1, 1): ((WEAPON,), (), (SKILL,)), (3, 2): None}
+
+    data = stage_data(found, {}, STAGE, "1.4.0", "9416000a", lists)
+
+    first, second = data.units
+    assert (first.detail.weapons, first.detail.mech_skills, first.detail.pilot_skills) == (
+        (WEAPON,),
+        (),
+        (SKILL,),
+    )
+    assert (second.detail.weapons, second.detail.pilot_skills) == (None, None)
+
+
+def test_lists_that_differ_are_no_difference():
+    found = judgment({(1, 1): 7}, {7: enemy(1)})
+    before = stage_data(found, {}, STAGE, "1.4.0", "9416000a", {(1, 1): ((WEAPON,), (), ())})
+    after = stage_data(found, {}, STAGE, "1.4.0", "9416000a", {(1, 1): None})
+
+    assert differences(before, after) == ()
