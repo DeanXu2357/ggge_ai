@@ -22,6 +22,16 @@ reading, checked against the frames.
 
 - `frames/`: the full frames, 2340x1080 PNG.
 - `cases.jsonl`: one row for each frame.
+- `texts.jsonl`: the text of each crop that the text reader reads, for
+  `scripts/benchmark_text_reader.py`: `crop` (the case ID and the crop name),
+  `kind` (`name`, `text` or `chip`) and `lines`. The script cuts each crop from
+  the frame of its case with the OpenCV parser. The crop names are
+  `title<n>` (the name line without the level), `panel<n>` (the lines of a
+  panel without its chip), `panel<n>/chip` (two lines: the kind word, then the
+  text), `row<n>/name` and `row<n>/description`. `<n>` is the index in the
+  reading of the frame. Each element has one crop, from one frame that shows
+  it whole. The lines use half-width `%`, `+` and `()` as the labeled texts do,
+  except where the frame shows full-width parentheses.
 
 ## Fields of `cases.jsonl`
 
