@@ -189,8 +189,8 @@ def _title(
 ) -> AbilityTitle:
     """Read a title. A group sub-heading has no icon tile in the rows under the card top."""
     box = (NAME[0] + dx, top + NAME[1], NAME[2] + dx, bottom - 1)
-    level, name_right = read_level(image, box, unmatched, "ability_list.level")
-    name = image[box[1] : box[3], box[0] : name_right]
+    level, _ = read_level(image, box, unmatched, "ability_list.level")
+    name = image[box[1] : box[3], box[0] : box[2]]
     tile = pixels[top : top + TILE_ROWS, ICON_COLUMNS[0] + dx : ICON_COLUMNS[1] + dx]
     ink = np.abs(tile - np.array(CARD)).sum(axis=2) > CARD_TOLERANCE
     group = not (ink.mean(axis=1) > ICON_SHARE).any()
