@@ -242,6 +242,9 @@ come from device runs in `data/runs/` and from device screenshots in
   - `ability_list`: the elements of the '能力、OP' tab. Only the elements
     that the frame shows whole are in the lists. `top` and `bottom` are frame
     rows.
+    Each title, panel and icon also has `section`, the section of its card
+    in the whole list. An element above the first header of the frame has
+    the section of the header above it in an earlier frame.
     - `headers`: the section headers whose blue bar the frame shows whole:
       `section` (`mech_abilities`, `pilot_abilities` or `optional_parts`)
       and `top`, the top row of the bar.
@@ -250,7 +253,8 @@ come from device runs in `data/runs/` and from device screenshots in
       sub-heading of a group such as 'EX角色能力'. `top` is the top row of
       the card, `bottom` the last row of the rule under the name, `level`
       (`null` when the name line shows no 'LV'), `group` (true for a
-      group sub-heading), and `name`, the text lines of the name.
+      group sub-heading), and `name`, the text lines of the whole name
+      line, with the 'LV' text when the line shows it.
     - `panels`: the description panels: `top`, `bottom`, `lines`, the text
       lines of the panel without its chip, and `chip`, or `null` for a
       panel without a chip. A chip has `kind` (`tag` or `series`), `label`,

@@ -161,8 +161,16 @@ def test_the_labeled_frames_give_the_whole_v2_list() -> None:
     assert survey.next() == ListDone()
     result = survey.result()
     assert result is not None
-    assert (
-        len(result.mech_abilities),
-        len(result.pilot_abilities),
-        len(result.optional_parts),
-    ) == (3, 4, 1)
+    expected: dict[str, dict[str, int | None]] = {}
+    for listing in (case.ability_list for case in cases() if case.ability_list is not None):
+        for title in sorted(listing["titles"], key=lambda title: title["top"]):
+            expected.setdefault(title["section"], {}).setdefault(title["name"][0], title["level"])
+    assert [card.level for card in result.mech_abilities] == list(
+        expected["mech_abilities"].values()
+    )
+    assert [card.level for card in result.pilot_abilities] == list(
+        expected["pilot_abilities"].values()
+    )
+    assert [card.level for card in result.optional_parts] == list(
+        expected["optional_parts"].values()
+    )
