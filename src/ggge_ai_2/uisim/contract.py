@@ -75,6 +75,7 @@ class UiScreen(StrEnum):
     PILOT_NORMAL_INFO = "pilot_normal_info"
     WEAPON_INFO = "weapon_info"
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
+    MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
 
 
 class UiAutoMode(StrEnum):
@@ -94,6 +95,8 @@ class UiOperation(StrEnum):
     OVERVIEW_ALLY_PANEL_TAP = "player_phase_overview__ally_panel_tap"
     UNIT_DETAIL_ACTION_SCROLL = "unit_detail_action__scroll"
     UNIT_DETAIL_ACTION_WEAPON_CARD = "unit_detail_action__weapon_card"
+    UNIT_DETAIL_ABILITY_SCROLL = "unit_detail_ability__scroll"
+    UNIT_DETAIL_SUMMARY_MECH_PROPERTY = "unit_detail_summary__mech_property"
 
 
 @dataclass(frozen=True)

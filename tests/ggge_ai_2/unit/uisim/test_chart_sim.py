@@ -333,3 +333,36 @@ def test_tap_of_a_fixed_button_has_no_area() -> None:
 
     assert isinstance(operation.gesture, UiTap)
     assert operation.gesture.area is None
+
+
+ABILITY_TAB = UiScreen.UNIT_DETAIL_ABILITY
+SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
+MECH_PROPERTY_LIST_IN_DETAIL = UiScreen.MECH_PROPERTY_LIST_IN_UNIT_DETAIL
+
+
+def test_ability_tab_scroll_stays_on_the_tab_with_a_slow_swipe() -> None:
+    operation = _operation(UiState(ABILITY_TAB), UiOperation.UNIT_DETAIL_ABILITY_SCROLL)
+
+    assert [outcome.then.screen for outcome in operation.outcomes] == [ABILITY_TAB]
+    assert isinstance(operation.gesture, UiSwipe)
+    assert operation.gesture.duration == 2.0
+    start, end = operation.gesture.start, operation.gesture.end
+    assert start[0] == end[0]
+    assert round((start[1] - end[1]) * 1080) == 250
+
+
+def test_mech_property_slot_opens_the_mech_property_list() -> None:
+    operation = _operation(UiState(SUMMARY), UiOperation.UNIT_DETAIL_SUMMARY_MECH_PROPERTY)
+
+    assert [outcome.then.screen for outcome in operation.outcomes] == [MECH_PROPERTY_LIST_IN_DETAIL]
+    assert isinstance(operation.gesture, UiTap)
+
+
+def test_mech_property_list_in_unit_detail_closes_back_to_the_summary() -> None:
+    history = (OVERVIEW, SUMMARY)
+
+    screens = _screens(
+        MECH_PROPERTY_LIST_IN_DETAIL, "mech_property_list_in_unit_detail__close", history
+    )
+
+    assert screens == [SUMMARY]

@@ -48,6 +48,7 @@ class Screen(StrEnum):
     UNIT_DETAIL_ABILITY = "unit_detail_ability"
     UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
+    MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
 
 
 class Phase(StrEnum):
