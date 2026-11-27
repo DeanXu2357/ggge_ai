@@ -32,6 +32,8 @@ from ggge_ai_2.interpreter.elements.choice_button import choice_buttons
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.elements.description_panel import description_panel
 from ggge_ai_2.interpreter.elements.fast_forward import has_fast_forward
+from ggge_ai_2.interpreter.elements.mech_property_list import CORNER_BOX as MECH_PROPERTY_CORNER_BOX
+from ggge_ai_2.interpreter.elements.mech_property_list import TITLE_BOX as MECH_PROPERTY_TITLE_BOX
 from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
@@ -295,5 +297,19 @@ DETECTORS: tuple[ElementDetector, ...] = (
         search(WEAPON_INFO_LEGEND_BOX),
         WEAPON_INFO_SCORE,
         element_box(WEAPON_INFO_LEGEND_BOX),
+    ),
+    TemplateDetector(
+        ModelElement.MECH_PROPERTY_LIST_CORNER,
+        "mech_property_list_corner",
+        search(MECH_PROPERTY_CORNER_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(MECH_PROPERTY_CORNER_BOX),
+    ),
+    TemplateDetector(
+        ModelElement.MECH_PROPERTY_LIST_TITLE,
+        "mech_property_list_title",
+        search(MECH_PROPERTY_TITLE_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(MECH_PROPERTY_TITLE_BOX),
     ),
 )

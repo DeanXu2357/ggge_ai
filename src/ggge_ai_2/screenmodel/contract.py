@@ -24,6 +24,7 @@ class ModelScreen(StrEnum):
     UNIT_DETAIL_ABILITY = "unit_detail_ability"
     UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
+    MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
 
 
 class ModelElement(StrEnum):
@@ -67,6 +68,8 @@ class ModelElement(StrEnum):
     DESCRIPTION_PANEL = "description_panel"
     WEAPON_INFO_TITLE = "weapon_info_title"
     WEAPON_INFO_LEGEND = "weapon_info_legend"
+    MECH_PROPERTY_LIST_CORNER = "mech_property_list_corner"
+    MECH_PROPERTY_LIST_TITLE = "mech_property_list_title"
 
 
 class ModelPhase(StrEnum):
