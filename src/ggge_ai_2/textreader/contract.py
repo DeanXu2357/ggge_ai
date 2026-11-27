@@ -11,6 +11,8 @@ class TextKind(StrEnum):
     NAME = "name"
     # One or more lines: a description, an effect or a use limit.
     TEXT = "text"
+    # Two lines: the kind word in the box of an ability chip, then the text of the chip.
+    CHIP = "chip"
 
 
 class TextReader(Protocol):

@@ -16,7 +16,7 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
-from ggge_ai_2.agent.skill_texts import unit_lists
+from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
 from ggge_ai_2.agent.stage_survey import differences, stage_data
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
@@ -29,7 +29,7 @@ from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
 
 log = logging.getLogger(__name__)
 
-# The text crops of the weapon and skill lists, under the run directory.
+# The text and icon crops of the unit lists, under the run directory.
 CROPS = Path("crops")
 
 GREEDY_BUTTONS: Mapping[UiScreen, str] = {
@@ -214,6 +214,9 @@ class StagePlanController:
             judgment = survey.judgment
             assert judgment is not None, "a finished survey has a judgment"
             lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
+            abilities = unit_abilities(
+                survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
+            )
             surveyed = stage_data(
                 judgment,
                 survey.details,
@@ -221,6 +224,7 @@ class StagePlanController:
                 setup.app_version,
                 setup.code_version,
                 lists,
+                abilities,
             )
             self._settle(setup, surveyed)
             return entry, None

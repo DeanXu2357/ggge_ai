@@ -6,8 +6,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.skill_texts import unit_lists
+from ggge_ai_2.agent.stage_survey import UnitAbilities
+from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
 from ggge_ai_2.belief.contract import (
+    AbilityCard,
+    AbilityChip,
+    AbilityEntry,
+    ChipKind,
+    MechPropertyRow,
     DamageType,
     GridMark,
     RangeGrid,
@@ -17,6 +23,7 @@ from ggge_ai_2.belief.contract import (
     WeaponCategory,
     WeaponInfo,
 )
+from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedSkill, SurveyedWeapon
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.textreader.contract import TextKind
@@ -146,3 +153,109 @@ def test_a_section_that_shows_only_none_is_not_read(tmp_path: Path) -> None:
     lists = found[(0, 0)]
     assert lists is not None and lists[0][0].limit == ("無",)
     assert len(reader.kinds) == 2
+
+
+ICON = np.full((40, 40, 3), 90, np.uint8)
+
+
+def card(
+    name: int, entries: tuple[AbilityEntry, ...], level: int | None, group: bool
+) -> AbilityCard:
+    return AbilityCard(None, 0, 100, level, group, crop(name), ICON, entries)
+
+
+ABILITIES = SurveyedAbilities(
+    mech_abilities=(
+        card(10, (AbilityEntry(AbilityChip(ChipKind.SERIES, crop(11)), crop(12)),), 3, False),
+    ),
+    pilot_abilities=(
+        card(
+            20,
+            (
+                AbilityEntry(None, crop(21)),
+                AbilityEntry(AbilityChip(ChipKind.TAG, crop(22)), crop(23)),
+                AbilityEntry(AbilityChip(None, crop(24)), crop(25)),
+            ),
+            None,
+            True,
+        ),
+    ),
+    optional_parts=(card(30, (AbilityEntry(None, crop(31)),), None, False),),
+)
+PROPERTIES = (MechPropertyRow(0, 80, ICON, crop(40), crop(41)),)
+ABILITY_TEXTS: dict[int, tuple[str, ...] | None] = {
+    10: ("新人類",),
+    11: ("SERIES", "機動戰士V鋼彈"),
+    12: ("命中率提升10%",),
+    20: ("EX角色能力",),
+    21: ("攻擊力提升",),
+    22: ("TAG", "神聖軍事同盟"),
+    23: ("防禦力提升",),
+    24: ("TAG 地球聯邦軍(宇宙世紀)",),
+    25: None,
+    30: ("磁力覆膜",),
+    31: ("機動性提升5",),
+    40: ("I力場",),
+    41: ("光束傷害減輕",),
+}
+
+
+def test_each_ability_part_and_property_gets_its_text_and_its_files(tmp_path: Path) -> None:
+    reader = FakeReader(ABILITY_TEXTS)
+
+    found = unit_abilities(
+        {(3, 4): ABILITIES}, {(3, 4): PROPERTIES}, reader, tmp_path, Path("crops")
+    )
+
+    unit = found[(3, 4)]
+    assert unit.mech_abilities is not None and unit.pilot_abilities is not None
+    (mech,) = unit.mech_abilities
+    assert (mech.name, mech.level, mech.group) == (("新人類",), 3, False)
+    assert mech.entries == (
+        stage.StageAbilityEntry(
+            stage.StageChip(stage.ChipKind.SERIES, "SERIES", "機動戰士V鋼彈"), ("命中率提升10%",)
+        ),
+    )
+    (group,) = unit.pilot_abilities
+    assert (group.name, group.level, group.group) == (("EX角色能力",), None, True)
+    assert group.entries == (
+        stage.StageAbilityEntry(None, ("攻擊力提升",)),
+        stage.StageAbilityEntry(
+            stage.StageChip(stage.ChipKind.TAG, "TAG", "神聖軍事同盟"), ("防禦力提升",)
+        ),
+        stage.StageAbilityEntry(stage.StageChip(None, None, None), None),
+    )
+    assert unit.optional_parts is not None
+    (part,) = unit.optional_parts
+    assert (part.name, part.description) == (("磁力覆膜",), ("機動性提升5",))
+    assert set(part.crops) == {"icon", "name", "entry0-lines"}
+    assert unit.mech_properties is not None
+    (prop,) = unit.mech_properties
+    assert (prop.name, prop.description) == (("I力場",), ("光束傷害減輕",))
+    assert set(group.crops) == {
+        "icon",
+        "name",
+        "entry0-lines",
+        "entry1-chip",
+        "entry1-lines",
+        "entry2-chip",
+        "entry2-lines",
+    }
+    assert group.crops["entry1-chip"] == "crops/unit-3-4-pilotability0-entry1-chip.png"
+    assert prop.crops["icon"] == "crops/unit-3-4-property0-icon.png"
+    for item in (mech, group, part, prop):
+        assert all((tmp_path / path).is_file() for path in item.crops.values())
+    assert reader.kinds.count(TextKind.CHIP) == 3
+
+
+def test_an_unread_list_stays_none_and_an_empty_list_stays_empty(tmp_path: Path) -> None:
+    found = unit_abilities(
+        {(3, 4): None, (5, 6): SurveyedAbilities((), (), ())},
+        {(5, 6): None},
+        FakeReader(ABILITY_TEXTS),
+        tmp_path,
+        Path("crops"),
+    )
+
+    assert found[(3, 4)] == UnitAbilities(None, None, None, None)
+    assert found[(5, 6)] == UnitAbilities((), (), (), None)

@@ -448,3 +448,19 @@ def test_a_finished_survey_saves_the_lists_with_the_read_text_and_the_crops(tmp_
     (skill,) = detail.pilot_skills
     assert (skill.name, skill.level, skill.sp) == (("射程增幅",), 1, 5)
     assert all((tmp_path / path).is_file() for path in skill.crops.values())
+
+
+def test_a_finished_survey_saves_the_ability_lists_and_the_mech_properties(tmp_path: Path):
+    store = MockStageStore()
+    setup = replace(
+        survey(store, board()), text_reader=ConstantReader(("新人類",)), run_dir=tmp_path
+    )
+    previous, belief = surveyed_plan(setup)
+
+    controller(setup).think(belief, [previous])
+
+    saved = store.load(STAGE, APP_VERSION)
+    assert saved is not None
+    detail = saved.units[0].detail
+    assert (detail.mech_abilities, detail.pilot_abilities, detail.optional_parts) == ((), (), ())
+    assert detail.mech_properties == ()
