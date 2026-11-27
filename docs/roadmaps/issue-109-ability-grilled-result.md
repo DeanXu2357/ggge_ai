@@ -159,7 +159,7 @@
 2. uisim 與 screen model：`unit_detail_ability__scroll`、`unit_detail_summary__mech_property`、
    `mech_property_list_in_unit_detail`。
 3. 判讀：「能力、OP」清單的元素讀數、「裝置一覽」讀數、「裝置」格判斷、標籤模板。
-4. belief 傳遞與組卡（`belief/ability_cards.py`）。
+4. belief 傳遞與組卡（`planner/ability_cards.py`）。
 5. planner：「裝置一覽」走訪、「能力、OP」捲動與合併、頂端規則（`planner/ability_survey.py`）。
 6. 存檔：`UnitDetail` 的四份清單與 migration `0012`（JSONB 欄位）。
 7. agent 層 LLM 批次與 `TextKind.CHIP`；簡體字檢查補上能力文字用到的字。
@@ -215,8 +215,7 @@
   外框角也出現在其他同框的視窗，由標題區分。
 - `unit_detail_summary__mech_property` 與「裝置一覽」「關閉」的 deadline 是 3.0 秒，與武裝卡相同。代價：
   視窗開得慢時比 15 秒的按鈕早判定失敗。
-- 組卡函式只放在 belief（`belief/ability_cards.py`），parser 只回報元素：belief 不能 import parser，而
-  組卡只有 planner 用。
+- 組卡函式放在 planner（`planner/ability_cards.py`），parser 只回報元素：組卡只有 planner 用。
 - 往上捲回頂端：沿用 `unit_detail_ability__scroll`，把滑動的起點與終點對調。位移用
   `list_shift(本幀, 前一幀)` 取負值量，因為 `list_shift` 只找得到內容往上移的大位移。捲動上限 30 次
   包含往上捲；往上捲到上限還沒到頂，清單記為未讀。

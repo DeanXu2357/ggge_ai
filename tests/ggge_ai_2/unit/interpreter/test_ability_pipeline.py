@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from ggge_ai_2.belief.ability_cards import ability_cards
+from ggge_ai_2.planner.ability_cards import ability_cards
 
 from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
 from ggge_ai_2.belief.contract import AbilityList, AbilitySection, UnitDetailReading

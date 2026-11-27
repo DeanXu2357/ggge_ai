@@ -6,7 +6,7 @@ from typing import ClassVar, TypeVar
 
 import numpy as np
 
-from ggge_ai_2.belief.ability_cards import ability_cards
+from ggge_ai_2.planner.ability_cards import ability_cards
 from ggge_ai_2.belief.contract import (
     AbilityCard,
     AbilityHeader,
