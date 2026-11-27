@@ -268,6 +268,7 @@ class GridMark(StrEnum):
     EFFECT = "effect"
     USE = "use"
     SELECT = "select"
+    MOVE = "move"
 
 
 @dataclass(frozen=True)

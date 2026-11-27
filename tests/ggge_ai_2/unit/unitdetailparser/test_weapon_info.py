@@ -63,7 +63,13 @@ def test_cuts_a_crop_for_each_text_section_that_the_page_shows(case: ReadingCase
     assert (info.core is not None) == (ruled["core"] is not None)
 
 
-MARKS = {"U": GridMark.USE, "S": GridMark.SELECT, "R": GridMark.RANGE, "E": GridMark.EFFECT}
+MARKS = {
+    "U": GridMark.USE,
+    "S": GridMark.SELECT,
+    "R": GridMark.RANGE,
+    "E": GridMark.EFFECT,
+    "M": GridMark.MOVE,
+}
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])

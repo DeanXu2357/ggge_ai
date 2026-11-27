@@ -228,8 +228,9 @@ come from device runs in `data/runs/` and from device screenshots in
     of `effect`, `limit` and `core`. `grid` holds the range grid: `size`,
     one text line for each row with one token for each cell (`.` for no
     mark, `U` for 使用地點, `S` for 選擇地點, `R` for the RANGE fill, `E`
-    for the 效果範圍 fill), and `origin`, the (column, row) of the selected
-    使用地點.
+    for the 效果範圍 fill, `M` for the move path: the light chevrons on the
+    效果範圍 fill of a weapon that moves the unit after it is used), and
+    `origin`, the (column, row) of the selected 使用地點.
 
 ## Later work
 

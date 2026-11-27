@@ -83,9 +83,12 @@ CELL_INSET = 0.15
 # lighter than FILL_LIGHT in their brightest channel.
 ICON_DARK = 160
 FILL_LIGHT = 170
-# The path of a charge weapon is a lighter cyan, about (251, 245, 188). The legend names no
-# fifth fill, so the lighter cyan counts as 效果範圍. An empty cell has a red channel above 200.
+# The 效果範圍 fill is cyan, about (250, 240, 125). An empty cell has a red channel above 200.
 EFFECT_RED = 200
+# The chevrons of a move path are a lighter cyan, about (251, 245, 188), on the 效果範圍 fill.
+# They cover about half of a path cell.
+MOVE_RED = 160
+MOVE_SHARE = 0.2
 ICON_SHARE = 0.04
 ICON_SIZE = 24
 ICON_SCORE = 0.5
@@ -320,6 +323,8 @@ def read_grid(image: np.ndarray, dx: int) -> RangeGrid | None:
             fill = _fill(cell)
             if fill is not None:
                 marks.add(fill)
+            if fill is GridMark.EFFECT and _moves(cell):
+                marks.add(GridMark.MOVE)
             icon = _icon(cell, icons)
             if icon is not None:
                 marks.add(icon)
@@ -352,6 +357,12 @@ def _fill(cell: np.ndarray) -> GridMark | None:
     if blue - red > 70 and green < 170:
         return GridMark.RANGE
     return None
+
+
+def _moves(cell: np.ndarray) -> bool:
+    blue, green, red = cell[..., 0], cell[..., 1], cell[..., 2]
+    path = (blue > 200) & (green > 200) & (red >= MOVE_RED) & (red < EFFECT_RED)
+    return bool(path.mean() >= MOVE_SHARE)
 
 
 def _icon(cell: np.ndarray, icons: dict[str, np.ndarray]) -> GridMark | None:

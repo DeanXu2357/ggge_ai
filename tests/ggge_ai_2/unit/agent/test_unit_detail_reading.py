@@ -2,7 +2,9 @@ import numpy as np
 
 from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
 from ggge_ai_2.belief import contract as belief
+from ggge_ai_2.interpreter.contract import SeenGridMark
 from ggge_ai_2.interpreter.seen_unit_detail import seen_unit_detail
+from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.unitdetailparser import contract as parsed
 
 
@@ -119,3 +121,11 @@ def test_the_weapon_info_comes_back_whole_and_keeps_its_images() -> None:
     )
     assert got.name.image is crops[0] and got.effect.image is crops[1]
     assert got.limit is not None and got.limit.image is crops[3]
+
+
+def test_every_layer_has_every_grid_mark() -> None:
+    values = {mark.value for mark in parsed.GridMark}
+
+    assert {mark.value for mark in SeenGridMark} == values
+    assert {mark.value for mark in belief.GridMark} == values
+    assert {mark.value for mark in stage.GridMark} == values

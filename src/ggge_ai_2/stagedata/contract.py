@@ -129,6 +129,7 @@ class GridMark(StrEnum):
     EFFECT = "effect"
     USE = "use"
     SELECT = "select"
+    MOVE = "move"
 
 
 # The range grid of '武裝詳情' as the page draws it. A cell is (column, row) from the top-left

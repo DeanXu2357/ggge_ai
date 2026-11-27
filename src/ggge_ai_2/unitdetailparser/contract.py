@@ -163,6 +163,9 @@ class GridMark(StrEnum):
     # others) and the 選擇地點 (an X in a diamond).
     USE = "use"
     SELECT = "select"
+    # The path of a weapon that moves the unit after it is used: a light chevron on the
+    # 效果範圍 fill. The legend does not show this mark.
+    MOVE = "move"
 
 
 # A cell of the range grid is (column, row); (0, 0) is the top-left cell.
