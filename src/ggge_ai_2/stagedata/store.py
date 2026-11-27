@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import fields
 from types import TracebackType
 from typing import Any, cast
@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
+    ChipKind,
     DamageType,
     Faction,
     GridMark,
@@ -28,9 +29,13 @@ from ggge_ai_2.stagedata.contract import (
     PilotParameters,
     PilotState,
     RangeGrid,
+    StageAbility,
+    StageAbilityEntry,
     StageCell,
+    StageChip,
     StageData,
     StageSkill,
+    StageTextItem,
     StageUnit,
     StageWeapon,
     Terrain,
@@ -73,7 +78,15 @@ DETAIL_COLUMNS = (
         for part in ("total", "bonus")
     ),
 )
-LIST_COLUMNS = ("weapons", "mech_skills", "pilot_skills")
+LIST_COLUMNS = (
+    "weapons",
+    "mech_skills",
+    "pilot_skills",
+    "mech_abilities",
+    "pilot_abilities",
+    "optional_parts",
+    "mech_properties",
+)
 KEY = "stage_id = %s AND stage_app_version = %s"
 
 
@@ -238,14 +251,21 @@ def _parameter_values(
 
 
 def _list_row(detail: UnitDetail) -> tuple[Jsonb | None, ...]:
-    return (
-        None if detail.weapons is None else Jsonb([_weapon_json(item) for item in detail.weapons]),
-        None
-        if detail.mech_skills is None
-        else Jsonb([_skill_json(item) for item in detail.mech_skills]),
-        None
-        if detail.pilot_skills is None
-        else Jsonb([_skill_json(item) for item in detail.pilot_skills]),
+    writers: dict[str, Callable[[Any], dict[str, object]]] = {
+        "weapons": _weapon_json,
+        "mech_skills": _skill_json,
+        "pilot_skills": _skill_json,
+        "mech_abilities": _ability_json,
+        "pilot_abilities": _ability_json,
+        "optional_parts": _text_item_json,
+        "mech_properties": _text_item_json,
+    }
+    items: dict[str, tuple[object, ...] | None] = {
+        column: getattr(detail, column) for column in LIST_COLUMNS
+    }
+    return tuple(
+        None if value is None else Jsonb([writers[column](item) for item in value])
+        for column, value in items.items()
     )
 
 
@@ -299,6 +319,36 @@ def _skill_json(skill: StageSkill) -> dict[str, object]:
     }
 
 
+def _ability_json(ability: StageAbility) -> dict[str, object]:
+    return {
+        "name": _text_json(ability.name),
+        "level": ability.level,
+        "group": ability.group,
+        "entries": [
+            {
+                "chip": None
+                if entry.chip is None
+                else {
+                    "kind": None if entry.chip.kind is None else entry.chip.kind.value,
+                    "label": entry.chip.label,
+                    "text": entry.chip.text,
+                },
+                "lines": _text_json(entry.lines),
+            }
+            for entry in ability.entries
+        ],
+        "crops": dict(ability.crops),
+    }
+
+
+def _text_item_json(item: StageTextItem) -> dict[str, object]:
+    return {
+        "name": _text_json(item.name),
+        "description": _text_json(item.description),
+        "crops": dict(item.crops),
+    }
+
+
 def _text(value: object) -> tuple[str, ...] | None:
     return None if value is None else tuple(str(line) for line in cast(list[object], value))
 
@@ -349,17 +399,49 @@ def _skill(item: dict[str, Any]) -> StageSkill:
     )
 
 
-def _lists(
-    values: Sequence[object],
-) -> tuple[
-    tuple[StageWeapon, ...] | None, tuple[StageSkill, ...] | None, tuple[StageSkill, ...] | None
-]:
-    weapons, mech, pilot = (cast(list[dict[str, Any]] | None, value) for value in values)
-    return (
-        None if weapons is None else tuple(_weapon(item) for item in weapons),
-        None if mech is None else tuple(_skill(item) for item in mech),
-        None if pilot is None else tuple(_skill(item) for item in pilot),
+def _chip(item: dict[str, Any] | None) -> StageChip | None:
+    if item is None:
+        return None
+    kind = item["kind"]
+    return StageChip(None if kind is None else ChipKind(kind), item["label"], item["text"])
+
+
+def _ability(item: dict[str, Any]) -> StageAbility:
+    return StageAbility(
+        name=_text(item["name"]),
+        level=item["level"],
+        group=item["group"],
+        entries=tuple(
+            StageAbilityEntry(_chip(entry["chip"]), _text(entry["lines"]))
+            for entry in item["entries"]
+        ),
+        crops=dict(item["crops"]),
     )
+
+
+def _text_item(item: dict[str, Any]) -> StageTextItem:
+    return StageTextItem(
+        name=_text(item["name"]),
+        description=_text(item["description"]),
+        crops=dict(item["crops"]),
+    )
+
+
+def _lists(values: Sequence[object]) -> dict[str, Any]:
+    readers: dict[str, Callable[[dict[str, Any]], object]] = {
+        "weapons": _weapon,
+        "mech_skills": _skill,
+        "pilot_skills": _skill,
+        "mech_abilities": _ability,
+        "pilot_abilities": _ability,
+        "optional_parts": _text_item,
+        "mech_properties": _text_item,
+    }
+    lists: dict[str, Any] = {}
+    for column, value in zip(LIST_COLUMNS, values, strict=True):
+        items = cast(list[dict[str, Any]] | None, value)
+        lists[column] = None if items is None else tuple(readers[column](item) for item in items)
+    return lists
 
 
 def _detail(values: Sequence[object]) -> UnitDetail:
@@ -375,7 +457,6 @@ def _detail(values: Sequence[object]) -> UnitDetail:
         }
 
     state = named["pilot_condition_state"]
-    weapons, mech_skills, pilot_skills = _lists(values[len(DETAIL_COLUMNS) :])
     return UnitDetail(
         total_power=number("total_power"),
         mech_condition=MechCondition(
@@ -395,9 +476,7 @@ def _detail(values: Sequence[object]) -> UnitDetail:
         pilot_parameters=PilotParameters(
             number("pilot_parameters_level"), **parameters("pilot_parameters", PILOT_PARAMETERS)
         ),
-        weapons=weapons,
-        mech_skills=mech_skills,
-        pilot_skills=pilot_skills,
+        **_lists(values[len(DETAIL_COLUMNS) :]),
     )
 
 
