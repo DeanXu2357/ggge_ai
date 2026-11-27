@@ -172,3 +172,37 @@ def load_image(case: Case) -> np.ndarray:
     if image is None:
         raise FileNotFoundError(path)
     return np.asarray(image)
+
+
+DATA = LABELED.parent
+DRAFTED_CASES = DATA / "drafted" / "cases.jsonl"
+
+
+@dataclass(frozen=True)
+class DraftedCase:
+    """A case that Claude drafted and the user did not rule yet (data/drafted/README.md)."""
+
+    id: str
+    frame: str
+    screen: str
+
+
+@functools.cache
+def drafted_cases() -> tuple[DraftedCase, ...]:
+    if not DRAFTED_CASES.exists():
+        return ()
+    rows = [
+        json.loads(line) for line in DRAFTED_CASES.read_text(encoding="utf-8").splitlines() if line
+    ]
+    return tuple(
+        DraftedCase(id=str(row["id"]), frame=str(row["frame"]), screen=str(row["screen"]))
+        for row in rows
+    )
+
+
+def load_drafted_image(case: DraftedCase) -> np.ndarray:
+    path = DATA / case.frame
+    image = cv2.imread(str(path))
+    if image is None:
+        raise FileNotFoundError(path)
+    return np.asarray(image)
