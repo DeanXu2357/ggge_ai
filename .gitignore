@@ -15,7 +15,6 @@ assets/screenshots/
 assets/run-shots/
 data/*
 !data/labeled/
-!data/drafted/
 .claude/*
 !.claude/settings.json
 !.claude/agents/

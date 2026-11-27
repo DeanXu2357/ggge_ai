@@ -7,21 +7,21 @@ import pytest
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock, WeaponSkillList
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
-from tests.ggge_ai_2.dataset import ReadingCase, load_reading_image, reading_cases
+from tests.ggge_ai_2.dataset import Case, cases, load_image
 
-RULED = [case for case in reading_cases() if case.weapon_skill_list is not None]
+RULED = [case for case in cases() if case.weapon_skill_list is not None]
 # The card edges come from the shadow under each card, so a reading can differ by a few rows.
 ROWS = 4
 
 
-def _read(case: ReadingCase) -> tuple[WeaponSkillList, tuple[str, ...]]:
-    frame = Frame(load_reading_image(case), captured_at=0.0, seq=0)
+def _read(case: Case) -> tuple[WeaponSkillList, tuple[str, ...]]:
+    frame = Frame(load_image(case), captured_at=0.0, seq=0)
     reading = OpenCvUnitDetailParser().parse(frame, frozenset({ReadingBlock.WEAPON_SKILL_LIST}))
     assert reading.weapon_skill_list is not None
     return reading.weapon_skill_list, reading.unmatched
 
 
-def _ruling(case: ReadingCase) -> dict[str, Any]:
+def _ruling(case: Case) -> dict[str, Any]:
     assert case.weapon_skill_list is not None
     return case.weapon_skill_list
 
@@ -31,7 +31,7 @@ def _near(read: int, ruled: int) -> bool:
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_reads_the_whole_headers(case: ReadingCase) -> None:
+def test_reads_the_whole_headers(case: Case) -> None:
     listing, _ = _read(case)
 
     ruled = _ruling(case)["headers"]
@@ -42,7 +42,7 @@ def test_reads_the_whole_headers(case: ReadingCase) -> None:
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_reads_the_numbers_of_the_whole_weapon_cards(case: ReadingCase) -> None:
+def test_reads_the_numbers_of_the_whole_weapon_cards(case: Case) -> None:
     listing, unmatched = _read(case)
 
     ruled = _ruling(case)["weapons"]
@@ -57,7 +57,7 @@ def test_reads_the_numbers_of_the_whole_weapon_cards(case: ReadingCase) -> None:
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_reads_the_level_and_sp_of_the_whole_skill_cards(case: ReadingCase) -> None:
+def test_reads_the_level_and_sp_of_the_whole_skill_cards(case: Case) -> None:
     listing, unmatched = _read(case)
 
     ruled = _ruling(case)["skills"]
@@ -72,7 +72,7 @@ def test_reads_the_level_and_sp_of_the_whole_skill_cards(case: ReadingCase) -> N
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_cuts_the_name_and_the_description_of_each_skill_card(case: ReadingCase) -> None:
+def test_cuts_the_name_and_the_description_of_each_skill_card(case: Case) -> None:
     listing, _ = _read(case)
 
     for card in listing.skills:

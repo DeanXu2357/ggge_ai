@@ -7,32 +7,26 @@ import pytest
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import GridMark, ReadingBlock, WeaponInfoReading
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
-from tests.ggge_ai_2.dataset import (
-    ReadingCase,
-    cases,
-    reading_cases,
-    load_reading_image,
-    load_image,
-)
+from tests.ggge_ai_2.dataset import Case, cases, load_image
 
-RULED = [case for case in reading_cases() if case.weapon_info is not None]
+RULED = [case for case in cases() if case.weapon_info is not None]
 NUMBERS = ("level", "ex", "range", "power", "en", "hit", "critical", "ammo", "target")
 
 
-def _read(case: ReadingCase) -> tuple[WeaponInfoReading, tuple[str, ...]]:
-    frame = Frame(load_reading_image(case), captured_at=0.0, seq=0)
+def _read(case: Case) -> tuple[WeaponInfoReading, tuple[str, ...]]:
+    frame = Frame(load_image(case), captured_at=0.0, seq=0)
     reading = OpenCvUnitDetailParser().parse(frame, frozenset({ReadingBlock.WEAPON_INFO}))
     assert reading.weapon_info is not None
     return reading.weapon_info, reading.unmatched
 
 
-def _ruling(case: ReadingCase) -> dict[str, Any]:
+def _ruling(case: Case) -> dict[str, Any]:
     assert case.weapon_info is not None
     return case.weapon_info
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_reads_the_ruled_values(case: ReadingCase) -> None:
+def test_reads_the_ruled_values(case: Case) -> None:
     info, unmatched = _read(case)
 
     ruled = _ruling(case)
@@ -43,7 +37,7 @@ def test_reads_the_ruled_values(case: ReadingCase) -> None:
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_reads_the_damage_types_and_the_categories(case: ReadingCase) -> None:
+def test_reads_the_damage_types_and_the_categories(case: Case) -> None:
     info, _ = _read(case)
 
     ruled = _ruling(case)
@@ -53,7 +47,7 @@ def test_reads_the_damage_types_and_the_categories(case: ReadingCase) -> None:
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_cuts_a_crop_for_each_text_section_that_the_page_shows(case: ReadingCase) -> None:
+def test_cuts_a_crop_for_each_text_section_that_the_page_shows(case: Case) -> None:
     info, _ = _read(case)
 
     ruled = _ruling(case)
@@ -73,7 +67,7 @@ MARKS = {
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_reads_the_marks_of_each_grid_cell(case: ReadingCase) -> None:
+def test_reads_the_marks_of_each_grid_cell(case: Case) -> None:
     info, _ = _read(case)
 
     ruled = _ruling(case)["grid"]
@@ -101,7 +95,7 @@ def test_finds_the_core_section_on_the_page_of_an_ssp_weapon() -> None:
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
-def test_marks_a_section_that_shows_only_none(case: ReadingCase) -> None:
+def test_marks_a_section_that_shows_only_none(case: Case) -> None:
     info, _ = _read(case)
 
     ruled = _ruling(case)

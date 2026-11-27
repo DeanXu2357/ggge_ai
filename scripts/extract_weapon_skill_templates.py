@@ -1,4 +1,4 @@
-"""Make the templates of the weapon and skill survey from the labeled and drafted cases.
+"""Make the templates of the weapon and skill survey from the labeled cases.
 
 Usage: uv run python scripts/extract_weapon_skill_templates.py data assets/templates
 
@@ -154,10 +154,6 @@ def reading_rows(data: Path) -> list[tuple[dict, Path]]:
         row = json.loads(line)
         if row.get("weapon_skill_list") is not None or row.get("weapon_info") is not None:
             found.append((row, data / "labeled" / "frames" / row["file"]))
-    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
-        if line:
-            row = json.loads(line)
-            found.append((row, data / row["frame"]))
     return found
 
 
