@@ -299,6 +299,116 @@ class WeaponInfo:
     limit: TextCrop | None
 
 
+class AbilitySection(StrEnum):
+    MECH_ABILITIES = "mech_abilities"
+    PILOT_ABILITIES = "pilot_abilities"
+    OPTIONAL_PARTS = "optional_parts"
+
+
+@dataclass(frozen=True)
+class AbilityHeader:
+    section: AbilitySection
+    # The frame row of the top of the blue bar at the left of the header.
+    top: int
+
+
+class ChipKind(StrEnum):
+    TAG = "tag"
+    SERIES = "series"
+
+
+@dataclass(frozen=True)
+class AbilityChip:
+    # None when no kind template matches the kind word.
+    kind: ChipKind | None
+    # The whole chip: the kind word and the text.
+    image: TextCrop
+
+
+@dataclass(frozen=True)
+class AbilityTitle:
+    # The top of the card and the last row of the rule under the name line.
+    top: int
+    bottom: int
+    # None when the name line shows no 'LV', as on an optional part and a group.
+    level: int | None
+    # True for a group such as 'EX角色能力': the name is the sub-heading, the icon is the
+    # pilot portrait, and each panel is one entry.
+    group: bool
+    name: TextCrop
+
+
+@dataclass(frozen=True)
+class AbilityPanel:
+    top: int
+    bottom: int
+    chip: AbilityChip | None
+    lines: TextCrop
+
+
+# An icon tile, or the pilot portrait of a group. Equality is identity: the icon is an image.
+@dataclass(frozen=True, eq=False)
+class AbilityIcon:
+    top: int
+    bottom: int
+    image: np.ndarray
+
+
+# The list of the '能力、OP' tab as one frame shows it: only the elements that the frame shows
+# whole. A group card is taller than the list area, so 'ability_cards' assembles the cards
+# from the elements of several frames. Equality is identity: the view is an image.
+@dataclass(frozen=True, eq=False)
+class AbilityList:
+    headers: tuple[AbilityHeader, ...]
+    # The sections that show only a centered '無'.
+    none: tuple[AbilitySection, ...]
+    titles: tuple[AbilityTitle, ...]
+    panels: tuple[AbilityPanel, ...]
+    icons: tuple[AbilityIcon, ...]
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
+@dataclass(frozen=True)
+class AbilityEntry:
+    chip: AbilityChip | None
+    lines: TextCrop
+
+
+# One mech ability, pilot ability or optional part. Equality is identity: the icon is an
+# image.
+@dataclass(frozen=True, eq=False)
+class AbilityCard:
+    # None when no header stands above the card.
+    section: AbilitySection | None
+    top: int
+    bottom: int
+    level: int | None
+    group: bool
+    name: TextCrop
+    # None when no icon stands in the rows of the card.
+    icon: np.ndarray | None
+    entries: tuple[AbilityEntry, ...]
+
+
+# One mech property of the '裝置一覽' window. Equality is identity: the icon is an image.
+@dataclass(frozen=True, eq=False)
+class MechPropertyRow:
+    top: int
+    bottom: int
+    icon: np.ndarray
+    name: TextCrop
+    description: TextCrop
+
+
+@dataclass(frozen=True)
+class MechPropertyList:
+    # Only the rows that the frame shows whole.
+    rows: tuple[MechPropertyRow, ...]
+    # True when the bottom of the list area cuts a row.
+    cut: bool
+
+
 @dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
@@ -308,6 +418,10 @@ class UnitDetailReading:
     pilot_parameters: PilotParameters | None
     weapon_skill_list: WeaponSkillList | None = None
     weapon_info: WeaponInfo | None = None
+    ability_list: AbilityList | None = None
+    mech_property_list: MechPropertyList | None = None
+    # True when the '裝置' slot of the summary shows an icon.
+    mech_property_slot: bool | None = None
 
 
 class DomainState(Protocol):
@@ -368,9 +482,7 @@ class Belief:
 
     def update(self, sensed: Sensed) -> Belief:
         ui = (
-            None
-            if sensed.screen is None
-            else UiState(sensed.screen, sensed.auto, sensed.unit_list)
+            None if sensed.screen is None else UiState(sensed.screen, sensed.auto, sensed.unit_list)
         )
         return replace(
             self,

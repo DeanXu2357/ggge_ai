@@ -96,6 +96,9 @@ class ModelReadingBlock(StrEnum):
     PILOT_PARAMETERS = "pilot_parameters"
     WEAPON_SKILL_LIST = "weapon_skill_list"
     WEAPON_INFO = "weapon_info"
+    ABILITY_LIST = "ability_list"
+    MECH_PROPERTY_LIST = "mech_property_list"
+    MECH_PROPERTY_SLOT = "mech_property_slot"
 
 
 @dataclass(frozen=True)

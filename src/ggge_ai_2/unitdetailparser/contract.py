@@ -235,30 +235,6 @@ class AbilityChip:
 
 
 @dataclass(frozen=True)
-class AbilityEntry:
-    # The label under the name, at the top of the description panel.
-    chip: AbilityChip | None
-    lines: TextImage
-
-
-@dataclass(frozen=True)
-class AbilityCard:
-    # None when no header stands above the card.
-    section: AbilitySection | None
-    top: int
-    bottom: int
-    # None when the name line shows no 'LV', as on an optional part and a group.
-    level: int | None
-    # True for a group such as 'EX角色能力': the name is the sub-heading, the icon is the
-    # pilot portrait, and each effect panel is one entry.
-    group: bool
-    name: TextImage
-    # None when no icon stands in the rows of the card.
-    icon: np.ndarray | None
-    entries: tuple[AbilityEntry, ...]
-
-
-@dataclass(frozen=True)
 class AbilityTitle:
     # The top of the card and the last row of the rule under the name line.
     top: int
@@ -289,7 +265,7 @@ class AbilityIcon:
 @dataclass(frozen=True)
 class AbilityList:
     # Only the elements that the frame shows whole. A group card is taller than the list
-    # area, so the frame gives elements, and 'ability_cards' assembles the cards.
+    # area, so the frame gives elements, and the belief assembles the cards.
     headers: tuple[AbilityHeader, ...]
     # The sections that show only a centered '無'.
     none: tuple[AbilitySection, ...]

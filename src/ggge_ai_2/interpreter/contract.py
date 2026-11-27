@@ -351,6 +351,82 @@ class SeenWeaponInfo:
     limit: SeenText | None
 
 
+class SeenAbilitySection(StrEnum):
+    MECH_ABILITIES = "mech_abilities"
+    PILOT_ABILITIES = "pilot_abilities"
+    OPTIONAL_PARTS = "optional_parts"
+
+
+@dataclass(frozen=True)
+class SeenAbilityHeader:
+    section: SeenAbilitySection
+    top: int
+
+
+class SeenChipKind(StrEnum):
+    TAG = "tag"
+    SERIES = "series"
+
+
+@dataclass(frozen=True)
+class SeenAbilityChip:
+    kind: SeenChipKind | None
+    image: SeenText
+
+
+@dataclass(frozen=True)
+class SeenAbilityTitle:
+    top: int
+    bottom: int
+    level: int | None
+    group: bool
+    name: SeenText
+
+
+@dataclass(frozen=True)
+class SeenAbilityPanel:
+    top: int
+    bottom: int
+    chip: SeenAbilityChip | None
+    lines: SeenText
+
+
+# Equality is identity: the icon is an image.
+@dataclass(frozen=True, eq=False)
+class SeenAbilityIcon:
+    top: int
+    bottom: int
+    image: np.ndarray
+
+
+# The list of the '能力、OP' tab as one frame shows it. Equality is identity: the view is an
+# image.
+@dataclass(frozen=True, eq=False)
+class SeenAbilityList:
+    headers: tuple[SeenAbilityHeader, ...]
+    none: tuple[SeenAbilitySection, ...]
+    titles: tuple[SeenAbilityTitle, ...]
+    panels: tuple[SeenAbilityPanel, ...]
+    icons: tuple[SeenAbilityIcon, ...]
+    view: np.ndarray
+
+
+# Equality is identity: the icon is an image.
+@dataclass(frozen=True, eq=False)
+class SeenMechPropertyRow:
+    top: int
+    bottom: int
+    icon: np.ndarray
+    name: SeenText
+    description: SeenText
+
+
+@dataclass(frozen=True)
+class SeenMechPropertyList:
+    rows: tuple[SeenMechPropertyRow, ...]
+    cut: bool
+
+
 @dataclass(frozen=True)
 class SeenUnitDetail:
     total_power: int | None = None
@@ -360,6 +436,9 @@ class SeenUnitDetail:
     pilot_parameters: SeenPilotParameters | None = None
     weapon_skill_list: SeenWeaponSkillList | None = None
     weapon_info: SeenWeaponInfo | None = None
+    ability_list: SeenAbilityList | None = None
+    mech_property_list: SeenMechPropertyList | None = None
+    mech_property_slot: bool | None = None
 
 
 @dataclass(frozen=True)

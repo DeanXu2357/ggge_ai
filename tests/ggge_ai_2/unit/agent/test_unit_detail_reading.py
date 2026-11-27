@@ -129,3 +129,58 @@ def test_every_layer_has_every_grid_mark() -> None:
     assert {mark.value for mark in SeenGridMark} == values
     assert {mark.value for mark in belief.GridMark} == values
     assert {mark.value for mark in stage.GridMark} == values
+
+
+def test_the_ability_list_comes_back_whole_and_keeps_its_images() -> None:
+    name, lines, chip, icon, view = (np.zeros((30, 80, 3)) for _ in range(5))
+    listing = parsed.AbilityList(
+        headers=(parsed.AbilityHeader(parsed.AbilitySection.MECH_ABILITIES, 243),),
+        none=(parsed.AbilitySection.OPTIONAL_PARTS,),
+        titles=(parsed.AbilityTitle(293, 349, 3, False, parsed.TextImage(name)),),
+        panels=(
+            parsed.AbilityPanel(
+                366,
+                520,
+                parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),
+                parsed.TextImage(lines),
+            ),
+        ),
+        icons=(parsed.AbilityIcon(305, 405, icon),),
+        view=view,
+    )
+
+    read = unit_detail_reading(seen_unit_detail(_empty_reading(ability_list=listing)))
+
+    got = read.ability_list
+    assert got is not None
+    assert got.headers == (belief.AbilityHeader(belief.AbilitySection.MECH_ABILITIES, 243),)
+    assert got.none == (belief.AbilitySection.OPTIONAL_PARTS,)
+    (title,) = got.titles
+    assert (title.top, title.bottom, title.level, title.group) == (293, 349, 3, False)
+    assert title.name.image is name
+    (panel,) = got.panels
+    assert panel.chip is not None and panel.chip.kind is belief.ChipKind.TAG
+    assert panel.chip.image.image is chip and panel.lines.image is lines
+    (tile,) = got.icons
+    assert (tile.top, tile.bottom) == (305, 405) and tile.image is icon
+    assert got.view is view
+
+
+def test_the_mech_property_list_and_the_slot_come_back_whole() -> None:
+    icon, name, text = (np.zeros((30, 80, 3)) for _ in range(3))
+    listing = parsed.MechPropertyList(
+        rows=(
+            parsed.MechPropertyRow(160, 383, icon, parsed.TextImage(name), parsed.TextImage(text)),
+        ),
+        cut=True,
+    )
+
+    read = unit_detail_reading(
+        seen_unit_detail(_empty_reading(mech_property_list=listing, mech_property_slot=True))
+    )
+
+    assert read.mech_property_slot is True
+    assert read.mech_property_list is not None and read.mech_property_list.cut is True
+    (row,) = read.mech_property_list.rows
+    assert (row.top, row.bottom) == (160, 383) and row.icon is icon
+    assert row.name.image is name and row.description.image is text

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -12,11 +11,9 @@ from ggge_ai_2.planner.weapon_skill_survey import list_shift
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.ability_list import (
     _chip,  # pyright: ignore[reportPrivateUsage]
-    ability_cards,
 )
 from ggge_ai_2.unitdetailparser.contract import (
     AbilityList,
-    AbilitySection,
     BlocksNotShown,
     ChipKind,
     ReadingBlock,
@@ -107,69 +104,6 @@ def test_cuts_the_name_the_icon_and_the_lines(case: DraftedCase) -> None:
 
 def _views() -> list[np.ndarray]:
     return [_read(_case(f"ability_{index}"))[0].view for index in range(len(SHIFTS) + 1)]
-
-
-def _merged(elements: list[tuple[int, Any]]) -> list[Any]:
-    """Keep one element of each list top. The planner step writes the real merge."""
-    kept: list[tuple[int, Any]] = []
-    for top, element in sorted(elements, key=lambda item: item[0]):
-        if not kept or top - kept[-1][0] > SHIFT_ROWS:
-            kept.append((top, element))
-    return [element for _, element in kept]
-
-
-def _shifted(element: Any, offset: int) -> Any:
-    if hasattr(element, "bottom"):
-        return replace(element, top=element.top + offset, bottom=element.bottom + offset)
-    return replace(element, top=element.top + offset)
-
-
-def test_the_elements_of_all_frames_give_the_whole_list() -> None:
-    views = _views()
-    offsets = [0]
-    for previous, current in zip(views, views[1:]):
-        shift = list_shift(previous, current)
-        assert shift is not None
-        offsets.append(offsets[-1] + shift)
-    listings = [_read(_case(f"ability_{index}"))[0] for index in range(len(views))]
-
-    def gather(kind: str) -> list[Any]:
-        return _merged(
-            [
-                (element.top + offset, _shifted(element, offset))
-                for listing, offset in zip(listings, offsets, strict=True)
-                for element in getattr(listing, kind)
-            ]
-        )
-
-    cards = ability_cards(
-        gather("headers"), [], gather("titles"), gather("panels"), gather("icons")
-    )
-
-    def summary(section: AbilitySection) -> list[tuple[int | None, bool, list[str | None]]]:
-        return [
-            (
-                card.level,
-                card.group,
-                [e.chip and e.chip.kind and e.chip.kind.value for e in card.entries],
-            )
-            for card in cards[section]
-        ]
-
-    assert set(cards) == set(AbilitySection)
-    assert summary(AbilitySection.MECH_ABILITIES) == [
-        (3, False, [None]),
-        (3, False, [None]),
-        (2, False, [None]),
-    ]
-    assert summary(AbilitySection.PILOT_ABILITIES) == [
-        (4, False, [None]),
-        (5, False, ["series"]),
-        (None, True, [None, "tag", "tag"]),
-        (1, False, [None]),
-    ]
-    assert summary(AbilitySection.OPTIONAL_PARTS) == [(None, False, [None])]
-    assert [card.icon is not None for found in cards.values() for card in found] == [True] * 8
 
 
 @pytest.mark.parametrize(
