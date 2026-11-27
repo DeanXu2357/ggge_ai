@@ -12,6 +12,7 @@ from ggge_ai_2.belief.contract import (
     CellReading,
     MapReading,
     MechParameters,
+    MechPropertyRow,
     NameTemplate,
     PanelIcon,
     ParameterKind,
@@ -41,6 +42,7 @@ from ggge_ai_2.mapgeom.contract import (
     ViewPhase,
     ViewUnit,
 )
+from ggge_ai_2.planner.ability_survey import AbilitySurvey, ScrollUp, SurveyedAbilities
 from ggge_ai_2.planner.weapon_skill_survey import (
     ListDone,
     ListSurvey,
@@ -66,13 +68,16 @@ SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
 # Every tab shows the same left column. The '武裝、技能' tab also holds the list.
 DETAIL_TAB = UiScreen.UNIT_DETAIL_ACTION
 WEAPON_INFO = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
+ABILITY_TAB = UiScreen.UNIT_DETAIL_ABILITY
+MECH_PROPERTY = UiScreen.MECH_PROPERTY_LIST_IN_UNIT_DETAIL
 DETAIL_PAGES = frozenset(
     {
         SUMMARY,
         DETAIL_TAB,
         UiScreen.UNIT_DETAIL_STATE,
-        UiScreen.UNIT_DETAIL_ABILITY,
+        ABILITY_TAB,
         WEAPON_INFO,
+        MECH_PROPERTY,
     }
 )
 MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
@@ -100,6 +105,8 @@ class UiAction:
     operation: Operation
     # The frame point to tap for an operation whose tap area the screen content places.
     point: ScreenPoint | None = None
+    # True to swipe from the end to the start of a swipe operation.
+    reverse: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,6 +151,10 @@ class _Visit:
     opened: bool = False
     readings: list[Sensed] = field(default_factory=lambda: list[Sensed]())
     survey: ListSurvey = field(default_factory=ListSurvey)
+    abilities: AbilitySurvey = field(default_factory=AbilitySurvey)
+    # None when the list is unread.
+    properties: tuple[MechPropertyRow, ...] | None = None
+    properties_read: bool = False
 
 
 @dataclass
@@ -198,6 +209,24 @@ class MapSyncPlanner:
     _lists: dict[MapCell, SurveyedList | None] = field(
         default_factory=lambda: dict[MapCell, SurveyedList | None](), init=False
     )
+    _abilities: dict[MapCell, SurveyedAbilities | None] = field(
+        default_factory=lambda: dict[MapCell, SurveyedAbilities | None](), init=False
+    )
+    _mech_properties: dict[MapCell, tuple[MechPropertyRow, ...] | None] = field(
+        default_factory=lambda: dict[MapCell, tuple[MechPropertyRow, ...] | None](), init=False
+    )
+
+    @property
+    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
+        """The '能力、OP' list of each unit, by the anchor cell of the unit on the finished map.
+        None when the list is unread."""
+        return self._abilities
+
+    @property
+    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
+        """The '裝置一覽' rows of each unit, by the anchor cell of the unit on the finished map.
+        None when the list is unread."""
+        return self._mech_properties
 
     @property
     def lists(self) -> Mapping[MapCell, SurveyedList | None]:
@@ -273,6 +302,12 @@ class MapSyncPlanner:
                 surveyed = visit.survey.result() if visit.survey.finished else None
                 self._lists[visit.anchor] = surveyed
                 _log_list(visit, surveyed)
+                abilities = visit.abilities.result() if visit.abilities.finished else None
+                self._abilities[visit.anchor] = abilities
+                _log_abilities(visit, abilities)
+                properties = visit.properties if visit.properties_read else None
+                self._mech_properties[visit.anchor] = properties
+                _log_properties(visit, properties)
                 self._visit = None
                 if self.finished():
                     assert self._judgment is not None, "a finished survey has a judgment"
@@ -406,6 +441,13 @@ class MapSyncPlanner:
             return Wait()
         screen = belief.ui.screen
         latest = _detail(records[-1])
+        if screen is MECH_PROPERTY:
+            listing = latest.mech_property_list
+            if listing is None:
+                return Wait()
+            visit.properties = None if listing.cut else listing.rows
+            visit.properties_read = True
+            return self._detail_move(belief, SUMMARY)
         if screen is WEAPON_INFO:
             if latest.weapon_info is None:
                 return Wait()
@@ -424,11 +466,20 @@ class MapSyncPlanner:
                         return UiAction(scroll)
                 case ListDone():
                     pass
-        summary_read = any(
-            (reading := _detail(record)).mech_condition is not None
-            and reading.pilot_condition is not None
+        if screen is ABILITY_TAB and latest.ability_list is not None:
+            visit.abilities.observe(latest.ability_list, records[-1].still.frame_seq)
+            action = visit.abilities.next()
+            if not isinstance(action, ListDone):
+                scroll = self._operation(belief, UiOperation.UNIT_DETAIL_ABILITY_SCROLL)
+                if scroll is not None:
+                    return UiAction(scroll, reverse=isinstance(action, ScrollUp))
+        summaries = [
+            reading
             for record in records
-        )
+            if (reading := _detail(record)).mech_condition is not None
+            and reading.pilot_condition is not None
+        ]
+        summary_read = bool(summaries)
         tabs = [
             record
             for record in records
@@ -439,19 +490,38 @@ class MapSyncPlanner:
             _tab_complete([_detail(record) for record in tabs])
             or still.since - tabs[0].still.since >= self.TAB_WAIT
         )
-        list_read = visit.survey.finished
-        if summary_read and tab_read and list_read:
+        weapons_read = tab_read and visit.survey.finished
+        abilities_read = visit.abilities.finished
+        if screen is SUMMARY and summary_read and not visit.properties_read:
+            slot = next(
+                (
+                    item.mech_property_slot
+                    for item in reversed(summaries)
+                    if item.mech_property_slot is not None
+                ),
+                None,
+            )
+            tap = None
+            if slot:
+                tap = self._operation(belief, UiOperation.UNIT_DETAIL_SUMMARY_MECH_PROPERTY)
+            if tap is not None:
+                return UiAction(tap)
+            visit.properties = () if slot is False else None
+            visit.properties_read = True
+        complete = summary_read and visit.properties_read and weapons_read and abilities_read
+        if complete:
             match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
                 case UiMove(operation):
                     return UiAction(operation)
                 case Unreachable() | AlreadyAtGoal():
                     return Unreachable(OVERVIEW)
+        tab_goal = ABILITY_TAB if weapons_read else DETAIL_TAB
         if screen is SUMMARY and summary_read:
-            return self._detail_move(belief, DETAIL_TAB)
-        if screen is not SUMMARY and tab_read and list_read:
+            return self._detail_move(belief, tab_goal)
+        if screen is not SUMMARY and weapons_read and abilities_read:
             return self._detail_move(belief, SUMMARY)
-        if screen is not SUMMARY and screen is not DETAIL_TAB:
-            return self._detail_move(belief, DETAIL_TAB)
+        if screen is not tab_goal and screen is not SUMMARY:
+            return self._detail_move(belief, tab_goal)
         return Wait()
 
     def _detail_move(self, belief: Belief, goal: UiScreen) -> MapSyncAction:
@@ -520,6 +590,29 @@ def _log_list(visit: _Visit, surveyed: SurveyedList | None) -> None:
             "pilot_skills": len(surveyed.pilot_skills),
         },
     )
+
+
+def _log_abilities(visit: _Visit, surveyed: SurveyedAbilities | None) -> None:
+    if surveyed is None:
+        reason = visit.abilities.failure or "the visit closed before the list end"
+        log.warning("ability list unread", extra={"anchor": visit.anchor, "reason": reason})
+        return
+    log.info(
+        "ability list",
+        extra={
+            "anchor": visit.anchor,
+            "mech_abilities": len(surveyed.mech_abilities),
+            "pilot_abilities": len(surveyed.pilot_abilities),
+            "optional_parts": len(surveyed.optional_parts),
+        },
+    )
+
+
+def _log_properties(visit: _Visit, rows: tuple[MechPropertyRow, ...] | None) -> None:
+    if rows is None:
+        log.warning("mech property list unread", extra={"anchor": visit.anchor})
+        return
+    log.info("mech property list", extra={"anchor": visit.anchor, "rows": len(rows)})
 
 
 def _in_detail(operation: Operation) -> bool:

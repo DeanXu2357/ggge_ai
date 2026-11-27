@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from ggge_ai_2.actuator.contract import Tap
+from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.ui_steps import operation_step
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.uisim.contract import (
@@ -15,6 +15,7 @@ from ggge_ai_2.uisim.contract import (
     UiGesture,
     UiScreen,
     UiState,
+    UiSwipe,
     UiTap,
 )
 from tests.ggge_ai_2.fakes.domain import FakeDomain
@@ -78,3 +79,21 @@ def test_a_point_for_a_fixed_button_is_refused() -> None:
 
     with pytest.raises(ValueError, match="no tap area"):
         operation_step(operation, belief(), sim(operation), SCREEN, (1400, 405))
+
+
+SWIPE = UiSwipe((0.5, 0.7), (0.5, 0.5), 2.0)
+
+
+def test_a_reverse_swipe_goes_from_the_end_to_the_start():
+    operation = open_prep(SWIPE, (Outcome("prep", PREP),))
+
+    step = operation_step(operation, belief(), sim(operation), SCREEN, reverse=True)
+
+    assert step.gesture == Swipe((1170, 540), (1170, 756), 2.0)
+
+
+def test_a_reverse_of_a_tap_is_an_error():
+    operation = open_prep(UiTap((0.5, 0.5)), (Outcome("prep", PREP),))
+
+    with pytest.raises(ValueError):
+        operation_step(operation, belief(), sim(operation), SCREEN, reverse=True)

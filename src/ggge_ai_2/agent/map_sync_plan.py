@@ -9,8 +9,9 @@ from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
-from ggge_ai_2.belief.contract import Belief, UnitDetailReading, ViewCell
+from ggge_ai_2.belief.contract import Belief, MechPropertyRow, UnitDetailReading, ViewCell
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
+from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.map_sync import (
     MapSyncPlanner,
     SurveyDone,
@@ -52,6 +53,14 @@ class MapSyncPlan:
     def lists(self) -> Mapping[MapCell, SurveyedList | None]:
         return self.planner.lists
 
+    @property
+    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
+        return self.planner.abilities
+
+    @property
+    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
+        return self.planner.mech_properties
+
     def finished(self) -> bool:
         return self.planner.finished()
 
@@ -63,8 +72,8 @@ class MapSyncPlan:
         match self.planner.decide(belief):
             case Wait() | SurveyDone():
                 return WAIT
-            case UiAction(operation, point):
-                return operation_step(operation, belief, self.uisim, self.screen, point)
+            case UiAction(operation, point, reverse):
+                return operation_step(operation, belief, self.uisim, self.screen, point, reverse)
             case Unreachable(goal):
                 raise UnreachableGoal(belief, goal)
             case TapEnemy(cell):

@@ -175,6 +175,7 @@ SUMMARY_PAGE = read.UnitDetailReading(
     read.PilotCondition(None, 80, 30, 40, read.PilotState.STRONG, 0, 30000, 0, 0, 0),
     None,
     None,
+    mech_property_slot=False,
 )
 TAB_PAGE = read.UnitDetailReading(
     91016,
@@ -202,18 +203,30 @@ LOCKED = MapReading(
 
 def surveyed_plan(setup: StageSurvey) -> tuple[StagePlan, Belief]:
     """Return a plan whose survey has read the unit detail of the enemy of 'board' and its
-    list to the end, and the belief on which the survey finished."""
+    lists to the end, and the belief on which the survey finished."""
     plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
     sync = plan.survey
     assert sync is not None
     tab = UiScreen.UNIT_DETAIL_ACTION
+    ability = UiScreen.UNIT_DETAIL_ABILITY
+    view = np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8)
+    abilities = read.UnitDetailReading(
+        None,
+        None,
+        None,
+        None,
+        None,
+        ability_list=read.AbilityList(
+            (read.AbilityHeader(read.AbilitySection.MECH_ABILITIES, 10),), (), (), (), (), view
+        ),
+    )
     listed = replace(
         TAB_PAGE,
         weapon_skill_list=read.WeaponSkillList(
             (read.ListHeader(read.ListSection.WEAPONS, 243),),
             (),
             (),
-            np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8),
+            view,
         ),
     )
     senses = (
@@ -221,11 +234,14 @@ def surveyed_plan(setup: StageSurvey) -> tuple[StagePlan, Belief]:
         Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
         Sensed(still(3.0), tab, detail=listed),
         Sensed(still(4.0), tab, detail=listed),
-        Sensed(still(5.0), OVERVIEW, map=LOCKED),
+        Sensed(still(5.0), ability, detail=abilities),
+        Sensed(still(6.0), ability, detail=abilities),
+        Sensed(still(7.0), OVERVIEW, map=LOCKED),
     )
-    for index, screen in enumerate((OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, tab, tab)):
+    screens = (OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, tab, tab, ability, ability)
+    for index, screen in enumerate(screens):
         sync.next(given(on(screen, at=float(index + 1)), senses[: index + 1]))
-    back = given(on(OVERVIEW, at=5.0), senses)
+    back = given(on(OVERVIEW, at=7.0), senses)
     sync.next(back)
     return plan, back
 
