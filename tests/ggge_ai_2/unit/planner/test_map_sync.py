@@ -531,6 +531,28 @@ def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view():
     assert start.cells[action.cell] is CellReading.EMPTY
 
 
+def test_a_swipe_back_keeps_the_record_of_the_mark_tap():
+    plan = planner()
+    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
+    lost = board(6, 3, (unit((5, 1), True),))
+    views = (start, start, start, lost, start, start)
+    actions: list[MapSyncAction] = []
+    seen: list[tuple[float, MapReading]] = []
+    for at, view in enumerate(views, 1):
+        seen.append((float(at), view))
+        actions.append(plan.decide(given(on(OVERVIEW, float(at)), history(*seen))))
+
+    # tap for a mark, swipe, tap again, lost: swipe back, then swipe without one more tap.
+    assert [type(action) for action in actions] == [
+        TapEmpty,
+        SwipeMap,
+        TapEmpty,
+        SwipeMap,
+        SwipeMap,
+        TapEmpty,
+    ]
+
+
 def test_a_view_without_units_joins_by_the_mark_of_the_numbered_tap():
     plan = planner()
     start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
@@ -643,6 +665,18 @@ WEAPONS_HEADER = (ListHeader(ListSection.WEAPONS, 243),)
 CARD = WeaponCard(293, 518, "MAP", 4200, 54)
 LOCKED = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
 UNLOCKED = full_map((unit((1, 1)), unit((2, 0), True)), None)
+PLACES = {
+    (x, y): CellPlace(
+        (462 + 125 * x, 362 + 125 * y),
+        (
+            (400 + 125 * x, 300 + 125 * y),
+            (525 + 125 * x, 300 + 125 * y),
+            (525 + 125 * x, 425 + 125 * y),
+            (400 + 125 * x, 425 + 125 * y),
+        ),
+    )
+    for x, y in LOCKED.cells
+}
 
 
 def summary_page(slot: bool | None = False) -> UnitDetailReading:
@@ -653,6 +687,8 @@ def summary_page(slot: bool | None = False) -> UnitDetailReading:
         None,
         None,
         mech_property_slot=slot,
+        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
+        faction_label=FactionLabel.ENEMY,
     )
 
 
@@ -992,12 +1028,25 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
         (8.0, MENU, None),
         (9.0, SUMMARY, page),
         (10.0, MENU, None),
-        (11.0, OVERVIEW, None),
     ):
         senses = (*senses, Sensed(still(at), screen, detail=detail))
         steps.append(plan.decide(replace(on(screen, at), history=senses)))
-    action = steps[-1]
+    # Back on the overview, each tap on an empty cell shows the terrain box of the cell.
+    shown = replace(LOCKED, places=PLACES)
+    action: MapSyncAction = Wait()
+    taps = 0
+    for at in range(11, 40):
+        senses = (*senses, Sensed(still(float(at)), OVERVIEW, map=shown))
+        action = plan.decide(replace(on(OVERVIEW, float(at)), history=senses))
+        if not isinstance(action, TapEmpty):
+            break
+        taps += 1
+        mark = TapMarkReading(action.cell, (Terrain.SPACE,))
+        shown = replace(LOCKED, places=PLACES, tap_mark=mark)
+    empty = {cell for cell, seen in LOCKED.cells.items() if seen is CellReading.EMPTY}
 
+    assert taps == len(empty)
+    assert plan.terrain_boxes == {cell: frozenset({Terrain.SPACE}) for cell in empty}
     assert [step.operation.name for step in steps if isinstance(step, UiAction)] == [
         "select_action_in_battle__ally_panel_tap",
         "unit_detail_summary__close",
@@ -1036,10 +1085,10 @@ def test_the_terrain_boxes_of_the_survey_move_to_the_map_cells():
 
     plan.decide(given(on(OVERVIEW, 1.0), history((1.0, marked))))
 
-    assert plan.terrain_boxes() == {(1, 1): frozenset({Terrain.GROUND})}
+    assert plan.terrain_boxes == {(1, 1): frozenset({Terrain.GROUND})}
 
 
-def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_phase():
+def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_step():
     plan = planner()
     whole = full_map((unit((2, 0), True),), None)
     first = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.GROUND,)))
@@ -1047,4 +1096,4 @@ def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_phase():
 
     plan.decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
 
-    assert plan.terrain_boxes() == {}
+    assert plan.terrain_boxes == {}

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from random import Random
 
+import numpy as np
 import pytest
 
 from ggge_ai_2.belief.contract import (
@@ -25,10 +27,22 @@ from ggge_ai_2.belief.contract import (
     UnitPanel,
     UnitReading,
 )
-from ggge_ai_2.mapgeom.contract import Axis, CellContent, MapCell, MapJudgment, MapUnit
+from ggge_ai_2.mapgeom.contract import (
+    Axis,
+    CellContent,
+    Faction,
+    MapCell,
+    MapJudgment,
+    MapUnit,
+    NameMask,
+    PilotState,
+    UnitBrief,
+    UnitRole,
+    View,
+)
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import SwipeMap, TapAlly, TapEmpty, TapEnemy, UiAction
-from ggge_ai_2.planner.terrain_survey import TerrainAction, TerrainDone, TerrainSurvey
+from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner, SurveyDone
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -62,24 +76,60 @@ def judgment() -> MapJudgment:
         },
         uncertain=frozenset(),
         unit_cells=units,
-        units={0: MapUnit(False, None, None), 1: MapUnit(True, None, None)},
+        units={0: MapUnit(False, Faction.ENEMY, brief()), 1: MapUnit(True, None, None)},
         current=None,
     )
 
 
-def survey(missing: set[MapCell], frames: dict[MapCell, Terrain] | None = None) -> TerrainSurvey:
-    """A survey where only the cells in 'missing' have no terrain box."""
-    return TerrainSurvey(
-        "stage",
-        0,
-        judgment(),
-        StitchMapGeometry(),
-        SIM,
-        BfsUiSearch(SIM),
-        Random(0),
-        {cell: frozenset({SPACE}) for cell in EVERY - missing - {ENEMY, ALLY}},
-        {ENEMY: AIR, ALLY: SPACE} if frames is None else frames,
+def brief() -> UnitBrief:
+    name = NameMask(np.zeros((4, 4), np.uint8))
+    role = UnitRole.NO_ROLE
+    return UnitBrief(role, name, 5000, 120, role, name, 0, 12, PilotState.NORMAL)
+
+
+@dataclass
+class FinishedGeometry(StitchMapGeometry):
+    """Give the finished map on the first judgment. The real rule gives the place of a view."""
+
+    calls: int = 0
+
+    def judge(self, views: Sequence[View]) -> MapJudgment | None:
+        self.calls += 1
+        found = judgment()
+        shift = self.locate(found, views[-1], None)
+        current = (
+            None
+            if shift is None
+            else frozenset((x + shift[0], y + shift[1]) for x, y in views[-1].cells)
+        )
+        return replace(found, current=current)
+
+    def placement(self, views: Sequence[View]) -> dict[int, tuple[int, int]]:
+        return {index: (0, 0) for index in range(-len(EVERY), len(views))}
+
+
+def page(current: Terrain | None, label: FactionLabel = FactionLabel.ENEMY) -> UnitDetailReading:
+    return UnitDetailReading(
+        None,
+        None,
+        None,
+        None,
+        None,
+        terrain_adaptability=TerrainAdaptability({AIR: 3}, current),
+        faction_label=label,
     )
+
+
+def survey(missing: set[MapCell], frames: dict[MapCell, Terrain] | None = None) -> MapSyncPlanner:
+    """A planner that visited both units. Only the cells in 'missing' have no terrain box, and
+    only the units in 'frames' have a terrain. The first sense finishes the map."""
+    frames = {ENEMY: AIR, ALLY: SPACE} if frames is None else frames
+    plan = MapSyncPlanner("stage", 0, FinishedGeometry(), SIM, BfsUiSearch(SIM), Random(0))
+    plan._details[ENEMY] = (page(frames.get(ENEMY)),)
+    plan._controlled[ALLY] = page(frames.get(ALLY), FactionLabel.PLAYER)
+    known = sorted(EVERY - missing - {ENEMY, ALLY})
+    plan._boxes.update((-index, (cell, frozenset({SPACE}))) for index, cell in enumerate(known, 1))
+    return plan
 
 
 def reading(
@@ -137,12 +187,12 @@ def box(cell: tuple[int, int], *terrains: Terrain) -> TapMarkReading:
     return TapMarkReading(cell, terrains or None)
 
 
-def first_tap(plan: TerrainSurvey, start: MapReading) -> TerrainAction:
+def first_tap(plan: MapSyncPlanner, start: MapReading) -> MapSyncAction:
     return plan.decide(belief(sensed(1, start)))
 
 
 def assert_only_a_mark_tap(
-    plan: TerrainSurvey, start: MapReading, caplog: pytest.LogCaptureFixture
+    plan: MapSyncPlanner, start: MapReading, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The survey can put a mark on any empty cell before a swipe. The mark uses no try."""
     mark = first_tap(plan, start)
@@ -158,8 +208,8 @@ def assert_only_a_mark_tap(
 def test_a_survey_without_a_missing_terrain_is_done() -> None:
     plan = survey(set())
 
+    assert isinstance(first_tap(plan, reading()), SurveyDone)
     assert plan.finished()
-    assert first_tap(plan, reading()) == TerrainDone()
 
 
 def test_the_cells_are_tapped_row_by_row() -> None:
@@ -179,9 +229,9 @@ def test_the_box_of_the_tapped_cell_is_recorded_with_every_terrain() -> None:
         belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR, GROUND))))
     )
 
-    assert done == TerrainDone()
-    assert plan.boxes[(3, 0)] == {AIR, GROUND}
-    assert plan.unread == {}
+    assert isinstance(done, SurveyDone)
+    assert plan.terrain_boxes[(3, 0)] == {AIR, GROUND}
+    assert plan.terrain_unread == {}
 
 
 def test_a_mark_on_another_cell_records_nothing() -> None:
@@ -190,7 +240,7 @@ def test_a_mark_on_another_cell_records_nothing() -> None:
 
     plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((2, 0), AIR)))))
 
-    assert (3, 0) not in plan.boxes
+    assert (3, 0) not in plan.terrain_boxes
 
 
 def test_a_camera_that_moved_after_the_tap_records_nothing() -> None:
@@ -200,7 +250,7 @@ def test_a_camera_that_moved_after_the_tap_records_nothing() -> None:
     moved = reading(left=460, mark=box((3, 0), AIR))
     plan.decide(belief(sensed(1, reading()), sensed(2, moved)))
 
-    assert (3, 0) not in plan.boxes
+    assert (3, 0) not in plan.terrain_boxes
 
 
 def test_a_view_origin_that_moves_under_a_still_camera_keeps_the_cell() -> None:
@@ -211,7 +261,7 @@ def test_a_view_origin_that_moves_under_a_still_camera_keeps_the_cell() -> None:
     shifted = reading(origin=(1, 0), mark=box((2, 1), GROUND))
     plan.decide(belief(sensed(1, reading()), sensed(2, shifted)))
 
-    assert plan.boxes[(3, 1)] == {GROUND}
+    assert plan.terrain_boxes[(3, 1)] == {GROUND}
 
 
 def test_a_failed_cell_is_tried_from_another_camera_place_then_given_up() -> None:
@@ -222,9 +272,9 @@ def test_a_failed_cell_is_tried_from_another_camera_place_then_given_up() -> Non
     # The same camera place does not get a second tap on the cell.
     again = plan.decide(belief(*senses))
     assert again != TapEmpty((3, 1))
-    assert (3, 1) not in plan.unread
+    assert (3, 1) not in plan.terrain_unread
 
-    seen: list[TerrainAction] = [again]
+    seen: list[MapSyncAction] = [again]
     for at in range(3, 30):
         senses.append(sensed(at, reading()))
         seen.append(plan.decide(belief(*senses)))
@@ -232,8 +282,8 @@ def test_a_failed_cell_is_tried_from_another_camera_place_then_given_up() -> Non
             break
 
     assert plan.finished()
-    assert (3, 1) not in plan.boxes
-    assert (3, 1) in plan.unread
+    assert (3, 1) not in plan.terrain_boxes
+    assert (3, 1) in plan.terrain_unread
 
 
 @pytest.mark.parametrize(
@@ -275,7 +325,7 @@ def test_a_mark_tap_that_shows_a_box_records_it() -> None:
     seen = replace(start, tap_mark=box((0, 0), GROUND))
     plan.decide(belief(sensed(1, start), sensed(2, seen)))
 
-    assert plan.boxes[(0, 0)] == {GROUND}
+    assert plan.terrain_boxes[(0, 0)] == {GROUND}
 
 
 def test_a_view_without_a_known_place_gets_no_tap() -> None:
@@ -288,13 +338,13 @@ def test_swipes_without_a_new_terrain_end_the_survey_with_the_reasons() -> None:
     plan = survey({(0, 0), (3, 0)})
     lost = replace(reading(borders=frozenset()), cells={(0, 0): CellReading.EMPTY})
     senses: list[Sensed] = []
-    actions: list[TerrainAction] = []
+    actions: list[MapSyncAction] = []
     for at in range(1, 7):
         senses.append(sensed(at, lost))
         actions.append(plan.decide(belief(*senses)))
 
-    assert [type(action) for action in actions] == [SwipeMap] * 5 + [TerrainDone]
-    assert plan.unread.keys() == {(0, 0), (3, 0)}
+    assert [type(action) for action in actions] == [SwipeMap] * 5 + [SurveyDone]
+    assert plan.terrain_unread.keys() == {(0, 0), (3, 0)}
     assert plan.finished()
 
 
@@ -319,24 +369,16 @@ def test_the_blue_frame_of_a_visit_gives_the_terrain_of_the_unit() -> None:
     first_tap(plan, reading())
     senses = [sensed(1, reading()), sensed(2, reading(locked=True))]
     plan.decide(belief(*senses))
-    page = UnitDetailReading(
-        None,
-        None,
-        None,
-        None,
-        None,
-        terrain_adaptability=TerrainAdaptability({AIR: 3}, AIR),
-        faction_label=FactionLabel.ENEMY,
-    )
-    senses.append(Sensed(StillWindow(2.5, 3.0, 3), UiScreen.UNIT_DETAIL_SUMMARY, detail=page))
+    found = page(AIR)
+    senses.append(Sensed(StillWindow(2.5, 3.0, 3), UiScreen.UNIT_DETAIL_SUMMARY, detail=found))
     close = plan.decide(belief(*senses))
     senses.append(sensed(4, reading()))
     done = plan.decide(belief(*senses))
 
     assert isinstance(close, UiAction) and close.operation.name == "unit_detail_summary__close"
-    assert done == TerrainDone()
-    assert plan.frames[ENEMY] is AIR
-    assert plan.readings[ENEMY] is page
+    assert isinstance(done, SurveyDone)
+    assert plan.unit_terrain[ENEMY] is AIR
+    assert plan.details[ENEMY][-1] is found
 
 
 def test_after_a_tap_on_a_unit_the_place_of_the_view_is_found_again() -> None:
@@ -350,3 +392,44 @@ def test_after_a_tap_on_a_unit_the_place_of_the_view_is_found_again() -> None:
     second = plan.decide(belief(sensed(1, reading()), sensed(2, moved)))
 
     assert second == TapEnemy((ENEMY[0] - 1, ENEMY[1]))
+
+
+def test_after_the_map_is_finished_the_planner_joins_no_view() -> None:
+    plan = survey({(3, 0), (5, 0)})
+    geometry = plan.geometry
+    assert isinstance(geometry, FinishedGeometry)
+    first_tap(plan, reading())
+
+    plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR)))))
+
+    assert geometry.calls == 1
+    assert len(plan.views) == 1
+
+
+def test_a_view_of_the_fixed_map_updates_only_the_current_range() -> None:
+    plan = survey({(3, 0), (5, 0)})
+    first_tap(plan, reading())
+    before = plan.judgment
+
+    moved = reading(origin=(1, 0), mark=box((2, 0), AIR))
+    plan.decide(belief(sensed(1, reading()), sensed(2, moved)))
+
+    assert before is not None and plan.judgment is not None
+    assert plan.judgment.current == frozenset(cell for cell in EVERY if cell[0] >= 1)
+    assert replace(plan.judgment, current=None) == replace(before, current=None)
+
+
+def test_a_unit_that_the_first_visit_missed_gets_two_more_visits() -> None:
+    plan = survey(set(), {ENEMY: AIR})
+    senses: list[Sensed] = []
+    taps = 0
+    for at in range(1, 40):
+        # The senses are 5 s apart, so each tap that opens nothing misses its deadline.
+        window = StillWindow(at * 5 - 0.5, at * 5.0, at)
+        senses.append(Sensed(window, OVERVIEW, map=reading()))
+        taps += isinstance(plan.decide(belief(*senses)), TapAlly)
+        if plan.finished():
+            break
+
+    assert taps == 2
+    assert plan.terrain_unread == {ALLY: "no blue frame on the summary page"}

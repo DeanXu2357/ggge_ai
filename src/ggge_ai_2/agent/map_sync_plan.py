@@ -2,20 +2,20 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
+from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
-from ggge_ai_2.agent.map_steps import (
-    SWIPE_DEADLINE,
-    TAP_DEADLINE,
-    map_tap,
-    menu_of,
-    swipe_step,
-)
 from ggge_ai_2.agent.trace import traced
-from ggge_ai_2.agent.ui_steps import operation_step
-from ggge_ai_2.belief.contract import Belief, MechPropertyRow, UnitDetailReading, ViewCell
+from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
+from ggge_ai_2.belief.contract import (
+    Belief,
+    MechPropertyRow,
+    Terrain,
+    UnitDetailReading,
+    ViewCell,
+)
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.map_sync import (
@@ -30,7 +30,7 @@ from ggge_ai_2.planner.map_sync import (
 )
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Unreachable
-from ggge_ai_2.uisim.contract import UiSim
+from ggge_ai_2.uisim.contract import UiScreen, UiSim, UiState
 
 log = logging.getLogger(__name__)
 
@@ -39,8 +39,10 @@ WAIT = Step("map_sync_wait", None, (), 0.0, ())
 
 @dataclass(frozen=True)
 class MapSyncPlan:
-    TAP_DEADLINE: ClassVar[float] = TAP_DEADLINE
-    SWIPE_DEADLINE: ClassVar[float] = SWIPE_DEADLINE
+    # The deadline of 'player_phase_overview__map_enemy_unit' in 'stages.json'. The
+    # transition has no rect, so the uisim does not offer it.
+    TAP_DEADLINE: ClassVar[float] = 4.6
+    SWIPE_DEADLINE: ClassVar[float] = 1.5
 
     planner: MapSyncPlanner
     uisim: UiSim
@@ -57,6 +59,18 @@ class MapSyncPlan:
     @property
     def controlled(self) -> Mapping[MapCell, UnitDetailReading | None]:
         return self.planner.controlled
+
+    @property
+    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
+        return self.planner.terrain_boxes
+
+    @property
+    def unit_terrain(self) -> Mapping[MapCell, Terrain]:
+        return self.planner.unit_terrain
+
+    @property
+    def terrain_unread(self) -> Mapping[MapCell, str]:
+        return self.planner.terrain_unread
 
     @property
     def lists(self) -> Mapping[MapCell, SurveyedList | None]:
@@ -86,13 +100,27 @@ class MapSyncPlan:
             case Unreachable(goal):
                 raise UnreachableGoal(belief, goal)
             case TapEnemy(cell):
-                return self._tap("map_sync_tap_enemy", cell, belief, belief)
+                return self._map_tap("map_sync_tap_enemy", cell, belief, belief)
             case TapAlly(cell):
-                return self._tap("map_sync_tap_ally", cell, belief, menu_of(belief))
+                return self._map_tap("map_sync_tap_ally", cell, belief, _menu(belief))
             case TapEmpty(cell):
-                return self._tap("map_sync_tap_empty", cell, belief, belief)
-            case SwipeMap() as swipe:
-                return swipe_step("map_sync_swipe", swipe, belief, self.uisim, self.screen)
+                return self._map_tap("map_sync_tap_empty", cell, belief, belief)
+            case SwipeMap(start, end, duration):
+                band = danger_rects(self.uisim, belief, self.screen)
+                swipe = Swipe(start, end, duration)
+                return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
 
-    def _tap(self, name: str, cell: ViewCell, belief: Belief, expected: Belief) -> Step:
-        return map_tap(name, cell, belief, expected, self.uisim, self.screen, self.TAP_DEADLINE)
+    def _map_tap(self, name: str, cell: ViewCell, belief: Belief, expected: Belief) -> Step:
+        reading = belief.history[-1].map if belief.history else None
+        place = None if reading is None else reading.places.get(cell)
+        if place is None:
+            log.info("cell not tappable", extra={"step": name, "cell": cell})
+            return Step(name, None, (), 0.0, ())
+        band = danger_rects(self.uisim, belief, self.screen)
+        return Step(name, Tap(place.center), band, self.TAP_DEADLINE, (expected,))
+
+
+def _menu(belief: Belief) -> Belief:
+    """Return the belief after a tap on a unit that the player controls."""
+    assert belief.ui is not None, "the planner taps a unit only on a known screen"
+    return replace(belief, ui=UiState(UiScreen.SELECT_ACTION_IN_BATTLE, belief.ui.auto))

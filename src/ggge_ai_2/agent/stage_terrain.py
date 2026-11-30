@@ -13,22 +13,6 @@ from ggge_ai_2.stagedata.contract import CellTerrain, Terrain, TerrainSource
 log = logging.getLogger(__name__)
 
 
-def unit_frames(
-    details: Mapping[geo.MapCell, Sequence[read.UnitDetailReading]],
-    controlled: Mapping[geo.MapCell, read.UnitDetailReading | None],
-) -> dict[geo.MapCell, read.Terrain]:
-    """Return the last terrain in the blue frame of each unit, by the anchor of the unit."""
-    pages: dict[geo.MapCell, Sequence[read.UnitDetailReading]] = dict(details)
-    pages.update((anchor, (page,)) for anchor, page in controlled.items() if page is not None)
-    found: dict[geo.MapCell, read.Terrain] = {}
-    for anchor, readings in pages.items():
-        for reading in readings:
-            panel = reading.terrain_adaptability
-            if panel is not None and panel.current is not None:
-                found[anchor] = panel.current
-    return found
-
-
 def cell_terrain(
     judgment: geo.MapJudgment,
     boxes: Mapping[geo.MapCell, frozenset[read.Terrain]],

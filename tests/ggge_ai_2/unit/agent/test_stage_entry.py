@@ -34,7 +34,6 @@ from ggge_ai_2.agent.stage_plan_controller import (
 )
 from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
-from ggge_ai_2.agent.terrain_plan import TerrainPlan
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stagedata.contract import (
@@ -67,12 +66,14 @@ FULL, MANUAL = UiAutoMode.FULL, UiAutoMode.MANUAL
 @dataclass
 class MockStageStore:
     stored: dict[tuple[str, str], StageData] = field(default_factory=dict)
+    saves: int = 0
 
     def load(self, stage: str, app_version: str) -> StageData | None:
         return self.stored.get((stage, app_version))
 
     def save(self, data: StageData) -> None:
         self.stored[(data.stage, data.app_version)] = data
+        self.saves += 1
 
 
 @dataclass(frozen=True)
@@ -247,6 +248,7 @@ def surveyed(
     tabs: tuple[tuple[UiScreen, read.UnitDetailReading], ...],
     boxes: tuple[tuple[int, int], ...] = EMPTY_CELLS,
     sortie: read.UnitDetailReading = SORTIE_PAGE,
+    finished: bool = True,
 ) -> tuple[StagePlan, Belief]:
     """Run the survey of 'board' to its end, and return the plan and the last belief.
 
@@ -280,7 +282,7 @@ def surveyed(
         senses = (*senses, Sensed(still(float(at)), screen, map=reading, detail=detail))
         belief = given(on(screen, at=float(at)), senses)
         sync.next(belief)
-    assert sync.finished()
+    assert sync.finished() is finished
     return plan, belief
 
 
@@ -531,29 +533,35 @@ def test_the_survey_saves_the_terrain_and_its_source():
     assert saved.units[0].detail.terrain_adaptability.space == 3
 
 
-def test_nothing_is_saved_before_the_terrain_phase_ends_and_the_texts_are_read_once():
+def test_no_text_is_read_and_nothing_is_saved_before_the_terrain_is_read():
     store = MockStageStore()
     reader = CountingReader(("射程增幅",))
     setup = replace(survey(store, board()), text_reader=reader)
     tab = (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB)
-    previous, belief = surveyed(setup, (tab, tab), EMPTY_CELLS[1:])
+    previous, belief = surveyed(setup, (tab, tab), EMPTY_CELLS[1:], finished=False)
     stage = controller(setup)
 
-    terrain = stage.think(belief, [previous])
-    assert terrain is not None and isinstance(terrain.survey, TerrainPlan)
+    plan = stage.think(belief, [previous])
+
+    assert plan is not None and plan.survey is previous.survey and plan.still_valid(belief)
+    assert (reader.calls, store.stored) == (0, {})
+
+
+def test_after_the_terrain_the_texts_are_read_once_and_the_data_is_saved_once():
+    store = MockStageStore()
+    reader = CountingReader(("射程增幅",))
+    setup = replace(survey(store, board()), text_reader=reader)
+    tab = (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB)
+    previous, belief = surveyed(setup, (tab, tab))
+    stage = controller(setup)
+
+    plan = stage.think(belief, [previous])
+    assert plan is not None and plan.survey is None
     read_once = reader.calls
-    assert read_once > 0
-    assert stage.think(belief, [terrain]) is not None
-    assert store.load(STAGE, APP_VERSION) is None
+    stage.think(belief, [plan])
 
-    terrain.survey.planner.unread[EMPTY_CELLS[0]] = "test"
-    assert not terrain.survey.still_valid(belief)
-    after = stage.think(belief, [terrain])
-
-    saved = store.load(STAGE, APP_VERSION)
-    assert saved is not None and EMPTY_CELLS[0] not in saved.terrain
-    assert after is not None and after.survey is None
-    assert reader.calls == read_once
+    assert read_once > 0 and reader.calls == read_once
+    assert store.saves == 1
 
 
 @pytest.mark.parametrize("label", [None, read.FactionLabel.ENEMY])
