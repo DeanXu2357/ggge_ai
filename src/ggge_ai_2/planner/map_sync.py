@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import logging
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from random import Random
 from typing import ClassVar
 
 from ggge_ai_2.belief.contract import (
     Belief,
-    CellReading,
     MapReading,
     MechParameters,
     MechPropertyRow,
@@ -17,7 +16,6 @@ from ggge_ai_2.belief.contract import (
     PanelIcon,
     ParameterKind,
     PilotParameters,
-    ScreenPoint,
     Sensed,
     UnitDetailReading,
     UnitPanel,
@@ -43,6 +41,34 @@ from ggge_ai_2.mapgeom.contract import (
     ViewUnit,
 )
 from ggge_ai_2.planner.ability_survey import AbilitySurvey, ScrollUp, SurveyedAbilities
+from ggge_ai_2.planner.map_moves import (
+    ABILITY_TAB,
+    CELL_PIXELS,
+    DETAIL_PAGES,
+    DETAIL_TAB,
+    MECH_PROPERTY,
+    OVERVIEW,
+    SUMMARY,
+    SWIPE_AREA,
+    WEAPON_INFO,
+    Area,
+    Move,
+    SwipeMap,
+    TapEmpty,
+    TapEnemy,
+    UiAction,
+    Wait,
+    cell_for_mark,
+    in_detail,
+    is_readable,
+    move_toward,
+    open_detail,
+    shift_to_map,
+    swipe_map,
+    unit_anchors,
+    view_centre,
+    way_back,
+)
 from ggge_ai_2.planner.weapon_skill_survey import (
     ListDone,
     ListSurvey,
@@ -50,7 +76,7 @@ from ggge_ai_2.planner.weapon_skill_survey import (
     SurveyedList,
     TapCard,
 )
-from ggge_ai_2.uisearch.contract import Allowed, AlreadyAtGoal, UiMove, UiSearch, Unreachable
+from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
     Operation,
     UiOperation,
@@ -61,25 +87,7 @@ from ggge_ai_2.uisim.contract import (
 
 log = logging.getLogger(__name__)
 
-OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
-Move = tuple[int, int]
 
-SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
-# Every tab shows the same left column. The '武裝、技能' tab also holds the list.
-DETAIL_TAB = UiScreen.UNIT_DETAIL_ACTION
-WEAPON_INFO = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
-ABILITY_TAB = UiScreen.UNIT_DETAIL_ABILITY
-MECH_PROPERTY = UiScreen.MECH_PROPERTY_LIST_IN_UNIT_DETAIL
-DETAIL_PAGES = frozenset(
-    {
-        SUMMARY,
-        DETAIL_TAB,
-        UiScreen.UNIT_DETAIL_STATE,
-        ABILITY_TAB,
-        WEAPON_INFO,
-        MECH_PROPERTY,
-    }
-)
 MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
 PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
 RAISED_AND_BONUS = frozenset({ParameterKind.RAISED_TOTAL, ParameterKind.BONUS})
@@ -90,45 +98,6 @@ ROLES = {
     PanelIcon.YELLOW: UnitRole.SUPPORT,
     PanelIcon.GRAY: UnitRole.NO_ROLE,
 }
-
-
-@dataclass(frozen=True)
-class Area:
-    left: int
-    top: int
-    right: int
-    bottom: int
-
-
-@dataclass(frozen=True)
-class UiAction:
-    operation: Operation
-    # The frame point to tap for an operation whose tap area the screen content places.
-    point: ScreenPoint | None = None
-    # True to swipe from the end to the start of a swipe operation.
-    reverse: bool = False
-
-
-@dataclass(frozen=True)
-class TapEnemy:
-    cell: ViewCell
-
-
-@dataclass(frozen=True)
-class TapEmpty:
-    cell: ViewCell
-
-
-@dataclass(frozen=True)
-class SwipeMap:
-    start: ScreenPoint
-    end: ScreenPoint
-    duration: float
-
-
-@dataclass(frozen=True)
-class Wait:
-    pass
 
 
 @dataclass(frozen=True)
@@ -159,14 +128,7 @@ class _Visit:
 
 @dataclass
 class MapSyncPlanner:
-    # These values are hypotheses. They apply only to the test phone R5CRC37JBYJ
-    # (2340x1080). The cell size comes from frame rec20261014-639.
-    CELL_PIXELS: ClassVar[int] = 125
-    SWIPE_CENTRE: ClassVar[ScreenPoint] = (1170, 450)
-    SWIPE_AREA: ClassVar[Area] = Area(150, 150, 2190, 720)
-    # A slow start of a 1.0 s drag on a unit counted as a long press and opened the unit
-    # detail (run 20261115-235349). A shorter drag lowers the chance.
-    SWIPE_DURATION: ClassVar[float] = 0.5
+    SWIPE_AREA: ClassVar[Area] = SWIPE_AREA
     # The jitter moves a swipe back off the exact reverse of the last swipe. Then the
     # next swipe starts from a new view and does not repeat a view that joins nothing.
     SWIPE_JITTER: ClassVar[int] = 125
@@ -255,7 +217,7 @@ class MapSyncPlanner:
         return not self._without_detail(judgment)
 
     def _without_detail(self, judgment: MapJudgment) -> dict[UnitId, MapCell]:
-        anchors = _anchors(judgment)
+        anchors = unit_anchors(judgment)
         return {
             unit_id: anchors[unit_id]
             for unit_id, unit in judgment.units.items()
@@ -316,7 +278,7 @@ class MapSyncPlanner:
                 self._visit = None
             else:
                 return Wait()
-        match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
+        match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, way_back):
             case UiMove(operation):
                 return UiAction(operation)
             case Unreachable() as unreachable:
@@ -352,13 +314,13 @@ class MapSyncPlanner:
                 -self._last_drag[1] + self.rng.randint(-jitter, jitter),
             )
             return self._swipe(latest, back)
-        shift = _shift(judgment.current, latest.cells)
+        shift = shift_to_map(judgment.current, latest.cells)
         if _map_finished(judgment):
             return self._detail_step(judgment, latest, shift, belief, current)
         target = _tap_target(judgment, latest, shift)
         if target is not None:
             return self._tap_unit(target)
-        move = _move(judgment.current, _targets(judgment, _centre(judgment.current)))
+        move = move_toward(judgment.current, _targets(judgment, view_centre(judgment.current)))
         if move is None:
             return Wait()
         return self._travel(latest, move, current.still.frame_seq)
@@ -372,18 +334,18 @@ class MapSyncPlanner:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
         mark = self._views[-1].tap_mark
-        mark_stays = mark is not None and _readable(
+        mark_stays = mark is not None and is_readable(
             latest, (mark.cell[0] - move[0], mark.cell[1] - move[1])
         )
         if not mark_stays and not self._tapped_before_swipe:
-            cell = _mark_cell(latest, move)
+            cell = cell_for_mark(latest, move)
             if cell is not None:
                 self._taps += 1
                 self._pending_tap = (cell, self._taps, frame_seq)
                 self._tapped_before_swipe = True
                 return TapEmpty(cell)
         self._tapped_before_swipe = False
-        drag = (-move[0] * self.CELL_PIXELS, -move[1] * self.CELL_PIXELS)
+        drag = (-move[0] * CELL_PIXELS, -move[1] * CELL_PIXELS)
         return self._swipe(latest, drag)
 
     def _detail_step(
@@ -413,7 +375,7 @@ class MapSyncPlanner:
             else:
                 continue
             match self.search.first_move(
-                belief.ui, screen_history(belief), SUMMARY, _open_detail(press)
+                belief.ui, screen_history(belief), SUMMARY, open_detail(press)
             ):
                 case UiMove(operation):
                     deadline = current.still.until + operation.deadline
@@ -423,12 +385,12 @@ class MapSyncPlanner:
                     return Unreachable(SUMMARY)
         if visible:
             return self._tap_unit(visible[0][0].pos)
-        centre = _centre(judgment.current)
+        centre = view_centre(judgment.current)
         targets = sorted(
             missing.values(),
             key=lambda cell: (abs(cell[0] - centre[0]) + abs(cell[1] - centre[1]), cell),
         )
-        move = _move(judgment.current, targets)
+        move = move_toward(judgment.current, targets)
         if move is None:
             return Wait()
         return self._travel(latest, move, current.still.frame_seq)
@@ -510,7 +472,7 @@ class MapSyncPlanner:
             visit.properties_read = True
         complete = summary_read and visit.properties_read and weapons_read and abilities_read
         if complete:
-            match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, _way_back):
+            match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, way_back):
                 case UiMove(operation):
                     return UiAction(operation)
                 case Unreachable() | AlreadyAtGoal():
@@ -526,7 +488,7 @@ class MapSyncPlanner:
 
     def _detail_move(self, belief: Belief, goal: UiScreen) -> MapSyncAction:
         assert belief.ui is not None
-        match self.search.first_move(belief.ui, screen_history(belief), goal, _in_detail):
+        match self.search.first_move(belief.ui, screen_history(belief), goal, in_detail):
             case UiMove(operation):
                 return UiAction(operation)
             case Unreachable() | AlreadyAtGoal():
@@ -544,35 +506,9 @@ class MapSyncPlanner:
         )
 
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap:
-        area = self.SWIPE_AREA
-        # A swipe that starts on a unit opens the unit detail as a long press
-        # (run 20261115-235349), so the swipe starts on the empty cell nearest the centre.
-        starts = [
-            place.center
-            for cell, place in latest.places.items()
-            if latest.cells.get(cell) is CellReading.EMPTY
-            and area.left <= place.center[0] <= area.right
-            and area.top <= place.center[1] <= area.bottom
-        ]
-        centre_x, centre_y = self.SWIPE_CENTRE
-        start_x, start_y = min(
-            starts,
-            key=lambda point: (point[0] - centre_x) ** 2 + (point[1] - centre_y) ** 2,
-            default=self.SWIPE_CENTRE,
-        )
-        end = (
-            min(max(start_x + drag[0], area.left), area.right),
-            min(max(start_y + drag[1], area.top), area.bottom),
-        )
-        self._last_drag = (end[0] - start_x, end[1] - start_y)
-        return SwipeMap((start_x, start_y), end, self.SWIPE_DURATION)
-
-
-# '待機' also leads to the overview, but it ends the action of the unit.
-# Warning: the button '待機' is also named '__wait'. Only the wait that the uisim adds has no
-# gesture.
-def _way_back(operation: Operation) -> bool:
-    return operation.gesture is None or operation.name.endswith(("__back", "__close"))
+        swipe = swipe_map(latest, drag)
+        self._last_drag = (swipe.end[0] - swipe.start[0], swipe.end[1] - swipe.start[1])
+        return swipe
 
 
 def _log_list(visit: _Visit, surveyed: SurveyedList | None) -> None:
@@ -615,18 +551,6 @@ def _log_properties(visit: _Visit, rows: tuple[MechPropertyRow, ...] | None) -> 
     log.info("mech property list", extra={"anchor": visit.anchor, "rows": len(rows)})
 
 
-def _in_detail(operation: Operation) -> bool:
-    return (
-        operation.precondition.screen in DETAIL_PAGES
-        and bool(operation.outcomes)
-        and all(outcome.then.screen in DETAIL_PAGES for outcome in operation.outcomes)
-    )
-
-
-def _open_detail(press: UiOperation) -> Allowed:
-    return lambda operation: operation.name == press or _in_detail(operation)
-
-
 def _map_finished(judgment: MapJudgment) -> bool:
     if not judgment.complete():
         return False
@@ -642,14 +566,6 @@ def _complete(brief: UnitBrief | None) -> bool:
     )
 
 
-def _shift(current: frozenset[MapCell], view_cells: Iterable[tuple[int, int]]) -> Move:
-    cells = list(view_cells)
-    return (
-        min(x for x, _ in current) - min(x for x, _ in cells),
-        min(y for _, y in current) - min(y for _, y in cells),
-    )
-
-
 def _tap_target(judgment: MapJudgment, latest: MapReading, shift: Move) -> tuple[int, int] | None:
     for unit in latest.units:
         if unit.cropped or unit.controllable is not False or unit.enemy_selected:
@@ -658,61 +574,6 @@ def _tap_target(judgment: MapJudgment, latest: MapReading, shift: Move) -> tuple
         if unit_id is not None and not _complete(judgment.units[unit_id].brief):
             return unit.pos
     return None
-
-
-def _readable(reading: MapReading, cell: tuple[int, int]) -> bool:
-    return reading.cells.get(cell, CellReading.UNREADABLE) is not CellReading.UNREADABLE
-
-
-def _mark_cell(latest: MapReading, move: Move) -> tuple[int, int] | None:
-    """Return the empty cell to tap so that its mark stays readable after the move, nearest
-    to the middle of the view after the move, or None."""
-    readable = [cell for cell in latest.cells if _readable(latest, cell)]
-    if not readable:
-        return None
-    middle_x = (min(x for x, _ in readable) + max(x for x, _ in readable)) / 2
-    middle_y = (min(y for _, y in readable) + max(y for _, y in readable)) / 2
-    candidates = [
-        cell
-        for cell, seen in latest.cells.items()
-        if seen is CellReading.EMPTY and _readable(latest, (cell[0] - move[0], cell[1] - move[1]))
-    ]
-    return min(
-        candidates,
-        key=lambda cell: (
-            abs(cell[0] - move[0] - middle_x) + abs(cell[1] - move[1] - middle_y),
-            cell,
-        ),
-        default=None,
-    )
-
-
-def _centre(current: frozenset[MapCell]) -> MapCell:
-    left, right = min(x for x, _ in current), max(x for x, _ in current)
-    top, bottom = min(y for _, y in current), max(y for _, y in current)
-    return ((left + right) // 2, (top + bottom) // 2)
-
-
-def _move(current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move | None:
-    left, right = min(x for x, _ in current), max(x for x, _ in current)
-    top, bottom = min(y for _, y in current), max(y for _, y in current)
-    centre = _centre(current)
-    reach = (max(1, (right - left) // 2), max(1, (bottom - top) // 2))
-    for target in targets:
-        move = (
-            max(-reach[0], min(reach[0], target[0] - centre[0])),
-            max(-reach[1], min(reach[1], target[1] - centre[1])),
-        )
-        if move != (0, 0):
-            return move
-    return None
-
-
-def _anchors(judgment: MapJudgment) -> dict[UnitId, MapCell]:
-    anchors: dict[UnitId, MapCell] = {}
-    for cell, unit_id in judgment.unit_cells.items():
-        anchors[unit_id] = min(anchors.get(unit_id, cell), cell)
-    return anchors
 
 
 def _tab_complete(tabs: Sequence[UnitDetailReading]) -> bool:
@@ -735,7 +596,7 @@ def _tab_complete(tabs: Sequence[UnitDetailReading]) -> bool:
 
 
 def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
-    anchors = _anchors(judgment)
+    anchors = unit_anchors(judgment)
     unknown_briefs = [
         anchors[unit_id]
         for unit_id, unit in judgment.units.items()
