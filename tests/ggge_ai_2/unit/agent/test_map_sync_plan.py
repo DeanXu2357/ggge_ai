@@ -139,7 +139,7 @@ def test_translates_enemy_tap_into_a_tap_on_the_cell_center():
 
 
 def test_untappable_cell_logs_and_sends_nothing(caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.map_sync_plan")
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.map_steps")
     belief = given(
         on(OVERVIEW, 1.0),
         (Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit((1, 1)),), with_places=False)),),
@@ -181,7 +181,7 @@ def test_translates_wait_and_survey_done_into_wait_step_and_marks_plan_invalid()
     assert plan.next(first) == WAIT
     assert plan.still_valid(first)
 
-    done = board(4, 3, (unit((2, 0), True),), frozenset(Edge))
+    done = board(4, 3, (), frozenset(Edge))
     belief = given(
         on(OVERVIEW, 2.0), (*first.history, Sensed(still(2.0), OVERVIEW, map=done))
     )

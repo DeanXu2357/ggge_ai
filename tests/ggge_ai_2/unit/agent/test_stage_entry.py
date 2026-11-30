@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
@@ -19,6 +18,7 @@ from ggge_ai_2.belief.contract import (
     PilotPanel,
     ScreenLock,
     Sensed,
+    TapMarkReading,
     UiBasis,
     UiSource,
     UnitPanel,
@@ -33,9 +33,17 @@ from ggge_ai_2.agent.stage_plan_controller import (
     StageSurvey,
 )
 from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.stage_terrain import check_factions
+from ggge_ai_2.agent.terrain_plan import TerrainPlan
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
-from ggge_ai_2.stagedata.contract import StageData
+from ggge_ai_2.stagedata.contract import (
+    CellTerrain,
+    Faction,
+    StageData,
+    Terrain,
+    TerrainSource,
+)
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.textreader.contract import TextKind
@@ -186,7 +194,10 @@ SUMMARY_PAGE = read.UnitDetailReading(
     None,
     None,
     mech_property_slot=False,
+    terrain_adaptability=read.TerrainAdaptability({read.Terrain.SPACE: 3}, read.Terrain.SPACE),
+    faction_label=read.FactionLabel.ENEMY,
 )
+SORTIE_PAGE = replace(SUMMARY_PAGE, faction_label=read.FactionLabel.PLAYER)
 TAB_PAGE = read.UnitDetailReading(
     91016,
     None,
@@ -198,9 +209,12 @@ DETAILS = {(1, 1): (SUMMARY_PAGE, TAB_PAGE)}
 # The enemy of 'board' is locked and its panel shows.
 LOCKED = MapReading(
     {(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
-    | {(1, 1): CellReading.OCCUPIED},
+    | {(1, 1): CellReading.OCCUPIED, (2, 0): CellReading.OCCUPIED},
     frozenset(),
-    (UnitReading((1, 1), (1, 1), False, False, True, False),),
+    (
+        UnitReading((1, 1), (1, 1), False, False, True, False),
+        UnitReading((2, 0), (1, 1), True, False, False, False),
+    ),
     {},
     {},
     None,
@@ -211,49 +225,76 @@ LOCKED = MapReading(
 )
 
 
-def surveyed_plan(setup: StageSurvey) -> tuple[StagePlan, Belief]:
-    """Return a plan whose survey has read the unit detail of the enemy of 'board' and its
-    lists to the end, and the belief on which the survey finished."""
+EMPTY_CELLS = tuple((x, y) for y in range(3) for x in range(4) if (x, y) not in {(1, 1), (2, 0)})
+MENU = UiScreen.SELECT_ACTION_IN_BATTLE
+SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
+
+
+def ability_page(view: np.ndarray) -> read.UnitDetailReading:
+    header = read.AbilityHeader(read.AbilitySection.MECH_ABILITIES, 10)
+    return read.UnitDetailReading(
+        None,
+        None,
+        None,
+        None,
+        None,
+        ability_list=read.AbilityList((header,), (), (), (), (), view),
+    )
+
+
+def surveyed(
+    setup: StageSurvey,
+    tabs: tuple[tuple[UiScreen, read.UnitDetailReading], ...],
+    boxes: tuple[tuple[int, int], ...] = EMPTY_CELLS,
+    sortie: read.UnitDetailReading = SORTIE_PAGE,
+) -> tuple[StagePlan, Belief]:
+    """Run the survey of 'board' to its end, and return the plan and the last belief.
+
+    The survey first sees the terrain box of each cell in 'boxes'. Then it reads the summary
+    page and 'tabs' of the enemy, and the summary page 'sortie' of the controlled unit.
+    """
     plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
     sync = plan.survey
-    assert sync is not None
-    tab = UiScreen.UNIT_DETAIL_ACTION
-    ability = UiScreen.UNIT_DETAIL_ABILITY
+    assert isinstance(sync, MapSyncPlan)
+    senses = tuple(
+        Sensed(
+            still(float(index)),
+            OVERVIEW,
+            map=replace(LOCKED, tap_mark=TapMarkReading(cell, (read.Terrain.GROUND,))),
+        )
+        for index, cell in enumerate(boxes, 1)
+    )
+    visits: tuple[tuple[UiScreen, read.UnitDetailReading | None], ...] = (
+        (OVERVIEW, None),
+        (SUMMARY, SUMMARY_PAGE),
+        *tabs,
+        (OVERVIEW, None),
+        (MENU, None),
+        (SUMMARY, sortie),
+        (MENU, None),
+        (OVERVIEW, None),
+    )
+    belief = on(OVERVIEW)
+    for at, (screen, detail) in enumerate(visits, len(boxes) + 1):
+        reading = LOCKED if screen is OVERVIEW else None
+        senses = (*senses, Sensed(still(float(at)), screen, map=reading, detail=detail))
+        belief = given(on(screen, at=float(at)), senses)
+        sync.next(belief)
+    assert sync.finished()
+    return plan, belief
+
+
+def surveyed_plan(
+    setup: StageSurvey,
+    boxes: tuple[tuple[int, int], ...] = EMPTY_CELLS,
+    sortie: read.UnitDetailReading = SORTIE_PAGE,
+) -> tuple[StagePlan, Belief]:
+    """Run the survey with each list of the enemy read to its end."""
     view = np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8)
-    abilities = read.UnitDetailReading(
-        None,
-        None,
-        None,
-        None,
-        None,
-        ability_list=read.AbilityList(
-            (read.AbilityHeader(read.AbilitySection.MECH_ABILITIES, 10),), (), (), (), (), view
-        ),
-    )
-    listed = replace(
-        TAB_PAGE,
-        weapon_skill_list=read.WeaponSkillList(
-            (read.ListHeader(read.ListSection.WEAPONS, 243),),
-            (),
-            (),
-            view,
-        ),
-    )
-    senses = (
-        Sensed(still(1.0), OVERVIEW, map=LOCKED),
-        Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
-        Sensed(still(3.0), tab, detail=listed),
-        Sensed(still(4.0), tab, detail=listed),
-        Sensed(still(5.0), ability, detail=abilities),
-        Sensed(still(6.0), ability, detail=abilities),
-        Sensed(still(7.0), OVERVIEW, map=LOCKED),
-    )
-    screens = (OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, tab, tab, ability, ability)
-    for index, screen in enumerate(screens):
-        sync.next(given(on(screen, at=float(index + 1)), senses[: index + 1]))
-    back = given(on(OVERVIEW, at=7.0), senses)
-    sync.next(back)
-    return plan, back
+    weapons = read.WeaponSkillList((read.ListHeader(read.ListSection.WEAPONS, 243),), (), (), view)
+    tab = (UiScreen.UNIT_DETAIL_ACTION, replace(TAB_PAGE, weapon_skill_list=weapons))
+    ability = (UiScreen.UNIT_DETAIL_ABILITY, ability_page(view))
+    return surveyed(setup, (tab, tab, ability, ability), boxes, sortie)
 
 
 def test_a_manual_battle_info_preview_passes_the_auto_check():
@@ -385,6 +426,7 @@ def test_a_finished_resurvey_that_matches_logs_no_error(caplog: pytest.LogCaptur
         controller(setup).think(belief, [previous])
 
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert "stage data matches" in [record.getMessage() for record in caplog.records]
 
 
 def test_a_lock_frame_in_the_survey_gives_the_unlock_step():
@@ -432,21 +474,8 @@ def test_a_finished_survey_saves_the_lists_with_the_read_text_and_the_crops(tmp_
     setup = replace(
         survey(store, board()), text_reader=ConstantReader(("射程增幅",)), run_dir=tmp_path
     )
-    plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
-    sync = plan.survey
-    assert sync is not None
-    action = UiScreen.UNIT_DETAIL_ACTION
-    senses = (
-        Sensed(still(1.0), OVERVIEW, map=LOCKED),
-        Sensed(still(2.0), UiScreen.UNIT_DETAIL_SUMMARY, detail=SUMMARY_PAGE),
-        Sensed(still(3.0), action, detail=LISTED_TAB),
-        Sensed(still(4.0), action, detail=LISTED_TAB),
-        Sensed(still(5.0), OVERVIEW, map=LOCKED),
-    )
-    for index, screen in enumerate((OVERVIEW, UiScreen.UNIT_DETAIL_SUMMARY, action, action)):
-        sync.next(given(on(screen, at=float(index + 1)), senses[: index + 1]))
-    back = given(on(OVERVIEW, at=5.0), senses)
-    sync.next(back)
+    tab = (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB)
+    plan, back = surveyed(setup, (tab, tab))
 
     controller(setup).think(back, [plan])
 
@@ -474,3 +503,82 @@ def test_a_finished_survey_saves_the_ability_lists_and_the_mech_properties(tmp_p
     detail = saved.units[0].detail
     assert (detail.mech_abilities, detail.pilot_abilities, detail.optional_parts) == ((), (), ())
     assert detail.mech_properties == ()
+
+
+class CountingReader(ConstantReader):
+    calls = 0
+
+    def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
+        self.calls += 1
+        return super().read(image, kind)
+
+
+def test_the_survey_saves_the_terrain_and_its_source():
+    store = MockStageStore()
+    setup = survey(store, board())
+    previous, belief = surveyed_plan(setup)
+
+    controller(setup).think(belief, [previous])
+
+    saved = store.load(STAGE, APP_VERSION)
+    assert saved is not None
+    ground = CellTerrain(frozenset({Terrain.GROUND}), TerrainSource.BOX)
+    space = CellTerrain(frozenset({Terrain.SPACE}), TerrainSource.UNIT)
+    assert saved.terrain == {cell: ground for cell in EMPTY_CELLS} | {
+        (1, 1): space,
+        (2, 0): space,
+    }
+    assert saved.units[0].detail.terrain_adaptability.space == 3
+
+
+def test_nothing_is_saved_before_the_terrain_phase_ends_and_the_texts_are_read_once():
+    store = MockStageStore()
+    reader = CountingReader(("射程增幅",))
+    setup = replace(survey(store, board()), text_reader=reader)
+    tab = (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB)
+    previous, belief = surveyed(setup, (tab, tab), EMPTY_CELLS[1:])
+    stage = controller(setup)
+
+    terrain = stage.think(belief, [previous])
+    assert terrain is not None and isinstance(terrain.survey, TerrainPlan)
+    read_once = reader.calls
+    assert read_once > 0
+    assert stage.think(belief, [terrain]) is not None
+    assert store.load(STAGE, APP_VERSION) is None
+
+    terrain.survey.planner.unread[EMPTY_CELLS[0]] = "test"
+    assert not terrain.survey.still_valid(belief)
+    after = stage.think(belief, [terrain])
+
+    saved = store.load(STAGE, APP_VERSION)
+    assert saved is not None and EMPTY_CELLS[0] not in saved.terrain
+    assert after is not None and after.survey is None
+    assert reader.calls == read_once
+
+
+@pytest.mark.parametrize("label", [None, read.FactionLabel.ENEMY])
+def test_a_controlled_unit_without_our_label_logs_an_error_and_is_not_stored(
+    label: read.FactionLabel | None, caplog: pytest.LogCaptureFixture
+):
+    details = {(1, 1): (SUMMARY_PAGE,)}
+
+    with caplog.at_level(logging.WARNING):
+        check_factions(board(), details, {(2, 0): replace(SORTIE_PAGE, faction_label=label)})
+
+    (record,) = caplog.records
+    assert (record.getMessage(), record.levelno) == (
+        "controlled unit not classified",
+        logging.ERROR,
+    )
+    assert [unit.pos for unit in stage_data(board(), details, STAGE, "1", "a").units] == [(1, 1)]
+
+
+def test_a_label_that_differs_keeps_the_classification(caplog: pytest.LogCaptureFixture):
+    details = {(1, 1): (SORTIE_PAGE,)}
+
+    with caplog.at_level(logging.WARNING):
+        check_factions(board(), details, {(2, 0): SORTIE_PAGE})
+
+    assert [record.getMessage() for record in caplog.records] == ["faction label differs"]
+    (unit,) = stage_data(board(), details, STAGE, "1", "a").units
+    assert unit.faction is Faction.ENEMY

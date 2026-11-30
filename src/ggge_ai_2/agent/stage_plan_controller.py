@@ -18,10 +18,13 @@ from ggge_ai_2.agent.generic_plans import (
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
 from ggge_ai_2.agent.stage_survey import differences, stage_data
+from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions, unit_frames
+from ggge_ai_2.agent.terrain_plan import SurveyedUnits, TerrainPlan
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.terrain_survey import TerrainSurvey
 from ggge_ai_2.stagedata.contract import StageData, StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.textreader.contract import TextReader
@@ -91,7 +94,7 @@ class StagePlan:
     power_save: PowerSaveLockPlan = PowerSaveLockPlan()
     passing_wait: PassingWaitPlan = PassingWaitPlan()
     entry: StageEntry = StageEntry.PASSED
-    survey: MapSyncPlan | None = None
+    survey: MapSyncPlan | TerrainPlan | None = None
 
     def still_valid(self, belief: Belief) -> bool:
         if self._generic(belief) is not None:
@@ -199,7 +202,7 @@ class StagePlanController:
 
     def _entry(
         self, previous: StagePlan | None, belief: Belief
-    ) -> tuple[StageEntry, MapSyncPlan | None]:
+    ) -> tuple[StageEntry, MapSyncPlan | TerrainPlan | None]:
         setup = self.stage_survey
         if setup is None:
             return StageEntry.PASSED, None
@@ -211,22 +214,12 @@ class StagePlanController:
         if survey is not None:
             if not survey.finished():
                 return entry, survey
-            judgment = survey.judgment
-            assert judgment is not None, "a finished survey has a judgment"
-            lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
-            abilities = unit_abilities(
-                survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
-            )
-            surveyed = stage_data(
-                judgment,
-                survey.details,
-                setup.stage,
-                setup.app_version,
-                setup.code_version,
-                lists,
-                abilities,
-            )
-            self._settle(setup, surveyed)
+            if isinstance(survey, MapSyncPlan):
+                terrain = self._terrain_plan(setup, survey, belief)
+                if not terrain.finished():
+                    return entry, terrain
+                survey = terrain
+            self._settle(setup, self._surveyed(setup, survey))
             return entry, None
         if belief.ui is None:
             return entry, None
@@ -248,6 +241,63 @@ class StagePlanController:
             )
             return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
+
+    def _terrain_plan(self, setup: StageSurvey, survey: MapSyncPlan, belief: Belief) -> TerrainPlan:
+        """Read the texts, then start the terrain phase on the finished map."""
+        judgment = survey.judgment
+        assert judgment is not None, "a finished survey has a judgment"
+        lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
+        abilities = unit_abilities(
+            survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
+        )
+        check_factions(judgment, survey.details, survey.controlled)
+        current = belief.current_still
+        planner = TerrainSurvey(
+            setup.stage,
+            0 if current is None else current.frame_seq,
+            judgment,
+            setup.geometry,
+            self.uisim,
+            self.search,
+            setup.rng,
+            survey.planner.terrain_boxes(),
+            unit_frames(survey.details, survey.controlled),
+        )
+        log.info(
+            "terrain phase",
+            extra={"boxes": len(planner.boxes), "frames": len(planner.frames)},
+        )
+        units = SurveyedUnits(survey.details, lists, abilities)
+        return TerrainPlan(planner, units, self.uisim, self.screen)
+
+    def _surveyed(self, setup: StageSurvey, plan: TerrainPlan) -> StageData:
+        planner, units = plan.planner, plan.units
+        # A second visit to the summary page can read a grade that the first visit missed.
+        details = {
+            anchor: (*readings, planner.readings[anchor])
+            if anchor in planner.readings
+            else tuple(readings)
+            for anchor, readings in units.details.items()
+        }
+        terrain = cell_terrain(planner.judgment, planner.boxes, planner.frames)
+        log.info(
+            "terrain survey",
+            extra={
+                "cells": len(planner.judgment.cells),
+                "read": len(terrain),
+                "unread": [[*cell, reason] for cell, reason in sorted(planner.unread.items())],
+            },
+        )
+        return stage_data(
+            planner.judgment,
+            details,
+            setup.stage,
+            setup.app_version,
+            setup.code_version,
+            units.lists,
+            units.abilities,
+            terrain,
+        )
 
     def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
         stored = setup.store.load(setup.stage, setup.app_version)

@@ -12,33 +12,22 @@ from ggge_ai_2.belief.contract import (
     MapReading,
     MechParameters,
     MechPropertyRow,
-    NameTemplate,
-    PanelIcon,
     ParameterKind,
     PilotParameters,
     Sensed,
+    Terrain,
     UnitDetailReading,
-    UnitPanel,
     UnitReading,
     ViewCell,
     screen_history,
 )
 from ggge_ai_2.mapgeom.contract import (
-    CellSeen,
-    Faction,
     MapCell,
     MapGeometry,
     MapJudgment,
-    NameMask,
-    PilotState,
-    Side,
-    TapMark,
     UnitBrief,
     UnitId,
-    UnitRole,
     View,
-    ViewPhase,
-    ViewUnit,
 )
 from ggge_ai_2.planner.ability_survey import AbilitySurvey, ScrollUp, SurveyedAbilities
 from ggge_ai_2.planner.map_moves import (
@@ -54,6 +43,7 @@ from ggge_ai_2.planner.map_moves import (
     Area,
     Move,
     SwipeMap,
+    TapAlly,
     TapEmpty,
     TapEnemy,
     UiAction,
@@ -69,6 +59,8 @@ from ggge_ai_2.planner.map_moves import (
     view_centre,
     way_back,
 )
+from ggge_ai_2.planner.map_view import view_of
+from ggge_ai_2.planner.summary_visit import SummaryVisit, VisitDone, VisitMissed
 from ggge_ai_2.planner.weapon_skill_survey import (
     ListDone,
     ListSurvey,
@@ -92,20 +84,15 @@ MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.nam
 PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
 RAISED_AND_BONUS = frozenset({ParameterKind.RAISED_TOTAL, ParameterKind.BONUS})
 
-ROLES = {
-    PanelIcon.RED: UnitRole.ATTACK,
-    PanelIcon.BLUE: UnitRole.ENDURANCE,
-    PanelIcon.YELLOW: UnitRole.SUPPORT,
-    PanelIcon.GRAY: UnitRole.NO_ROLE,
-}
-
 
 @dataclass(frozen=True)
 class SurveyDone:
     judgment: MapJudgment
 
 
-MapSyncAction = UiAction | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | Unreachable
+MapSyncAction = (
+    UiAction | TapAlly | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | Unreachable
+)
 
 
 @dataclass
@@ -136,6 +123,11 @@ class MapSyncPlanner:
     # each in recording 20261014 (#515 to #532). A glyph without a template keeps a number
     # unread, so the planner stops waiting after this time. This value is a hypothesis.
     TAB_WAIT: ClassVar[float] = 10.0
+    # The deadline of 'player_phase_overview__map_ally_unit' in 'stages.json'.
+    ALLY_TAP_DEADLINE: ClassVar[float] = 4.6
+    # The survey gives up a unit that the player controls after this number of misses. The
+    # terrain phase tries the unit again.
+    MAX_MISSES: ClassVar[int] = 2
     # The column of a weapon card tap. The cards span x 790 to 2010 on the test phone.
     CARD_TAP_X: ClassVar[int] = 1400
 
@@ -178,6 +170,33 @@ class MapSyncPlanner:
         default_factory=lambda: dict[MapCell, tuple[MechPropertyRow, ...] | None](), init=False
     )
 
+    # The terrain box of a view, by the index of the view.
+    _boxes: dict[int, tuple[ViewCell, frozenset[Terrain]]] = field(
+        default_factory=lambda: dict[int, tuple[ViewCell, frozenset[Terrain]]](), init=False
+    )
+    _controlled_visit: SummaryVisit | None = field(default=None, init=False)
+    _misses: dict[MapCell, int] = field(default_factory=lambda: dict[MapCell, int](), init=False)
+    _controlled: dict[MapCell, UnitDetailReading | None] = field(
+        default_factory=lambda: dict[MapCell, UnitDetailReading | None](), init=False
+    )
+
+    def terrain_boxes(self) -> dict[MapCell, frozenset[Terrain]]:
+        """Return the terrain boxes that the survey read, by the cell of the finished map. A
+        cell with two different boxes is left out, so that the terrain phase taps it."""
+        shifts = self.geometry.placement(self._views)
+        found: dict[MapCell, set[frozenset[Terrain]]] = {}
+        for index, (cell, terrains) in self._boxes.items():
+            shift = shifts.get(index)
+            if shift is not None:
+                found.setdefault((cell[0] + shift[0], cell[1] + shift[1]), set()).add(terrains)
+        return {cell: next(iter(seen)) for cell, seen in found.items() if len(seen) == 1}
+
+    @property
+    def controlled(self) -> Mapping[MapCell, UnitDetailReading | None]:
+        """The summary page of each unit that the player controls, by the anchor cell of the
+        unit on the finished map. None when the visit did not read the page."""
+        return self._controlled
+
     @property
     def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
         """The '能力、OP' list of each unit, by the anchor cell of the unit on the finished map.
@@ -214,7 +233,15 @@ class MapSyncPlanner:
         judgment = self._judgment
         if judgment is None or not _map_finished(judgment):
             return False
-        return not self._without_detail(judgment)
+        return not self._without_detail(judgment) and not self._not_visited(judgment)
+
+    def _not_visited(self, judgment: MapJudgment) -> dict[UnitId, MapCell]:
+        anchors = unit_anchors(judgment)
+        return {
+            unit_id: anchors[unit_id]
+            for unit_id, unit in judgment.units.items()
+            if unit.controllable is True and anchors[unit_id] not in self._controlled
+        }
 
     def _without_detail(self, judgment: MapJudgment) -> dict[UnitId, MapCell]:
         anchors = unit_anchors(judgment)
@@ -241,6 +268,8 @@ class MapSyncPlanner:
             if sensed.screen is not OVERVIEW or sensed.map is None:
                 self._live_tap = None
             if sensed.map is not None and seq > self.start:
+                if mark is not None and mark.terrain:
+                    self._boxes[len(self._views)] = (mark.cell, frozenset(mark.terrain))
                 tap_id = None if mark is None else self._live_tap
                 self._views.append(view_of(sensed, self.stage, tap_id))
         if len(self._views) == surveyed:
@@ -254,6 +283,23 @@ class MapSyncPlanner:
             return SurveyDone(self._judgment)
         if belief.ui is None:
             return Wait()
+        if self._controlled_visit is not None:
+            match self._controlled_visit.next(belief):
+                case VisitDone(reading):
+                    self._controlled[self._controlled_visit.anchor] = reading
+                    if reading is None:
+                        log.warning(
+                            "controlled unit unread",
+                            extra={"anchor": self._controlled_visit.anchor},
+                        )
+                case VisitMissed():
+                    self._miss(self._controlled_visit.anchor)
+                case action:
+                    return action
+            self._controlled_visit = None
+            if self.finished():
+                assert self._judgment is not None, "a finished survey has a judgment"
+                return SurveyDone(self._judgment)
         visit = self._visit
         if visit is not None:
             if belief.ui.screen in DETAIL_PAGES:
@@ -358,6 +404,8 @@ class MapSyncPlanner:
     ) -> MapSyncAction:
         assert belief.ui is not None and judgment.current is not None
         missing = self._without_detail(judgment)
+        if not missing:
+            return self._visit_controlled(judgment, latest, shift, current)
         visible: list[tuple[UnitReading, MapCell]] = []
         for unit in latest.units:
             unit_id = judgment.unit_cells.get((unit.pos[0] + shift[0], unit.pos[1] + shift[1]))
@@ -394,6 +442,41 @@ class MapSyncPlanner:
         if move is None:
             return Wait()
         return self._travel(latest, move, current.still.frame_seq)
+
+    def _visit_controlled(
+        self, judgment: MapJudgment, latest: MapReading, shift: Move, current: Sensed
+    ) -> MapSyncAction:
+        assert judgment.current is not None
+        missing = self._not_visited(judgment)
+        for unit in latest.units:
+            unit_id = judgment.unit_cells.get((unit.pos[0] + shift[0], unit.pos[1] + shift[1]))
+            if unit_id not in missing or unit.cropped or unit.controllable is not True:
+                continue
+            # The command menu covers the map, so the tap mark is gone after it.
+            self._pending_tap, self._live_tap = None, None
+            self._controlled_visit = SummaryVisit(
+                missing[unit_id],
+                self.search,
+                current.still.frame_seq,
+                current.still.until + self.ALLY_TAP_DEADLINE,
+            )
+            return TapAlly(unit.pos)
+        middle = view_centre(judgment.current)
+        targets = sorted(
+            missing.values(),
+            key=lambda cell: (abs(cell[0] - middle[0]) + abs(cell[1] - middle[1]), cell),
+        )
+        move = move_toward(judgment.current, targets)
+        if move is None:
+            self._miss(targets[0])
+            return Wait()
+        return self._travel(latest, move, current.still.frame_seq)
+
+    def _miss(self, anchor: MapCell) -> None:
+        self._misses[anchor] = self._misses.get(anchor, 0) + 1
+        if self._misses[anchor] >= self.MAX_MISSES:
+            self._controlled[anchor] = None
+            log.warning("controlled unit did not open", extra={"anchor": anchor})
 
     def _read_detail(self, visit: _Visit, belief: Belief) -> MapSyncAction:
         assert belief.ui is not None
@@ -623,68 +706,6 @@ def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
     return unknown_briefs + unknown_control + open_sides + uncertain
 
 
-def _map(sensed: Sensed) -> MapReading:
-    assert sensed.map is not None, "the survey keeps only senses with a map"
-    return sensed.map
-
-
 def _detail(sensed: Sensed) -> UnitDetailReading:
     assert sensed.detail is not None, "a visit keeps only senses with a unit detail reading"
     return sensed.detail
-
-
-def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
-    """Return the view of the record. 'tap' is the number of the tap that put the mark of
-    the reading, or None when the mark is not from a numbered tap."""
-    reading = _map(record)
-    units: list[ViewUnit] = []
-    # mapgeom joins whole units only. A cut unit shows whole in a view from another place.
-    for unit in (unit for unit in reading.units if not unit.cropped):
-        faction, panel = None, None
-        if unit.enemy_selected:
-            faction, panel = Faction.ENEMY, reading.enemy_panel
-        elif unit.selected:
-            panel = reading.panel
-        units.append(
-            ViewUnit(
-                unit.pos,
-                unit.size,
-                unit.controllable,
-                faction,
-                None if panel is None else _brief(panel),
-            )
-        )
-    return View(
-        stage=stage,
-        turn=record.turn,
-        phase=None if record.phase is None else ViewPhase(record.phase.value),
-        cells={cell: CellSeen(seen.value) for cell, seen in reading.cells.items()},
-        borders=frozenset(Side(edge.value) for edge in reading.borders),
-        units=tuple(units),
-        tap_mark=None
-        if tap is None or reading.tap_mark is None
-        else TapMark(reading.tap_mark.cell, tap),
-    )
-
-
-def _brief(panel: UnitPanel) -> UnitBrief:
-    mech, pilot = panel.mech, panel.pilot
-    return UnitBrief(
-        mech_role=_role(mech.icon),
-        mech_name=_name(mech.name),
-        hp=mech.hp,
-        en=mech.en,
-        pilot_role=_role(pilot.icon),
-        pilot_name=_name(pilot.name),
-        mp=pilot.mp,
-        mp_max=pilot.mp_max,
-        state=None if pilot.state is None else PilotState(pilot.state.value),
-    )
-
-
-def _role(icon: PanelIcon | None) -> UnitRole | None:
-    return None if icon is None else ROLES[icon]
-
-
-def _name(template: NameTemplate | None) -> NameMask | None:
-    return None if template is None else NameMask(template.mask)
