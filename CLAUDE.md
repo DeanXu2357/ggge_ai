@@ -14,6 +14,29 @@ template vision.
   it, `adb kill-server` first, then confirm with `ps -T -C adb` that the
   `device poll` thread is gone before trusting the connection.
 
+### Images
+
+Follow the `image-inspection` skill (`.claude/skills/image-inspection/SKILL.md`
+and `.agents/skills/image-inspection/SKILL.md`):
+
+- Do not use Read on an image in the main session. Images use many
+  tokens and stay in the context of each later turn.
+- First use a check without sight: the interpreter, a parser, a
+  template or pixel values.
+- When you must look at an image, start a read-only subagent on a small,
+  fast model (`haiku` in Claude Code; `flash` or `flash_lite` in
+  Antigravity). Give it the image paths and neutral questions. It
+  returns only a text summary, and it separates what it sees from what
+  it infers. This rule is the permission to start that subagent.
+- When the user must judge an image, send the file path to the user.
+
+### Where to record rules
+
+Record each rule and each user preference for this project in
+`CLAUDE.md`, `AGENTS.md`, or another file of this repository. Do not use
+machine-local memory directories outside the repository. The user cannot
+see them in the repository, and they do not move to another computer.
+
 ### Terminology
 
 Use one term for one concept. Do not switch to a synonym after the
