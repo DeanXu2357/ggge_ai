@@ -92,6 +92,15 @@ class TerrainSurvey:
     # R5CRC37JBYJ (2340x1080).
     BOX_TOP: ClassVar[int] = 96
     BOX_COLUMNS: ClassVar[tuple[int, int]] = (110, 2230)
+    # The frame rectangles of the HUD that cover a terrain box: '敵軍全滅' and the three buttons
+    # at the top right (run 20261130-193521, frames 1105, 1117 and 1119). The map cells under
+    # the text stay visible, so the cells alone do not show it.
+    BOX_HUD: ClassVar[tuple[tuple[int, int, int, int], ...]] = (
+        (1080, 80, 1250, 130),
+        (1730, 10, 2215, 92),
+    )
+    BOX_HALF_WIDTH: ClassVar[int] = 106
+    BOX_BOTTOM: ClassVar[int] = 4
     # With its top edge below this row, the cell above is whole in the frame. So a cell of the
     # map that is missing there is under the HUD, and the HUD covers the box.
     FULL_CELL_ABOVE: ClassVar[int] = 220
@@ -403,6 +412,17 @@ class TerrainSurvey:
         (left, left_top), (right, right_top) = place.corners[:2]
         top, middle = (left_top + right_top) / 2, (left + right) / 2
         if top < self.BOX_TOP or not self.BOX_COLUMNS[0] <= middle <= self.BOX_COLUMNS[1]:
+            return False
+        box = (
+            middle - self.BOX_HALF_WIDTH,
+            top - self.BOX_TOP,
+            middle + self.BOX_HALF_WIDTH,
+            top - self.BOX_BOTTOM,
+        )
+        if any(
+            box[0] < hud[2] and hud[0] < box[2] and box[1] < hud[3] and hud[1] < box[3]
+            for hud in self.BOX_HUD
+        ):
             return False
         above = (cell[0], cell[1] - 1)
         in_map = (above[0] + shift[0], above[1] + shift[1]) in self.judgment.cells

@@ -247,6 +247,13 @@ def test_a_cell_whose_box_does_not_fit_gets_no_try(
     assert_only_a_mark_tap(survey({(0, 0)}), start, caplog)
 
 
+@pytest.mark.parametrize("left", [1105, 1900], ids=["objective_text", "buttons"])
+def test_a_cell_whose_box_is_under_the_hud_gets_no_try(
+    left: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert_only_a_mark_tap(survey({(0, 0)}), reading(top=155, left=left), caplog)
+
+
 def test_a_cell_at_the_row_of_the_ruled_frame_is_tapped() -> None:
     assert first_tap(survey({(3, 0)}), reading(top=99)) == TapEmpty((3, 0))
 

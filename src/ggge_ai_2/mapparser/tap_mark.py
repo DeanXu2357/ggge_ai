@@ -67,6 +67,11 @@ BOX_BOTTOM_MIN = 0.85
 TRIANGLE_ALONE = 0.85
 BOX_SIDE_MIN = 0.8
 ICON_MIN = 0.6
+# A unit on the cell above can hide the triangle under the translucent box (run
+# 20261130-193521, frames 1213 and 1261). Then the box alone gives the terrain, with a higher
+# icon score. The icons of these two frames score at least 0.96.
+ICON_ALONE = 0.9
+BOX_SEARCH_STEP = 2
 
 
 @dataclass(frozen=True)
@@ -132,9 +137,12 @@ def read_tap_mark(
     if len(marked) != 1:
         return None
     cell, tip = marked[0]
-    return TapMarkReading(
-        region.to_view(cell), None if tip is None else _terrain(image, edges, tip)
+    terrain = (
+        _terrain_without_tip(image, edges, lattice, cell)
+        if tip is None
+        else _terrain(image, edges, tip)
     )
+    return TapMarkReading(region.to_view(cell), terrain)
 
 
 def find_tip(image: np.ndarray, lattice: Lattice, region: Region) -> np.ndarray | None:
@@ -272,7 +280,32 @@ def _inside(edges: _Edges, tip: np.ndarray, segment: _Segment, reach: np.ndarray
 # A vertical grid line can stand where a box side would stand, so a box width counts
 # only together with the icons in its slots.
 def _terrain(image: np.ndarray, edges: _Edges, tip: np.ndarray) -> tuple[Terrain, ...] | None:
+    found = _scored_terrain(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), edges, tip)
+    return None if found is None else found[1]
+
+
+def _terrain_without_tip(
+    image: np.ndarray, edges: _Edges, lattice: Lattice, cell: ViewCell
+) -> tuple[Terrain, ...] | None:
+    """Return the terrain of the box with the best icons around the expected tip, or None."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    column, row = cell
+    x, y = lattice.project(column + 0.5, row)
+    offsets = range(-TIP_SEARCH, TIP_SEARCH + 1, BOX_SEARCH_STEP)
+    found = [
+        scored
+        for dx in offsets
+        for dy in offsets
+        if (scored := _scored_terrain(gray, edges, np.array([x + dx, y - TIP_ABOVE + dy])))
+        is not None
+        and scored[0] >= ICON_ALONE
+    ]
+    return max(found, key=lambda item: item[0])[1] if found else None
+
+
+def _scored_terrain(
+    gray: np.ndarray, edges: _Edges, tip: np.ndarray
+) -> tuple[float, tuple[Terrain, ...]] | None:
     best: tuple[float, tuple[Terrain, ...]] | None = None
     for count, width in enumerate(BOX_WIDTHS, 1):
         if not _box_sides(edges, tip, width):
@@ -286,7 +319,7 @@ def _terrain(image: np.ndarray, edges: _Edges, tip: np.ndarray) -> tuple[Terrain
         score = min(icon[0] for icon in icons if icon is not None)
         if best is None or score > best[0]:
             best = (score, tuple(icon[1] for icon in icons if icon is not None))
-    return None if best is None else best[1]
+    return best
 
 
 def _box_sides(edges: _Edges, tip: np.ndarray, width: float) -> bool:
