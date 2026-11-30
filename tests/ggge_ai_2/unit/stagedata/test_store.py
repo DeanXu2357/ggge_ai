@@ -16,6 +16,7 @@ import pytest
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
+    CellTerrain,
     ChipKind,
     DamageType,
     Faction,
@@ -37,6 +38,8 @@ from ggge_ai_2.stagedata.contract import (
     StageUnit,
     StageWeapon,
     Terrain,
+    TerrainAdaptability,
+    TerrainSource,
     UnitBrief,
     UnitDetail,
     UnitRole,
@@ -188,6 +191,9 @@ def detail(seed: int) -> UnitDetail:
         pilot_abilities=pilot_abilities,
         optional_parts=optional_parts,
         mech_properties=mech_properties,
+        terrain_adaptability=(
+            TerrainAdaptability() if seed == 3 else TerrainAdaptability(3, 2, 1, None, seed)
+        ),
     )
 
 
@@ -198,7 +204,10 @@ def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416
         code_version=code_version,
         columns=24,
         rows=14,
-        terrain={(0, 0): frozenset({Terrain.SPACE}), (3, 2): frozenset(Terrain)},
+        terrain={
+            (0, 0): CellTerrain(frozenset({Terrain.SPACE}), TerrainSource.UNIT),
+            (3, 2): CellTerrain(frozenset(Terrain), TerrainSource.BOX),
+        },
         deploy_cells=((5, 7), (4, 7)),
         units=(enemy((10, 3), 1), enemy((12, 5), 2), enemy((0, 13), 3)),
         victory=(),

@@ -7,6 +7,7 @@ from dataclasses import dataclass, fields, is_dataclass, replace
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.stitch import same_name
 from ggge_ai_2.stagedata.contract import (
+    CellTerrain,
     Faction,
     MechCondition,
     MechParameters,
@@ -22,6 +23,8 @@ from ggge_ai_2.stagedata.contract import (
     StageTextItem,
     StageUnit,
     StageWeapon,
+    TerrainAdaptability,
+    TerrainSource,
     UnitBrief,
     UnitDetail,
     UnitRole,
@@ -63,10 +66,12 @@ def stage_data(
     code_version: str,
     lists: Mapping[geo.MapCell, UnitLists | None] | None = None,
     abilities: Mapping[geo.MapCell, UnitAbilities] | None = None,
+    terrain: Mapping[geo.MapCell, CellTerrain] | None = None,
 ) -> StageData:
     """'details' holds the readings of the unit detail pages of each unit, by the anchor cell
     of the unit, in time order. 'lists' holds the '武裝、技能' lists by the same cell, and
-    'abilities' the '能力' lists and the mech properties."""
+    'abilities' the '能力' lists and the mech properties. 'terrain' holds only the cells that
+    the survey read."""
     columns, rows = judgment.columns.size(), judgment.rows.size()
     assert columns is not None and rows is not None, "a finished survey closes both axes"
     unit_cells: defaultdict[geo.UnitId, list[geo.MapCell]] = defaultdict(list)
@@ -103,7 +108,7 @@ def stage_data(
         code_version=code_version,
         columns=columns,
         rows=rows,
-        terrain={},
+        terrain=dict(terrain or {}),
         deploy_cells=(),
         units=tuple(sorted(units, key=lambda unit: _reading_order(unit.pos))),
         victory=(),
@@ -140,8 +145,7 @@ def differences(stored: StageData, surveyed: StageData) -> tuple[str, ...]:
         for name in ("columns", "rows", "deploy_cells")
         if getattr(stored, name) != getattr(surveyed, name)
     ]
-    if stored.terrain != surveyed.terrain:
-        found.append("terrain differs")
+    found.extend(_terrain_differences(stored.terrain, surveyed.terrain))
     old_units = {unit.pos: unit for unit in stored.units}
     new_units = {unit.pos: unit for unit in surveyed.units}
     for pos in sorted(old_units.keys() | new_units.keys(), key=_reading_order):
@@ -153,6 +157,20 @@ def differences(stored: StageData, surveyed: StageData) -> tuple[str, ...]:
         else:
             found.extend(f"unit {pos}: {line}" for line in _unit_differences(old, new))
     return tuple(found)
+
+
+def _terrain_differences(
+    stored: Mapping[StageCell, CellTerrain], surveyed: Mapping[StageCell, CellTerrain]
+) -> Iterator[str]:
+    """Compare only the cells where both sides hold the whole terrain box. A 'unit' terrain
+    can miss a terrain of its cell."""
+    for cell in sorted(stored.keys() & surveyed.keys(), key=_reading_order):
+        old, new = stored[cell], surveyed[cell]
+        if old.source is not TerrainSource.BOX or new.source is not TerrainSource.BOX:
+            continue
+        if old.terrains != new.terrains:
+            before, after = sorted(old.terrains), sorted(new.terrains)
+            yield f"terrain {cell}: {'+'.join(before)} -> {'+'.join(after)}"
 
 
 def _unit_differences(old: StageUnit, new: StageUnit) -> list[str]:
@@ -209,8 +227,15 @@ def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:
             ),
         )
 
+    grades = [r.terrain_adaptability.grades for r in readings if r.terrain_adaptability is not None]
     state = last(pilot.state for pilot in pilots)
     return UnitDetail(
+        terrain_adaptability=TerrainAdaptability(
+            **{
+                item.name: last(found.get(read.Terrain(item.name)) for found in grades)
+                for item in fields(TerrainAdaptability)
+            }
+        ),
         total_power=last(r.total_power for r in readings),
         mech_condition=MechCondition(
             **{

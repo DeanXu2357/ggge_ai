@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
+    CellTerrain,
     ChipKind,
     DamageType,
     Faction,
@@ -39,6 +40,8 @@ from ggge_ai_2.stagedata.contract import (
     StageUnit,
     StageWeapon,
     Terrain,
+    TerrainAdaptability,
+    TerrainSource,
     UnitBrief,
     UnitDetail,
     UnitRole,
@@ -77,6 +80,9 @@ DETAIL_COLUMNS = (
         for name in PILOT_PARAMETERS
         for part in ("total", "bonus")
     ),
+)
+ADAPTABILITY_COLUMNS = tuple(
+    f"terrain_adaptability_{item.name}" for item in fields(TerrainAdaptability)
 )
 LIST_COLUMNS = (
     "weapons",
@@ -119,10 +125,13 @@ class PostgresStageStore:
             if head is None:
                 return None
             terrain: defaultdict[StageCell, set[Terrain]] = defaultdict(set)
-            for column, row, name in cursor.execute(
-                f"SELECT cell_column, cell_row, terrain FROM stage_terrain WHERE {KEY}", key
+            sources: dict[StageCell, TerrainSource] = {}
+            for column, row, name, source in cursor.execute(
+                f"SELECT cell_column, cell_row, terrain, source FROM stage_terrain WHERE {KEY}",
+                key,
             ):
                 terrain[(column, row)].add(Terrain(name))
+                sources[(column, row)] = TerrainSource(source)
             deploy_cells = tuple(
                 (column, row)
                 for column, row in cursor.execute(
@@ -135,7 +144,7 @@ class PostgresStageStore:
                 _unit(row)
                 for row in cursor.execute(
                     sql.SQL("SELECT {} FROM stage_unit WHERE " + KEY + " ORDER BY sort").format(
-                        _names(UNIT_COLUMNS + DETAIL_COLUMNS + LIST_COLUMNS)
+                        _names(UNIT_COLUMNS + DETAIL_COLUMNS + ADAPTABILITY_COLUMNS + LIST_COLUMNS)
                     ),
                     key,
                 )
@@ -147,7 +156,10 @@ class PostgresStageStore:
             code_version=code_version,
             columns=columns,
             rows=rows,
-            terrain={cell: frozenset(names) for cell, names in terrain.items()},
+            terrain={
+                cell: CellTerrain(frozenset(names), sources[cell])
+                for cell, names in terrain.items()
+            },
             deploy_cells=deploy_cells,
             units=units,
             victory=(),
@@ -164,12 +176,12 @@ class PostgresStageStore:
             )
             cursor.executemany(
                 "INSERT INTO stage_terrain"
-                " (stage_id, stage_app_version, cell_column, cell_row, terrain)"
-                " VALUES (%s, %s, %s, %s, %s)",
+                " (stage_id, stage_app_version, cell_column, cell_row, terrain, source)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
                 [
-                    (*key, column, row, terrain.value)
-                    for (column, row), terrains in data.terrain.items()
-                    for terrain in terrains
+                    (*key, column, row, terrain.value, cell.source.value)
+                    for (column, row), cell in data.terrain.items()
+                    for terrain in cell.terrains
                 ],
             )
             cursor.executemany(
@@ -183,6 +195,7 @@ class PostgresStageStore:
                 "stage_app_version",
                 *UNIT_COLUMNS,
                 *DETAIL_COLUMNS,
+                *ADAPTABILITY_COLUMNS,
                 *LIST_COLUMNS,
             )
             cursor.executemany(
@@ -194,6 +207,7 @@ class PostgresStageStore:
                         *key,
                         *_unit_row(sort, unit),
                         *_detail_row(unit.detail),
+                        *_adaptability_row(unit.detail.terrain_adaptability),
                         *_list_row(unit.detail),
                     )
                     for sort, unit in enumerate(data.units)
@@ -239,6 +253,10 @@ def _detail_row(detail: UnitDetail) -> tuple[object, ...]:
         detail.pilot_parameters.level,
         *_parameter_values(detail.pilot_parameters, PILOT_PARAMETERS),
     )
+
+
+def _adaptability_row(adaptability: TerrainAdaptability) -> tuple[int | None, ...]:
+    return tuple(getattr(adaptability, item.name) for item in fields(adaptability))
 
 
 def _parameter_values(
@@ -445,7 +463,8 @@ def _lists(values: Sequence[object]) -> dict[str, Any]:
 
 
 def _detail(values: Sequence[object]) -> UnitDetail:
-    named = dict(zip(DETAIL_COLUMNS, values[: len(DETAIL_COLUMNS)], strict=True))
+    numbers = DETAIL_COLUMNS + ADAPTABILITY_COLUMNS
+    named = dict(zip(numbers, values[: len(numbers)], strict=True))
 
     def number(column: str) -> int | None:
         return cast(int | None, named[column])
@@ -476,7 +495,13 @@ def _detail(values: Sequence[object]) -> UnitDetail:
         pilot_parameters=PilotParameters(
             number("pilot_parameters_level"), **parameters("pilot_parameters", PILOT_PARAMETERS)
         ),
-        **_lists(values[len(DETAIL_COLUMNS) :]),
+        terrain_adaptability=TerrainAdaptability(
+            **{
+                item.name: number(f"terrain_adaptability_{item.name}")
+                for item in fields(TerrainAdaptability)
+            }
+        ),
+        **_lists(values[len(numbers) :]),
     )
 
 
