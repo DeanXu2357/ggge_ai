@@ -34,6 +34,16 @@ def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
     """Return the view of the record. 'tap' is the number of the tap that put the mark of
     the reading, or None when the mark is not from a numbered tap."""
     reading = _map(record)
+    # In run 20261130-191119 wreckage in the background read as a large unit in 29 of 197
+    # senses. The frame cut each of these units. Their cells put a view of a camera that did
+    # not move 14 columns away. So the cells of a cut large unit are no evidence.
+    cut = {
+        (unit.pos[0] + dx, unit.pos[1] + dy)
+        for unit in reading.units
+        if unit.cropped and unit.size != (1, 1)
+        for dx in range(unit.size[0])
+        for dy in range(unit.size[1])
+    }
     units: list[ViewUnit] = []
     # mapgeom joins whole units only. A cut unit shows whole in a view from another place.
     for unit in (unit for unit in reading.units if not unit.cropped):
@@ -55,7 +65,10 @@ def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
         stage=stage,
         turn=record.turn,
         phase=None if record.phase is None else ViewPhase(record.phase.value),
-        cells={cell: CellSeen(seen.value) for cell, seen in reading.cells.items()},
+        cells={
+            cell: CellSeen.UNREADABLE if cell in cut else CellSeen(seen.value)
+            for cell, seen in reading.cells.items()
+        },
         borders=frozenset(Side(edge.value) for edge in reading.borders),
         units=tuple(units),
         tap_mark=None

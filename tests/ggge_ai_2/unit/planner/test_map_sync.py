@@ -180,6 +180,29 @@ def test_a_view_leaves_out_a_unit_that_the_frame_cuts():
     assert view.units == (ViewUnit((2, 0), (1, 1), False, None, None),)
 
 
+def test_the_cells_of_a_cut_large_unit_are_no_evidence():
+    large = UnitReading((0, 0), (2, 2), False, False, False, True)
+    start = reading((large,))
+    cells = {**start.cells, **{cell: CellReading.OCCUPIED for cell in ((1, 0), (0, 1), (1, 1))}}
+
+    view = view_of(record(replace(start, cells=cells)), STAGE)
+
+    assert view.units == ()
+    assert {view.cells[cell] for cell in ((0, 0), (1, 0), (0, 1), (1, 1))} == {CellSeen.UNREADABLE}
+    assert view.cells[(2, 0)] is CellSeen.EMPTY
+
+
+def test_the_cells_of_a_whole_large_unit_and_of_a_cut_small_unit_stay_evidence():
+    large = UnitReading((0, 0), (2, 1), False, False, False, False)
+    small = unit((3, 1), cropped=True)
+    start = reading((large, small))
+
+    view = view_of(record(start), STAGE)
+
+    assert view.cells[(0, 0)] is CellSeen.OCCUPIED
+    assert view.cells[(3, 1)] is CellSeen.OCCUPIED
+
+
 def test_a_panel_without_its_unit_on_the_map_is_dropped():
     view = view_of(record(reading((unit((2, 0)),), None, panel(3))), STAGE)
 

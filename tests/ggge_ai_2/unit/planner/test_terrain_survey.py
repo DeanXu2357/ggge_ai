@@ -330,3 +330,16 @@ def test_the_blue_frame_of_a_visit_gives_the_terrain_of_the_unit() -> None:
     assert done == TerrainDone()
     assert plan.frames[ENEMY] is AIR
     assert plan.readings[ENEMY] is page
+
+
+def test_after_a_tap_on_a_unit_the_place_of_the_view_is_found_again() -> None:
+    plan = survey({(3, 0)}, {ALLY: SPACE})
+    assert first_tap(plan, reading()) == TapEnemy(ENEMY)
+
+    # The camera moved by one whole column, so the cells are on the same places of the frame.
+    # Only the content and the borders of the view show the move. With the old place, the
+    # enemy is on no unit of the map, and the survey taps a wrong empty cell.
+    moved = reading(left=275, origin=(1, 0), borders=frozenset(Edge) - {Edge.LEFT})
+    second = plan.decide(belief(sensed(1, reading()), sensed(2, moved)))
+
+    assert second == TapEnemy((ENEMY[0] - 1, ENEMY[1]))

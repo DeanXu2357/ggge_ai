@@ -368,6 +368,9 @@ class TerrainSurvey:
         if self._approaches[anchor] > self.MAX_TRIES:
             self._give_up(anchor, "the tap did not lock the unit")
             return None
+        # A tap on a unit can move the camera. A move by whole cells keeps the places of the
+        # cells on the frame, so the next view must find its place again.
+        self._shift, self._places = None, {}
         return TapEnemy(unit.pos)
 
     def _start_visit(self, anchor: MapCell, current: Sensed, deadline: float) -> None:
