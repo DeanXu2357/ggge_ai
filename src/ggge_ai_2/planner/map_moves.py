@@ -59,6 +59,12 @@ class TapEmpty:
     cell: ViewCell
 
 
+# A tap on a unit that the player controls. It opens the command menu of the unit.
+@dataclass(frozen=True)
+class TapAlly:
+    cell: ViewCell
+
+
 @dataclass(frozen=True)
 class SwipeMap:
     start: ScreenPoint
