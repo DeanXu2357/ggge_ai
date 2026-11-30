@@ -108,7 +108,7 @@ class UnitPanel:
 
 
 class Terrain(StrEnum):
-    AIR = "air"
+    ATMOSPHERIC = "atmospheric"
     GROUND = "ground"
     SPACE = "space"
     SURFACE = "surface"

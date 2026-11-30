@@ -155,7 +155,7 @@ class SeenUnitPanel:
 
 
 class SeenTerrain(StrEnum):
-    AIR = "air"
+    ATMOSPHERIC = "atmospheric"
     GROUND = "ground"
     SPACE = "space"
     SURFACE = "surface"

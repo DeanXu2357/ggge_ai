@@ -186,7 +186,7 @@ come from device runs in `data/runs/` and from device screenshots in
   - `point`: a screen point (in frame pixels) in the marked cell. The
     point gives the cell through the grid of the frame, because a frame
     without a ruled `map` has no ruled cell origin.
-  - `terrain`: the terrain icons in the box, from left to right: `air`
+  - `terrain`: the terrain icons in the box, from left to right: `atmospheric`
     (cloud), `ground` (mountain), `space` (planet), `surface` (waves) and
     `underwater` (water). `null` when the box is outside the frame.
 - The reading blocks of the unit detail pages, one key for each block of
