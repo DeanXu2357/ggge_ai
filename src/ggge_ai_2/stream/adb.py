@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from collections.abc import Callable
@@ -18,14 +19,28 @@ from ggge_ai_2.stream.contract import (
 )
 
 
+log = logging.getLogger(__name__)
+
+SCREENCAP_TRIES = 3
+
+
 def screencap(serial: str) -> np.ndarray:
-    result = subprocess.run(
-        ["adb", "-s", serial, "exec-out", "screencap", "-p"],
-        timeout=10,
-        check=True,
-        capture_output=True,
-        env={**os.environ, "ADB_LIBUSB": "1"},
-    )
+    """Capture the screen. A capture does not change the game, so a timeout is tried again.
+
+    Warning: do not copy these tries to a tap. A tap that timed out can be on the phone.
+    """
+    argv = ["adb", "-s", serial, "exec-out", "screencap", "-p"]
+    env = {**os.environ, "ADB_LIBUSB": "1"}
+    for attempt in range(1, SCREENCAP_TRIES + 1):
+        try:
+            result = subprocess.run(argv, timeout=10, check=True, capture_output=True, env=env)
+            break
+        except subprocess.TimeoutExpired:
+            log.warning("screencap timed out", extra={"attempt": attempt})
+            if attempt == SCREENCAP_TRIES:
+                raise
+    else:
+        raise AssertionError("the last try returns or raises")
     image = cv2.imdecode(np.frombuffer(result.stdout, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("screencap output is not a PNG image")
