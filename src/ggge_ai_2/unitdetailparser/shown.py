@@ -24,6 +24,8 @@ LABEL_OF = {
     ReadingBlock.WEAPON_SKILL_LIST: ReadingBlock.MECH_PARAMETERS,
     ReadingBlock.ABILITY_LIST: ReadingBlock.MECH_PARAMETERS,
     ReadingBlock.MECH_PROPERTY_SLOT: ReadingBlock.MECH_CONDITION,
+    ReadingBlock.TERRAIN_ADAPTABILITY: ReadingBlock.MECH_CONDITION,
+    ReadingBlock.FACTION_LABEL: ReadingBlock.MECH_CONDITION,
 }
 # Display cutout insets shift centered modals horizontally between landscape orientations.
 LABEL_SHIFT = 48

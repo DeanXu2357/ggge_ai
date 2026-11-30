@@ -72,6 +72,8 @@ class Case:
     ability_list: dict[str, Any] | None
     mech_property_list: dict[str, Any] | None
     mech_property_slot: bool | None
+    terrain_adaptability: dict[str, Any] | None
+    faction_label: str | None
 
 
 @functools.cache
@@ -113,6 +115,8 @@ def _case(row: dict[str, object]) -> Case:
         ability_list=cast(dict[str, Any] | None, row.get("ability_list")),
         mech_property_list=cast(dict[str, Any] | None, row.get("mech_property_list")),
         mech_property_slot=cast(bool | None, row.get("mech_property_slot")),
+        terrain_adaptability=cast(dict[str, Any] | None, row.get("terrain_adaptability")),
+        faction_label=cast(str | None, row.get("faction_label")),
     )
 
 

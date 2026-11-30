@@ -428,6 +428,19 @@ class SeenMechPropertyList:
 
 
 @dataclass(frozen=True)
+class SeenTerrainAdaptability:
+    # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
+    grades: Mapping[SeenTerrain, int | None]
+    # The terrain inside the blue frame, where the unit is now.
+    current: SeenTerrain | None
+
+
+class SeenFactionLabel(StrEnum):
+    PLAYER = "我軍"
+    ENEMY = "敵軍"
+
+
+@dataclass(frozen=True)
 class SeenUnitDetail:
     total_power: int | None = None
     mech_condition: SeenMechCondition | None = None
@@ -439,6 +452,9 @@ class SeenUnitDetail:
     ability_list: SeenAbilityList | None = None
     mech_property_list: SeenMechPropertyList | None = None
     mech_property_slot: bool | None = None
+    terrain_adaptability: SeenTerrainAdaptability | None = None
+    # None also when the label is neither '我軍' nor '敵軍'.
+    faction_label: SeenFactionLabel | None = None
 
 
 @dataclass(frozen=True)

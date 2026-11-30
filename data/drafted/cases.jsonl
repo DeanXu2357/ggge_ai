@@ -1,0 +1,6 @@
+{"id": "v2ab20261127-summary_0", "file": "v2ab20261127_summary_0.png", "terrain_adaptability": {"grades": {"space": 3, "atmospheric": 3, "ground": 3, "surface": 1, "underwater": 3}, "current": "space"}, "faction_label": "我軍"}
+{"id": "map20261112-35", "file": "map20261112_000035.png", "terrain_adaptability": {"grades": {"space": 1, "atmospheric": 3, "ground": 1, "surface": 1, "underwater": 1}, "current": "atmospheric"}, "faction_label": "敵軍"}
+{"id": "map20261112-36", "file": "map20261112_000036.png", "terrain_adaptability": {"grades": {"space": 1, "atmospheric": 1, "ground": 3, "surface": 1, "underwater": 3}, "current": "ground"}, "faction_label": "敵軍"}
+{"id": "map20261112-37", "file": "map20261112_000037.png", "terrain_adaptability": {"grades": {"space": 3, "atmospheric": 3, "ground": 3, "surface": 1, "underwater": 2}, "current": "ground"}, "faction_label": "我軍"}
+{"id": "map20261112-38", "file": "map20261112_000038.png", "terrain_adaptability": {"grades": {"space": 1, "atmospheric": 1, "ground": 3, "surface": 3, "underwater": 3}, "current": "ground"}, "faction_label": "敵軍"}
+{"id": "map20261112-39", "file": "map20261112_000039.png", "terrain_adaptability": {"grades": {"space": 1, "atmospheric": 1, "ground": 3, "surface": 1, "underwater": 3}, "current": "ground"}, "faction_label": "敵軍"}

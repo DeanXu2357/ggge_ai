@@ -21,6 +21,8 @@ class ReadingBlock(StrEnum):
     ABILITY_LIST = "ability_list"
     MECH_PROPERTY_LIST = "mech_property_list"
     MECH_PROPERTY_SLOT = "mech_property_slot"
+    TERRAIN_ADAPTABILITY = "terrain_adaptability"
+    FACTION_LABEL = "faction_label"
 
 
 class ParameterKind(StrEnum):
@@ -89,6 +91,28 @@ class PilotParameters:
     defense: Parameter | None
     reaction: Parameter | None
     sp: Parameter | None
+
+
+class Terrain(StrEnum):
+    ATMOSPHERIC = "atmospheric"
+    GROUND = "ground"
+    SPACE = "space"
+    SURFACE = "surface"
+    UNDERWATER = "underwater"
+
+
+@dataclass(frozen=True)
+class TerrainAdaptability:
+    # ○ is 3, △ is 2 and － is 1. None is a symbol that matched no template.
+    grades: Mapping[Terrain, int | None]
+    # The terrain inside the blue frame, where the unit is now.
+    current: Terrain | None
+
+
+# The colored label under '移動力' on the summary page.
+class FactionLabel(StrEnum):
+    PLAYER = "我軍"
+    ENEMY = "敵軍"
 
 
 class ListSection(StrEnum):
@@ -309,6 +333,9 @@ class UnitDetailReading:
     mech_property_list: MechPropertyList | None = None
     # True when the '裝置' slot of the summary shows an icon.
     mech_property_slot: bool | None = None
+    terrain_adaptability: TerrainAdaptability | None = None
+    # None also when the label is neither '我軍' nor '敵軍'.
+    faction_label: FactionLabel | None = None
 
 
 class BlocksNotShown(Exception):

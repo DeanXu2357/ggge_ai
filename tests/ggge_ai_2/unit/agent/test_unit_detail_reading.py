@@ -184,3 +184,22 @@ def test_the_mech_property_list_and_the_slot_come_back_whole() -> None:
     (row,) = read.mech_property_list.rows
     assert (row.top, row.bottom) == (160, 383) and row.icon is icon
     assert row.name.image is name and row.description.image is text
+
+
+def test_the_terrain_adaptability_and_the_faction_label_come_back_whole() -> None:
+    grades = {
+        terrain: grade for terrain, grade in zip(parsed.Terrain, (3, 2, 1, None, 3), strict=True)
+    }
+    panel = parsed.TerrainAdaptability(grades, parsed.Terrain.SPACE)
+
+    read = unit_detail_reading(
+        seen_unit_detail(
+            _empty_reading(terrain_adaptability=panel, faction_label=parsed.FactionLabel.ENEMY)
+        )
+    )
+
+    assert read.faction_label is belief.FactionLabel.ENEMY
+    assert read.terrain_adaptability == belief.TerrainAdaptability(
+        {belief.Terrain(terrain.value): grade for terrain, grade in grades.items()},
+        belief.Terrain.SPACE,
+    )

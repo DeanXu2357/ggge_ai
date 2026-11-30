@@ -16,6 +16,7 @@ from ggge_ai_2.unitdetailparser.tabs import (
     read_pilot_parameters,
     read_total_power,
 )
+from ggge_ai_2.unitdetailparser.terrain import read_faction_label, read_terrain_adaptability
 from ggge_ai_2.unitdetailparser.weapon_info import read_weapon_info
 from ggge_ai_2.unitdetailparser.weapon_list import read_weapon_skill_list
 
@@ -77,6 +78,18 @@ class OpenCvUnitDetailParser:
             mech_property_slot=(
                 read_mech_property_slot(image, shifts[ReadingBlock.MECH_PROPERTY_SLOT])
                 if ReadingBlock.MECH_PROPERTY_SLOT in blocks
+                else None
+            ),
+            terrain_adaptability=(
+                read_terrain_adaptability(
+                    image, unmatched, shifts[ReadingBlock.TERRAIN_ADAPTABILITY]
+                )
+                if ReadingBlock.TERRAIN_ADAPTABILITY in blocks
+                else None
+            ),
+            faction_label=(
+                read_faction_label(image, unmatched, shifts[ReadingBlock.FACTION_LABEL])
+                if ReadingBlock.FACTION_LABEL in blocks
                 else None
             ),
             unmatched=tuple(unmatched),

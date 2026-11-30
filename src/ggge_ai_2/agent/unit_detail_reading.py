@@ -10,6 +10,7 @@ from ggge_ai_2.belief.contract import (
     AbilityTitle,
     ChipKind,
     DamageType,
+    FactionLabel,
     GridMark,
     ListHeader,
     ListSection,
@@ -24,6 +25,8 @@ from ggge_ai_2.belief.contract import (
     PilotState,
     RangeGrid,
     SkillCard,
+    Terrain,
+    TerrainAdaptability,
     TextCrop,
     UnitDetailReading,
     WeaponCard,
@@ -41,6 +44,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenPilotCondition,
     SeenPilotParameters,
     SeenRangeGrid,
+    SeenTerrainAdaptability,
     SeenText,
     SeenUnitDetail,
     SeenWeaponInfo,
@@ -60,6 +64,19 @@ def unit_detail_reading(seen: SeenUnitDetail) -> UnitDetailReading:
         ability_list=_ability_list(seen.ability_list),
         mech_property_list=_mech_property_list(seen.mech_property_list),
         mech_property_slot=seen.mech_property_slot,
+        terrain_adaptability=_terrain_adaptability(seen.terrain_adaptability),
+        faction_label=(
+            None if seen.faction_label is None else FactionLabel(seen.faction_label.value)
+        ),
+    )
+
+
+def _terrain_adaptability(seen: SeenTerrainAdaptability | None) -> TerrainAdaptability | None:
+    if seen is None:
+        return None
+    return TerrainAdaptability(
+        {Terrain(terrain.value): grade for terrain, grade in seen.grades.items()},
+        None if seen.current is None else Terrain(seen.current.value),
     )
 
 
