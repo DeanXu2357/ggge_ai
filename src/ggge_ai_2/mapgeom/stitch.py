@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -16,6 +16,7 @@ from ggge_ai_2.mapgeom.contract import (
     MapUnit,
     NameMask,
     Side,
+    TapMark,
     UnitId,
     View,
     ViewUnit,
@@ -70,6 +71,30 @@ class StitchMapGeometry:
         }
         left, top, _right, _bottom = _extent(reach)
         return {member: (dx - left, dy - top) for member, (dx, dy) in group.members.items()}
+
+    def locate(self, judgment: MapJudgment, view: View, marked: MapCell | None) -> Shift | None:
+        if not judgment.complete():
+            raise ValueError("locate needs a finished map")
+        if not view.cells:
+            return None
+        whole = _map_view(judgment)
+        if marked is not None and view.tap_mark is not None:
+            whole = replace(whole, tap_mark=TapMark(marked, view.tap_mark.tap))
+        return _join((whole, view), _Group({0: (0, 0)}), 0, _Group({1: (0, 0)}), 1)
+
+
+def _map_view(judgment: MapJudgment) -> View:
+    """Return the finished map as one view, so that the rules of a join apply to it."""
+    seen = {content: cell_seen for cell_seen, content in _CONTENT.items()}
+    return View(
+        judgment.stage,
+        judgment.turn,
+        judgment.phase,
+        {cell: seen[content] for cell, content in judgment.cells.items()},
+        frozenset(Side),
+        (),
+        None,
+    )
 
 
 def _output_group(views: Sequence[View]) -> _Group | None:

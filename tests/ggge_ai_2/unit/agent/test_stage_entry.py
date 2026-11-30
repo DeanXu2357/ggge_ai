@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import logging
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -71,6 +73,14 @@ class MockMapGeometry:
 
     def judge(self, views: object) -> geo.MapJudgment | None:
         return self.judgment
+
+    def placement(self, views: Sequence[geo.View]) -> dict[int, tuple[int, int]]:
+        return {index: (0, 0) for index in range(len(views))}
+
+    def locate(
+        self, judgment: geo.MapJudgment, view: geo.View, marked: geo.MapCell | None
+    ) -> tuple[int, int] | None:
+        return (0, 0)
 
 
 def on(screen: UiScreen, auto: UiAutoMode | None = MANUAL, at: float = 10.0) -> Belief:
