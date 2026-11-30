@@ -72,16 +72,18 @@ DARK_GAUGE_SATURATION_MAX = 95
 DARK_GAUGE_VALUE = (15, 135)
 
 ARC_VISIBLE_MIN = 0.75
-FULL_POS_MIN = 0.65
+# The front (lower) arc edge sits against the map ground and stays sharp even when the
+# unit sprite overlaps the back (upper) edge (run 20261130-202814, frames 52-86).
+EDGE_FRONT_WEIGHT = 0.65
+FULL_POS_MIN = 0.60
 FULL_END_MIN = 0.45
 FULL_FRONT_EDGE_MIN = 0.72
-FULL_BACK_EDGE_MIN = 0.55
-FULL_BOTH_EDGE_MIN = 0.68
+FULL_WEIGHTED_EDGE_MIN = 0.71
 HIDDEN_POS_MIN = 0.48
 HIDDEN_END_MIN = 0.20
-HIDDEN_CONTRAST_MIN = 0.40
+HIDDEN_CONTRAST_MIN = 0.30
 HIDDEN_FRONT_EDGE_MIN = 0.62
-HIDDEN_BOTH_EDGE_MIN = 0.62
+HIDDEN_WEIGHTED_EDGE_MIN = 0.64
 NO_RING_POS_MIN = 0.40
 NO_RING_EDGE_MIN = 0.50
 
@@ -218,20 +220,22 @@ def _matches_arc_template(view: TopView, ring: Ring) -> bool:
     )
     if score is None:
         return False
+    weighted_edge = (
+        EDGE_FRONT_WEIGHT * score.front_edge + (1.0 - EDGE_FRONT_WEIGHT) * score.back_edge
+    )
     if ring.hidden_middle:
         return (
             score.pos >= HIDDEN_POS_MIN
             and score.min_end >= HIDDEN_END_MIN
             and score.contrast >= HIDDEN_CONTRAST_MIN
             and score.front_edge >= HIDDEN_FRONT_EDGE_MIN
-            and score.both_edge >= HIDDEN_BOTH_EDGE_MIN
+            and weighted_edge >= HIDDEN_WEIGHTED_EDGE_MIN
         )
     return (
         score.pos >= FULL_POS_MIN
         and score.min_end >= FULL_END_MIN
         and score.front_edge >= FULL_FRONT_EDGE_MIN
-        and score.back_edge >= FULL_BACK_EDGE_MIN
-        and score.both_edge >= FULL_BOTH_EDGE_MIN
+        and weighted_edge >= FULL_WEIGHTED_EDGE_MIN
     )
 
 
