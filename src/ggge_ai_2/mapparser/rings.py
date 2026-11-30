@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 
 import cv2
@@ -7,6 +8,7 @@ import numpy as np
 
 from ggge_ai_2.mapparser.contract import ViewCell
 from ggge_ai_2.mapparser.lattice import Lattice
+from ggge_ai_2.mapparser.topview import CELL, TopView
 
 SIZES = (1, 2, 3)
 
@@ -50,33 +52,38 @@ RING_BELOW_OFF = 0.5
 RING_ABOVE_OFF = 0.45
 GAUGE_BELOW_OFF = 0.15
 GAUGE_REST = 0.75
-# The second check compares the ring colors with the drawn shape of the ring band. The
-# band lies between two parabolas, in footprint widths across and back from the bottom
-# edge of the footprint. The values come from 58 clear rings of width 1 in the ruled
-# cases, and they also fit the rings of width 2. A ring of width 3 is not verified: the
-# ruled cases have one.
+
+# Stage 2 matches a canonical-scale geometric arc template in TopView coordinates.
+# The band lies between two parabolas in footprint widths across and back from the
+# bottom edge of the footprint, fitted to 58 clear rings of width 1 in the ruled cases.
 BAND_FRONT = (-0.023, -0.782)
 BAND_BACK = (-0.162, -0.557)
 BAND_ENDS = (0.125, 0.91)
-BAND_SAMPLES = 60
-# The two end parts of the band. A sprite seldom hides both, and a speck, a role icon
-# or a tile seldom fills both.
-BAND_END_PART = 0.3
-BAND_ENDS_ON = 0.4
-HIDDEN_BAND_ENDS_ON = 0.25
-# A gauge is one solid arc of ring color. The background can give ring colors in specks that
-# pass the point samples (run 20261115-235743, frame 66). In ring widths across the arc, the
-# band runs from GAUGE_TOP to GAUGE_BOTTOM. A component smaller than GAUGE_SPECK of the band
-# is a speck, and a segment is solid when kept components fill GAUGE_FILL of it.
-GAUGE_TOP, GAUGE_BOTTOM = 0.06, -0.16
-GAUGE_SEGMENTS = 20
-GAUGE_SPECK = 0.03
-GAUGE_FILL = 0.3
-GAUGE_END_PART = 0.15
-SOLID_GAUGE_ON = 0.6
-# A tall object shows only the tips of its gauge beside it (map20261026-40, the tower): its
-# ends give 0.5. Specks around a hidden middle give at most 0.33.
-HIDDEN_SOLID_GAUGE_ON = 0.5
+TEMPLATE_TOP_PAD = 36
+TEMPLATE_BOTTOM_PAD = 14
+TEMPLATE_HEIGHT = TEMPLATE_TOP_PAD + TEMPLATE_BOTTOM_PAD
+TEMPLATE_WIDTH = CELL
+TEMPLATE_SEARCH_MARGIN = 6
+TEMPLATE_SHIFTS_Y = range(-4, 5)
+TEMPLATE_SHIFTS_X = (-2, 0, 2)
+EDGE_DIRECTIONS = 4
+EDGE_TOLERANCE = 2
+DARK_GAUGE_SATURATION_MAX = 95
+DARK_GAUGE_VALUE = (15, 135)
+
+ARC_VISIBLE_MIN = 0.75
+FULL_POS_MIN = 0.65
+FULL_END_MIN = 0.45
+FULL_FRONT_EDGE_MIN = 0.72
+FULL_BACK_EDGE_MIN = 0.55
+FULL_BOTH_EDGE_MIN = 0.68
+HIDDEN_POS_MIN = 0.48
+HIDDEN_END_MIN = 0.20
+HIDDEN_CONTRAST_MIN = 0.40
+HIDDEN_FRONT_EDGE_MIN = 0.62
+HIDDEN_BOTH_EDGE_MIN = 0.62
+NO_RING_POS_MIN = 0.40
+NO_RING_EDGE_MIN = 0.50
 
 
 @dataclass(frozen=True)
@@ -87,6 +94,8 @@ class Ring:
     score: float
     # True when a body in front hides the middle of the ring and the two ends show.
     hidden_middle: bool
+    # True when Stage 1 matched a two-color HP gauge with a dark lost-HP section.
+    damaged: bool = False
 
     def cells(self) -> tuple[ViewCell, ...]:
         column, row = self.pos
@@ -101,19 +110,43 @@ class RingImage:
     value: np.ndarray
     # False under the HUD.
     visible: np.ndarray
-    # All ring colors, also inside a region that 'clear_red' clears. The band check uses
-    # them: the ring of a unit inside the move range of the selected enemy has red parts.
-    drawn: np.ndarray
 
     @property
     def any_color(self) -> np.ndarray:
         return np.logical_or.reduce(self.masks)
 
 
+@dataclass(frozen=True)
+class _ArcTemplate:
+    pos: np.ndarray
+    pos_left: np.ndarray
+    pos_right: np.ndarray
+    pos_tips: np.ndarray
+    pos_tip_left: np.ndarray
+    pos_tip_right: np.ndarray
+    neg: np.ndarray
+    neg_tips: np.ndarray
+    front_full: np.ndarray
+    back_full: np.ndarray
+    front_tips: np.ndarray
+    back_tips: np.ndarray
+
+
+@dataclass(frozen=True)
+class _ArcScore:
+    visible: float
+    pos: float
+    min_end: float
+    max_end: float
+    contrast: float
+    front_edge: float
+    back_edge: float
+    both_edge: float
+
+
 def ring_image(image: np.ndarray, visible: np.ndarray) -> RingImage:
     value = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)[..., 2]
-    masks = _ring_colors(image)
-    return RingImage(masks, value, visible, np.logical_or.reduce(masks))
+    return RingImage(_ring_colors(image), value, visible)
 
 
 def _ring_colors(image: np.ndarray) -> tuple[np.ndarray, ...]:
@@ -136,10 +169,12 @@ def clear_red(rings: RingImage, region: np.ndarray) -> RingImage:
         mask & ~region if color.hues == RED else mask
         for mask, color in zip(rings.masks, RING_COLORS, strict=True)
     )
-    return RingImage(masks, rings.value, rings.visible, rings.drawn)
+    return RingImage(masks, rings.value, rings.visible)
 
 
-def find_rings(rings: RingImage, lattice: Lattice, frame_cells: frozenset[ViewCell]) -> list[Ring]:
+def find_rings(
+    rings: RingImage, lattice: Lattice, view: TopView, frame_cells: frozenset[ViewCell]
+) -> list[Ring]:
     """Return the rings that do not overlap, best ring first."""
     columns = [column for column, _ in frame_cells]
     rows = [row for _, row in frame_cells]
@@ -148,53 +183,271 @@ def find_rings(rings: RingImage, lattice: Lattice, frame_cells: frozenset[ViewCe
         grid = np.mgrid[
             min(rows) - width : max(rows) + 2, min(columns) - width : max(columns) + 2
         ].reshape(2, -1)
-        scores, hidden = _scores(rings, lattice, grid[1], grid[0], width)
+        scores, hidden, damaged = _scores(rings, lattice, grid[1], grid[0], width)
         scored.extend(
-            Ring((int(column), int(row)), width, float(score), bool(middle))
-            for score, middle, column, row in zip(scores, hidden, grid[1], grid[0], strict=True)
+            Ring((int(column), int(row)), width, float(score), bool(middle), bool(is_damaged))
+            for score, middle, is_damaged, column, row in zip(
+                scores, hidden, damaged, grid[1], grid[0], strict=True
+            )
             if score > 0
         )
     taken: set[ViewCell] = set()
     found: list[Ring] = []
     for ring in sorted(scored, key=lambda ring: -ring.score):
-        if taken.isdisjoint(ring.cells()) and _arc_shaped(rings, lattice, ring):
+        if taken.isdisjoint(ring.cells()) and _matches_arc_template(view, ring):
             found.append(ring)
             taken.update(ring.cells())
     return found
 
 
-def _arc_shaped(rings: RingImage, lattice: Lattice, ring: Ring) -> bool:
-    """Return True when the ring colors fill the two end parts of the drawn ring band."""
-    least = HIDDEN_BAND_ENDS_ON if ring.hidden_middle else BAND_ENDS_ON
-    return band_share(rings, lattice, ring.pos, ring.width) >= least
-
-
-def band_share(rings: RingImage, lattice: Lattice, pos: ViewCell, width: int) -> float:
-    """Return the share of the end parts of the ring band of the footprint in ring colors."""
-    across, back = _BAND_POINTS
-    xs, ys = lattice.project_many(pos[0] + width * across, pos[1] + width * (1.0 + back))
-    hits, shown = sample(rings.drawn, rings.visible, xs, ys)
-    if not shown.any():
-        return 0.0
-    return float(hits.sum()) / float(shown.sum())
-
-
-def _band_points() -> tuple[np.ndarray, np.ndarray]:
-    """Return the points of the two end parts of the ring band, in footprint widths."""
-    step = 1.0 / BAND_SAMPLES
-    across, back = np.meshgrid(
-        np.arange(BAND_ENDS[0], BAND_ENDS[1], step) + step / 2,
-        np.arange(-0.3, 0.0, step) + step / 2,
+def hidden_arc_matches(view: TopView, pos: ViewCell) -> bool:
+    """Return True when the outer ends of the cell match the arc template."""
+    score = _evaluate_arc_template(view, pos, width=1, hidden_middle=True, damaged=False)
+    if score is None:
+        return False
+    return (
+        score.pos >= NO_RING_POS_MIN
+        and score.max_end >= NO_RING_POS_MIN
+        and score.both_edge >= NO_RING_EDGE_MIN
     )
+
+
+def _matches_arc_template(view: TopView, ring: Ring) -> bool:
+    score = _evaluate_arc_template(
+        view, ring.pos, ring.width, ring.hidden_middle, damaged=ring.damaged
+    )
+    if score is None:
+        return False
+    if ring.hidden_middle:
+        return (
+            score.pos >= HIDDEN_POS_MIN
+            and score.min_end >= HIDDEN_END_MIN
+            and score.contrast >= HIDDEN_CONTRAST_MIN
+            and score.front_edge >= HIDDEN_FRONT_EDGE_MIN
+            and score.both_edge >= HIDDEN_BOTH_EDGE_MIN
+        )
+    return (
+        score.pos >= FULL_POS_MIN
+        and score.min_end >= FULL_END_MIN
+        and score.front_edge >= FULL_FRONT_EDGE_MIN
+        and score.back_edge >= FULL_BACK_EDGE_MIN
+        and score.both_edge >= FULL_BOTH_EDGE_MIN
+    )
+
+
+def _evaluate_arc_template(
+    view: TopView, pos: ViewCell, width: int, hidden_middle: bool, damaged: bool
+) -> _ArcScore | None:
+    """Evaluate the dual-feature arc template (directional edges + band mask) on TopView.
+
+    Returns None when HUD or frame boundaries hide too much of the arc band to judge.
+    """
+    template = _arc_template()
+    bgr, visible = _canonical_crop(view, pos, width)
+    pos_mask = template.pos_tips if hidden_middle else template.pos
+    margin = TEMPLATE_SEARCH_MARGIN
+    nominal_vis = visible[
+        margin : margin + TEMPLATE_HEIGHT, margin : margin + TEMPLATE_WIDTH
+    ]
+    arc_visible = float((pos_mask & nominal_vis).sum()) / max(int(pos_mask.sum()), 1)
+    if arc_visible < ARC_VISIBLE_MIN:
+        return None
+
+    color_masks = _ring_colors(bgr)
+    any_color = np.logical_or.reduce(color_masks)
+    gauge = (any_color | _dark_gauge_mask(bgr)) if damaged else any_color
+    edge_labels = _direction_edges(bgr)
+    edge_bands = tuple(_edge_near(edge_labels, direction) for direction in range(1, EDGE_DIRECTIONS + 1))
+
+    left_mask = template.pos_tip_left if hidden_middle else template.pos_left
+    right_mask = template.pos_tip_right if hidden_middle else template.pos_right
+    neg_mask = template.neg_tips if hidden_middle else template.neg
+    front_dir = template.front_tips if hidden_middle else template.front_full
+    back_dir = template.back_tips if hidden_middle else template.back_full
+
+    best: tuple[float, _ArcScore] | None = None
+    for dy in TEMPLATE_SHIFTS_Y:
+        for dx in TEMPLATE_SHIFTS_X:
+            sy = slice(margin + dy, margin + dy + TEMPLATE_HEIGHT)
+            sx = slice(margin + dx, margin + dx + TEMPLATE_WIDTH)
+            vis = visible[sy, sx]
+            gauge_win = gauge[sy, sx]
+            color_win = any_color[sy, sx]
+
+            pos_vis = pos_mask & vis
+            pos_total = int(pos_vis.sum())
+            if pos_total == 0:
+                continue
+            pos_share = float((gauge_win & pos_vis).sum()) / pos_total
+
+            left_vis = left_mask & vis
+            right_vis = right_mask & vis
+            left_share = float((gauge_win & left_vis).sum()) / int(left_vis.sum()) if left_vis.any() else 0.0
+            right_share = float((gauge_win & right_vis).sum()) / int(right_vis.sum()) if right_vis.any() else 0.0
+
+            neg_vis = neg_mask & vis
+            neg_total = int(neg_vis.sum())
+            # Ignore HUD-occluded pixels outside the band so readable units above the HUD pass.
+            neg_share = float((color_win & neg_vis).sum()) / neg_total if neg_total >= 10 else 0.0
+
+            best_contrast = -1.0
+            for mask in color_masks:
+                win = mask[sy, sx]
+                pos_one = float((win & pos_vis).sum()) / pos_total
+                neg_one = float((win & neg_vis).sum()) / neg_total if neg_total >= 10 else 0.0
+                best_contrast = max(best_contrast, pos_one - neg_one)
+
+            front_hits = front_total = back_hits = back_total = 0
+            for direction in range(1, EDGE_DIRECTIONS + 1):
+                near = edge_bands[direction - 1][sy, sx]
+                front_pts = (front_dir == direction) & vis
+                front_total += int(front_pts.sum())
+                front_hits += int((front_pts & near).sum())
+                back_pts = (back_dir == direction) & vis
+                back_total += int(back_pts.sum())
+                back_hits += int((back_pts & near).sum())
+
+            front_edge = front_hits / front_total if front_total else 0.0
+            back_edge = back_hits / back_total if back_total else 0.0
+            both_edge = (
+                (front_hits + back_hits) / (front_total + back_total)
+                if (front_total + back_total)
+                else 0.0
+            )
+            rank = both_edge + pos_share - 0.5 * neg_share
+            if best is None or rank > best[0]:
+                best = (
+                    rank,
+                    _ArcScore(
+                        visible=arc_visible,
+                        pos=pos_share,
+                        min_end=min(left_share, right_share),
+                        max_end=max(left_share, right_share),
+                        contrast=best_contrast,
+                        front_edge=front_edge,
+                        back_edge=back_edge,
+                        both_edge=both_edge,
+                    ),
+                )
+    return None if best is None else best[1]
+
+
+def _canonical_crop(view: TopView, pos: ViewCell, width: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the BGR crop and visibility mask around the candidate arc at canonical width."""
+    origin_x, origin_y = view.origin((pos[0], pos[1] + width))
+    canon_w = TEMPLATE_WIDTH + 2 * TEMPLATE_SEARCH_MARGIN
+    canon_h = TEMPLATE_HEIGHT + 2 * TEMPLATE_SEARCH_MARGIN
+    crop_w = canon_w * width
+    crop_h = canon_h * width
+    x0 = origin_x - TEMPLATE_SEARCH_MARGIN * width
+    y0 = origin_y - (TEMPLATE_TOP_PAD + TEMPLATE_SEARCH_MARGIN) * width
+    x1, y1 = x0 + crop_w, y0 + crop_h
+    height, image_w = view.image.shape[:2]
+
+    raw_bgr = np.zeros((crop_h, crop_w, 3), np.uint8)
+    raw_vis = np.zeros((crop_h, crop_w), bool)
+    sy0, sy1 = max(0, y0), min(height, y1)
+    sx0, sx1 = max(0, x0), min(image_w, x1)
+    if sy0 < sy1 and sx0 < sx1:
+        dy0, dx0 = sy0 - y0, sx0 - x0
+        raw_bgr[dy0 : dy0 + sy1 - sy0, dx0 : dx0 + sx1 - sx0] = view.image[sy0:sy1, sx0:sx1]
+        raw_vis[dy0 : dy0 + sy1 - sy0, dx0 : dx0 + sx1 - sx0] = view.visible[sy0:sy1, sx0:sx1]
+    if width == 1:
+        return raw_bgr, raw_vis
+    bgr = cv2.resize(raw_bgr, (canon_w, canon_h), interpolation=cv2.INTER_AREA)
+    vis = cv2.resize(raw_vis.astype(np.uint8), (canon_w, canon_h), interpolation=cv2.INTER_NEAREST) > 0
+    return bgr, vis
+
+
+def _dark_gauge_mask(image: np.ndarray) -> np.ndarray:
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    low, high = DARK_GAUGE_VALUE
+    return (hsv[..., 1] <= DARK_GAUGE_SATURATION_MAX) & (hsv[..., 2] >= low) & (hsv[..., 2] <= high)
+
+
+def _direction_edges(image: np.ndarray) -> np.ndarray:
+    gray = cv2.GaussianBlur(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (3, 3), 0)
+    edges = cv2.Canny(gray, 30, 90) > 0
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    step = 180.0 / EDGE_DIRECTIONS
+    angle = np.degrees(np.arctan2(gy, gx)) % 180.0
+    direction = ((angle + step / 2.0) // step).astype(np.uint8) % EDGE_DIRECTIONS + 1
+    return np.where(edges, direction, 0).astype(np.uint8)
+
+
+def _edge_near(labels: np.ndarray, direction: int) -> np.ndarray:
+    size = 2 * EDGE_TOLERANCE + 1
+    return cv2.dilate((labels == direction).astype(np.uint8), np.ones((size, size), np.uint8)) > 0
+
+
+@functools.cache
+def _arc_template() -> _ArcTemplate:
+    xs = (np.arange(TEMPLATE_WIDTH) + 0.5) / TEMPLATE_WIDTH
+    ys = (np.arange(TEMPLATE_HEIGHT) + 0.5 - TEMPLATE_TOP_PAD) / TEMPLATE_WIDTH
+    across, back = np.meshgrid(xs, ys)
     middle = across - 0.5
-    inside = (back <= BAND_FRONT[0] + BAND_FRONT[1] * middle**2) & (
-        back >= BAND_BACK[0] + BAND_BACK[1] * middle**2
+
+    v_front = BAND_FRONT[0] + BAND_FRONT[1] * middle**2
+    v_back = BAND_BACK[0] + BAND_BACK[1] * middle**2
+
+    in_span = (across >= BAND_ENDS[0]) & (across <= BAND_ENDS[1])
+    left_full = in_span & (across <= 0.35)
+    right_full = in_span & (across >= 0.65)
+    left_tip = (across >= 0.11) & (across <= 0.25)
+    right_tip = (across >= 0.75) & (across <= 0.89)
+    tips = left_tip | right_tip
+
+    pos = in_span & (back >= v_back + 0.015) & (back <= v_front - 0.015)
+    pos_tips = tips & (back >= v_back + 0.01) & (back <= v_front - 0.01)
+
+    gap = 0.05
+    neg_thick = 0.075
+    neg_below = in_span & (back >= v_front + gap) & (back <= v_front + gap + neg_thick)
+    neg_above_ends = (
+        (left_full | right_full) & (back <= v_back - gap) & (back >= v_back - gap - neg_thick)
     )
-    ends = (across <= BAND_END_PART) | (across >= 1.0 - BAND_END_PART)
-    return across[inside & ends], back[inside & ends]
+    neg_tips = tips & (
+        ((back >= v_front + gap) & (back <= v_front + gap + neg_thick))
+        | ((back <= v_back - gap) & (back >= v_back - gap - neg_thick))
+    )
 
+    front_dir = np.zeros((TEMPLATE_HEIGHT, TEMPLATE_WIDTH), np.uint8)
+    back_dir = np.zeros((TEMPLATE_HEIGHT, TEMPLATE_WIDTH), np.uint8)
+    step_deg = 180.0 / EDGE_DIRECTIONS
+    start_x = int(round(0.11 * TEMPLATE_WIDTH))
+    end_x = int(round(0.89 * TEMPLATE_WIDTH))
+    for px in range(start_x, end_x + 1):
+        u = (px + 0.5) / TEMPLATE_WIDTH
+        m = u - 0.5
+        vf = BAND_FRONT[0] + BAND_FRONT[1] * m**2
+        dvf = 2.0 * BAND_FRONT[1] * m
+        pyf = int(round(vf * TEMPLATE_WIDTH + TEMPLATE_TOP_PAD))
+        if 0 <= pyf < TEMPLATE_HEIGHT:
+            ang = float(np.degrees(np.arctan2(1.0, -dvf)) % 180.0)
+            front_dir[pyf, px] = int(((ang + step_deg / 2.0) // step_deg) % EDGE_DIRECTIONS) + 1
+        vb = BAND_BACK[0] + BAND_BACK[1] * m**2
+        dvb = 2.0 * BAND_BACK[1] * m
+        pyb = int(round(vb * TEMPLATE_WIDTH + TEMPLATE_TOP_PAD))
+        if 0 <= pyb < TEMPLATE_HEIGHT:
+            ang = float(np.degrees(np.arctan2(1.0, -dvb)) % 180.0)
+            back_dir[pyb, px] = int(((ang + step_deg / 2.0) // step_deg) % EDGE_DIRECTIONS) + 1
 
-_BAND_POINTS = _band_points()
+    full_x = (across >= BAND_ENDS[0] + 0.02) & (across <= BAND_ENDS[1] - 0.02)
+    return _ArcTemplate(
+        pos=pos,
+        pos_left=pos & left_full,
+        pos_right=pos & right_full,
+        pos_tips=pos_tips,
+        pos_tip_left=pos_tips & left_tip,
+        pos_tip_right=pos_tips & right_tip,
+        neg=neg_below | neg_above_ends,
+        neg_tips=neg_tips,
+        front_full=np.where(full_x, front_dir, 0),
+        back_full=np.where(full_x, back_dir, 0),
+        front_tips=np.where(tips, front_dir, 0),
+        back_tips=np.where(tips, back_dir, 0),
+    )
 
 
 def sample(
@@ -252,8 +505,8 @@ def _arc(
 
 def _scores(
     rings: RingImage, lattice: Lattice, columns: np.ndarray, rows: np.ndarray, width: int
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return the ring score and the hidden-middle flag of each anchor.
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the ring score, hidden-middle flag, and damaged-gauge flag of each anchor.
 
     The score is the share of arc points on the ring colors, less the share next to the
     arc. It is 0 when too little of the arc is visible or no color passes. A ring is a
@@ -292,7 +545,7 @@ def _scores(
         hidden_middle = np.where(better, hidden, hidden_middle)
     gauge = _gauge(rings, arc, np.stack([on for on, _ in bands]), shown, enough)
     better = gauge > best
-    return np.where(better, gauge, best), hidden_middle & ~better
+    return np.where(better, gauge, best), hidden_middle & ~better, better
 
 
 def _gauge(
@@ -346,51 +599,3 @@ def _values(channel: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 def _shares(hits: np.ndarray, shown: np.ndarray) -> np.ndarray:
     """Return the share of the shown points that are hits, for each row."""
     return hits.sum(axis=1) / np.maximum(shown.sum(axis=1), 1)
-
-
-def solid_gauge(
-    mask: np.ndarray, visible: np.ndarray, lattice: Lattice, ring: Ring
-) -> float | None:
-    """Return the share of the shown segments along the gauge band that the large components
-    of the mask fill, or None when too little of the band shows to judge. For a ring whose
-    middle a body hides, only the end segments count."""
-    height, width = mask.shape
-    across = np.linspace(RING_SPAN[0], RING_SPAN[1], GAUGE_SEGMENTS + 1)
-    arc = _arc(
-        lattice, visible, np.array([ring.pos[0]]), np.array([ring.pos[1]]), ring.width, across
-    )
-    top = np.stack(arc.points(GAUGE_TOP), axis=-1)[0]
-    bottom = np.stack(arc.points(GAUGE_BOTTOM), axis=-1)[0]
-    corners = np.concatenate([top, bottom])
-    x0 = int(max(0, corners[:, 0].min() - 2))
-    x1 = int(min(width, corners[:, 0].max() + 3))
-    y0 = int(max(0, corners[:, 1].min() - 2))
-    y1 = int(min(height, corners[:, 1].max() + 3))
-    if x0 >= x1 or y0 >= y1:
-        return 0.0
-    segments = np.zeros((y1 - y0, x1 - x0), np.int32)
-    for index in range(GAUGE_SEGMENTS):
-        quad = np.array([top[index], top[index + 1], bottom[index + 1], bottom[index]]) - (x0, y0)
-        cv2.fillPoly(segments, [quad.astype(np.int32)], index + 1)
-    band = segments > 0
-    inside = mask[y0:y1, x0:x1] & band
-    count, found, stats, _ = cv2.connectedComponentsWithStats(
-        inside.astype(np.uint8), connectivity=8
-    )
-    labels = np.asarray(found, np.int32)
-    large = np.zeros(count, bool)
-    large[1:] = np.asarray(stats)[1:, cv2.CC_STAT_AREA] >= GAUGE_SPECK * band.sum()
-    kept = np.take(large, labels)
-    seen = visible[y0:y1, x0:x1]
-    counted = range(1, GAUGE_SEGMENTS + 1)
-    if ring.hidden_middle:
-        ends = round(GAUGE_SEGMENTS * GAUGE_END_PART)
-        counted = [*range(1, ends + 1), *range(GAUGE_SEGMENTS - ends + 1, GAUGE_SEGMENTS + 1)]
-    solid = shown = 0
-    for index in counted:
-        area = segments == index
-        if (area & seen).sum() < 0.5 * area.sum():
-            continue
-        shown += 1
-        solid += int((kept & area).sum() >= GAUGE_FILL * area.sum())
-    return solid / shown if shown >= len(counted) / 2 else None
