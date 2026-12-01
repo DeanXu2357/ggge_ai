@@ -81,7 +81,7 @@ def page_rows(result: Row, run_dir: Path) -> list[Row]:
     ]
     for unit, mask, kind in zip(units, masks, mech_types(masks), strict=True):
         brief: Row = unit["brief"]
-        show_unread_crops(unit["detail"], run_dir)
+        add_crops(unit["detail"], run_dir)
         names = {
             "mech": name_image(mask),
             "pilot": name_image(decode(brief["pilot_name"]["png"])),
@@ -89,7 +89,7 @@ def page_rows(result: Row, run_dir: Path) -> list[Row]:
         numbers = {key: value for key, value in brief.items() if not key.endswith("_name")}
         rows.append({**unit, **names, "brief": numbers, "kind": unit["faction"], "type": kind})
     for unit in result["sortie"]:
-        show_unread_crops(unit["detail"], run_dir)
+        add_crops(unit["detail"], run_dir)
         rows.append({**unit, "kind": "player"})
     return rows
 
@@ -106,10 +106,21 @@ def mech_types(masks: list[np.ndarray]) -> list[int]:
     return found
 
 
-def show_unread_crops(detail: Row, run_dir: Path) -> None:
+def add_crops(detail: Row, run_dir: Path) -> None:
+    """Put the images of the crops that the page shows into the detail of a unit."""
     for name in LISTS:
         for item in detail[name] or ():
             add_unread_crops(item, run_dir)
+    # The user checks each of these texts against its crop, so the page shows every crop.
+    shown: list[Row] = [detail["names"]] if detail["names"] is not None else []
+    combination: Row | None = detail["combination"]
+    if combination is not None:
+        shown.append(combination["modifier_effects"])
+        for name in ("mech_tags", "pilot_tags", "mech_series", "pilot_series"):
+            shown.extend(combination[name])
+    for item in shown:
+        images = {name: crop_image(run_dir / path) for name, path in item.pop("crops").items()}
+        item["images"] = {name: image for name, image in images.items() if image is not None}
 
 
 def add_unread_crops(item: Row, run_dir: Path) -> None:

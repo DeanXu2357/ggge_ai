@@ -16,7 +16,14 @@ import pytest
 
 from ggge_ai_2.agent.survey_check import Missing
 from ggge_ai_2.agent.survey_result import SurveyResult, write_result
-from ggge_ai_2.stagedata.contract import StageTextItem
+from ggge_ai_2.stagedata.contract import (
+    ModifierEffectState,
+    StageModifierEffects,
+    StageNames,
+    StageSeries,
+    StageTag,
+    StageTextItem,
+)
 from tests.ggge_ai_2.unit.agent.test_survey_check import DETAIL, OURS
 from tests.ggge_ai_2.unit.agent.test_survey_result import STAGE
 
@@ -77,6 +84,52 @@ def test_an_unread_text_shows_its_crop_on_both_sides(script: ModuleType, tmp_pat
     (found,) = unit["detail"]["mech_properties"]
     assert found["unread"]["description"].startswith("data:image/png;base64,")
     assert "crops" not in found
+
+
+def test_each_logo_tag_and_name_shows_its_crop_also_when_it_is_read(
+    script: ModuleType, tmp_path: Path
+) -> None:
+    (tmp_path / "crops").mkdir()
+    for name in ("tag", "logo", "mech", "section"):
+        cv2.imwrite(str(tmp_path / "crops" / f"{name}.png"), np.zeros((4, 4, 3), np.uint8))
+    assert DETAIL.combination is not None
+    combination = replace(
+        DETAIL.combination,
+        modifier_effects=StageModifierEffects(
+            ModifierEffectState.PRESENT, {"section": "crops/section.png"}
+        ),
+        mech_tags=(StageTag(("試作機",), True, {"text": "crops/tag.png"}),),
+        mech_series=(
+            StageSeries(("ガンダム",), "機動戰士鋼彈", {"logo": "crops/logo.png"}),
+            StageSeries(("Z",), None, {"logo": "crops/gone.png"}),
+        ),
+    )
+    names = StageNames(("鋼彈",), ("阿姆羅・雷",), {"mech": "crops/mech.png"})
+    ours = replace(OURS, detail=replace(DETAIL, combination=combination, names=names))
+
+    _, _, unit = build(script, tmp_path, SurveyResult(STAGE, (ours,), (), ()))
+
+    found = unit["detail"]["combination"]
+    images = [
+        found["modifier_effects"]["images"]["section"],
+        found["mech_tags"][0]["images"]["text"],
+        found["mech_series"][0]["images"]["logo"],
+        unit["detail"]["names"]["images"]["mech"],
+    ]
+    assert all(image.startswith("data:image/png;base64,") for image in images)
+    assert found["mech_series"][0]["chinese"] == "機動戰士鋼彈"
+    # A crop that the run directory does not hold has no image.
+    assert found["mech_series"][1]["images"] == {}
+
+
+def test_a_unit_without_its_combination_tab_and_names_still_gets_a_row(
+    script: ModuleType, tmp_path: Path
+) -> None:
+    ours = replace(OURS, detail=replace(DETAIL, combination=None, names=None))
+
+    _, _, unit = build(script, tmp_path, SurveyResult(STAGE, (ours,), (), ()))
+
+    assert (unit["detail"]["combination"], unit["detail"]["names"]) == (None, None)
 
 
 def test_the_map_row_holds_the_check(script: ModuleType, tmp_path: Path) -> None:
