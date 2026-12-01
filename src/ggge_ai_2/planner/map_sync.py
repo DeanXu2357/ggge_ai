@@ -642,7 +642,10 @@ class MapSyncPlanner:
             return SurveyDone(judgment) if self.finished() else Wait()
         if self._terrain_exhausted():
             return self._end_terrain(judgment)
-        move = move_toward(judgment.current, [target]) or (self.rng.choice((-2, 2)), 0)
+        if terrain.move_up_first(target, judgment.current):
+            move = (0, -1)
+        else:
+            move = move_toward(judgment.current, [target]) or (self.rng.choice((-2, 2)), 0)
         travel = self._travel(latest, move, current.still.frame_seq)
         if isinstance(travel, SwipeMap) and target in judgment.current:
             terrain.approached(target)

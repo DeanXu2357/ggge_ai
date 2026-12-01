@@ -41,7 +41,14 @@ from ggge_ai_2.mapgeom.contract import (
     View,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_moves import SwipeMap, TapAlly, TapEmpty, TapEnemy, UiAction
+from ggge_ai_2.planner.map_moves import (
+    CELL_PIXELS,
+    SwipeMap,
+    TapAlly,
+    TapEmpty,
+    TapEnemy,
+    UiAction,
+)
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner, SurveyDone
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -308,13 +315,49 @@ def test_a_cell_at_the_row_of_the_ruled_frame_is_tapped() -> None:
     assert first_tap(survey({(3, 0)}), reading(top=99)) == TapEmpty((3, 0))
 
 
-def test_a_cell_under_a_hidden_cell_of_the_map_gets_no_try(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    start = reading()
-    hidden = {cell: seen for cell, seen in start.cells.items() if cell != (3, 1)}
+def without(start: MapReading, *cells: tuple[int, int]) -> MapReading:
+    """The view when the HUD or the frame edge takes 'cells' out of the map region."""
+    return replace(
+        start, cells={cell: seen for cell, seen in start.cells.items() if cell not in cells}
+    )
 
-    assert_only_a_mark_tap(survey({(3, 2)}), replace(start, cells=hidden), caplog)
+
+# The map cell (3, 2) has its top edge at the row 'top' + 250. The cell above it can be outside
+# the region at each row.
+@pytest.mark.parametrize("top", [300, -60, -150], ids=["low", "row_190", "row_100"])
+def test_a_cell_under_a_hidden_cell_of_the_map_gets_no_try(
+    top: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    start = without(reading(top=top), (3, 1))
+
+    assert_only_a_mark_tap(survey({(3, 2)}), start, caplog)
+
+
+def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
+    # The target (3, 2) is below the middle row of the view, so a move toward it goes down.
+    start = without(reading(), (3, 1))
+    plan = survey({(3, 2)})
+    senses = [sensed(1, start)]
+    swipes: list[SwipeMap] = []
+    for at in range(2, 8):
+        action = plan.decide(belief(*senses))
+        if isinstance(action, SwipeMap):
+            swipes.append(action)
+        mark = box(action.cell) if isinstance(action, TapEmpty) else None
+        senses.append(sensed(at, replace(start, tap_mark=mark)))
+        if len(swipes) == 2:
+            break
+
+    # The finger moves down one cell, so the camera moves up. The camera does not move in this
+    # test, so the second approach moves toward the target.
+    first, second = swipes
+    assert first.end[0] == first.start[0]
+    assert first.end[1] - first.start[1] == CELL_PIXELS
+    assert second.end[1] < second.start[1]
+
+
+def test_a_cell_under_a_readable_cell_is_tapped() -> None:
+    assert first_tap(survey({(3, 2)}), reading(top=-60)) == TapEmpty((3, 2))
 
 
 def test_a_mark_tap_that_shows_a_box_records_it() -> None:

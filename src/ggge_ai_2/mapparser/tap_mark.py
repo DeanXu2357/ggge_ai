@@ -7,9 +7,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import TapMarkReading, Terrain, ViewCell
+from ggge_ai_2.mapparser.contract import Rect, TapMarkReading, Terrain, ViewCell
 from ggge_ai_2.mapparser.lattice import Lattice
-from ggge_ai_2.mapparser.region import Region
+from ggge_ai_2.mapparser.region import Region, under_hud
 from ggge_ai_2.mapparser.topview import CELL, TopView
 
 TERRAIN_TEMPLATES = (
@@ -41,14 +41,23 @@ TIP_ABOVE = 4.0
 TIP_SEARCH = 8
 BOX_GAP = 11.0
 BOX_BOTTOM_HALF = 36.0
-BOX_SIDE_SPAN = (-88.0, -44.0)
-# The width of the box for one, two and three icons.
-BOX_WIDTHS = (84.0, 146.0, 211.0)
 ICON_CENTER_Y = -62.0
 ICON_PITCH = 63.0
 ICON_SEARCH = 4
 # The (width, height) of an icon template.
 ICON_SIZE = (48, 34)
+# The icon places of a box with one, two and three icons, in pitches from the tip. The middle
+# icon of three is where a single icon is. Warning: when something covers both outer icons,
+# the box reads as one icon.
+ICON_LAYOUTS = ((0.0,), (-0.5, 0.5), (-1.0, 0.0, 1.0))
+# The box is translucent, but its icons are not. So the HSV value separates an icon from a
+# unit behind the box. The support count of that unit can cover a side of the box (run
+# 20261201-123714, frames 1837 and 1861), so the sides of the box are not a part of the check.
+ICON_VALUE = 160
+# In the frames of five runs on one space stage, where the HUD and the frame edge leave out
+# no part of the cell above, 1352 of 1355 boxes are read. Their lowest score is 0.768, and
+# the highest score at a place without an icon is 0.66.
+ICON_OVERLAP_MIN = 0.75
 
 SIDE_SAMPLES = 20
 SIDE_SPAN = (0.12, 0.88)
@@ -65,13 +74,6 @@ EDGE_ALIGN = 0.8
 TRIANGLE_WITH_BOX = 0.55
 BOX_BOTTOM_MIN = 0.85
 TRIANGLE_ALONE = 0.85
-BOX_SIDE_MIN = 0.8
-ICON_MIN = 0.6
-# A unit on the cell above can hide the triangle under the translucent box (run
-# 20261130-193521, frames 1213 and 1261). Then the box alone gives the terrain, with a higher
-# icon score. The icons of these two frames score at least 0.96.
-ICON_ALONE = 0.9
-BOX_SEARCH_STEP = 2
 
 
 @dataclass(frozen=True)
@@ -117,10 +119,13 @@ def read_tap_mark(
     region: Region,
     view: TopView,
     empty: frozenset[ViewCell],
+    rects: tuple[Rect, ...],
 ) -> TapMarkReading | None:
-    """Return the tapped cell by its fill, and its terrain by the box above it.
+    """Return the tapped cell by its fill, and its terrain by the icons above it.
 
-    'empty' holds the lattice cells without a unit; only an empty cell takes the mark.
+    'empty' holds the lattice cells without a unit; only an empty cell takes the mark. The
+    terrain box is over the cell above the mark. 'rects' is the HUD, and the terrain is None
+    when the HUD covers that cell.
     """
     edges = _edges(image)
     marked: list[tuple[ViewCell, np.ndarray | None]] = []
@@ -137,12 +142,25 @@ def read_tap_mark(
     if len(marked) != 1:
         return None
     cell, tip = marked[0]
-    terrain = (
-        _terrain_without_tip(image, edges, lattice, cell)
-        if tip is None
-        else _terrain(image, edges, tip)
-    )
-    return TapMarkReading(region.to_view(cell), terrain)
+    return TapMarkReading(region.to_view(cell), _read_terrain(image, lattice, cell, tip, rects))
+
+
+def _read_terrain(
+    image: np.ndarray,
+    lattice: Lattice,
+    cell: ViewCell,
+    tip: np.ndarray | None,
+    rects: tuple[Rect, ...],
+) -> tuple[Terrain, ...] | None:
+    column, row = cell
+    if under_hud(lattice, (column, row - 1), rects):
+        return None
+    if tip is not None:
+        return _terrain(image, tip, ICON_SEARCH)
+    # A unit on the cell above can hide the triangle (run 20261130-193521, frames 1213 and
+    # 1261). Then the icons are near the expected tip.
+    x, y = lattice.project(column + 0.5, row)
+    return _terrain(image, np.array([x, y - TIP_ABOVE]), ICON_SEARCH + TIP_SEARCH)
 
 
 def find_tip(image: np.ndarray, lattice: Lattice, region: Region) -> np.ndarray | None:
@@ -277,79 +295,50 @@ def _inside(edges: _Edges, tip: np.ndarray, segment: _Segment, reach: np.ndarray
     )
 
 
-# A vertical grid line can stand where a box side would stand, so a box width counts
-# only together with the icons in its slots.
-def _terrain(image: np.ndarray, edges: _Edges, tip: np.ndarray) -> tuple[Terrain, ...] | None:
-    found = _scored_terrain(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), edges, tip)
-    return None if found is None else found[1]
+def _terrain(image: np.ndarray, tip: np.ndarray, search: int) -> tuple[Terrain, ...] | None:
+    """Return the terrain of the icons above the tip, from left to right, or None.
+
+    The places of the icons give their number. Icons that fit no layout, for example when
+    something covers one of three icons, give no reading.
+    """
+    found: dict[float, Terrain] = {}
+    for slot in sorted({slot for layout in ICON_LAYOUTS for slot in layout}):
+        center = tip + np.array([slot * ICON_PITCH, ICON_CENTER_Y])
+        terrain = _icon(image, center, search)
+        if terrain is not None:
+            found[slot] = terrain
+    layout = next((layout for layout in ICON_LAYOUTS if found.keys() == set(layout)), None)
+    return None if layout is None else tuple(found[slot] for slot in layout)
 
 
-def _terrain_without_tip(
-    image: np.ndarray, edges: _Edges, lattice: Lattice, cell: ViewCell
-) -> tuple[Terrain, ...] | None:
-    """Return the terrain of the box with the best icons around the expected tip, or None."""
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    column, row = cell
-    x, y = lattice.project(column + 0.5, row)
-    offsets = range(-TIP_SEARCH, TIP_SEARCH + 1, BOX_SEARCH_STEP)
-    found = [
-        scored
-        for dx in offsets
-        for dy in offsets
-        if (scored := _scored_terrain(gray, edges, np.array([x + dx, y - TIP_ABOVE + dy])))
-        is not None
-        and scored[0] >= ICON_ALONE
-    ]
-    return max(found, key=lambda item: item[0])[1] if found else None
-
-
-def _scored_terrain(
-    gray: np.ndarray, edges: _Edges, tip: np.ndarray
-) -> tuple[float, tuple[Terrain, ...]] | None:
-    best: tuple[float, tuple[Terrain, ...]] | None = None
-    for count, width in enumerate(BOX_WIDTHS, 1):
-        if not _box_sides(edges, tip, width):
-            continue
-        icons = [
-            _icon(gray, tip + np.array([(slot - (count - 1) / 2) * ICON_PITCH, ICON_CENTER_Y]))
-            for slot in range(count)
-        ]
-        if any(icon is None for icon in icons):
-            continue
-        score = min(icon[0] for icon in icons if icon is not None)
-        if best is None or score > best[0]:
-            best = (score, tuple(icon[1] for icon in icons if icon is not None))
-    return best
-
-
-def _box_sides(edges: _Edges, tip: np.ndarray, width: float) -> bool:
-    sides = [
-        _segment((x, BOX_SIDE_SPAN[0]), (x, BOX_SIDE_SPAN[1]), 16, (0, 1))
-        for x in (-width / 2, width / 2)
-    ]
-    return all(
-        _inside(edges, tip, side, SIDE_REACH)
-        and float(_support(edges, tip[None, None], side, SIDE_REACH).max()) >= BOX_SIDE_MIN
-        for side in sides
-    )
-
-
-def _icon(gray: np.ndarray, center: np.ndarray) -> tuple[float, Terrain] | None:
-    best: tuple[float, Terrain] | None = None
-    for terrain, template in terrain_templates().items():
-        height, width = template.shape
-        left = int(round(center[0] - width / 2)) - ICON_SEARCH
-        top = int(round(center[1] - height / 2)) - ICON_SEARCH
-        right, bottom = left + width + 2 * ICON_SEARCH, top + height + 2 * ICON_SEARCH
-        if left < 0 or top < 0 or right > gray.shape[1] or bottom > gray.shape[0]:
-            return None
-        window = gray[top:bottom, left:right]
-        score = float(cv2.minMaxLoc(cv2.matchTemplate(window, template, cv2.TM_CCOEFF_NORMED))[1])
-        if best is None or score > best[0]:
-            best = (score, terrain)
-    if best is None or best[0] < ICON_MIN:
+def _icon(image: np.ndarray, center: np.ndarray, search: int) -> Terrain | None:
+    """Return the terrain whose icon fits best within 'search' pixels of the center."""
+    width, height = ICON_SIZE
+    left = int(round(center[0] - width / 2)) - search
+    top = int(round(center[1] - height / 2)) - search
+    right, bottom = left + width + 2 * search, top + height + 2 * search
+    if left < 0 or top < 0 or right > image.shape[1] or bottom > image.shape[0]:
         return None
-    return best
+    bright = icon_pixels(image[top:bottom, left:right])
+    scores = {
+        terrain: float(icon_overlap(bright, template).max())
+        for terrain, template in terrain_templates().items()
+    }
+    best = max(scores, key=lambda terrain: scores[terrain])
+    return best if scores[best] >= ICON_OVERLAP_MIN else None
+
+
+def icon_pixels(image: np.ndarray) -> np.ndarray:
+    """Return 1 on the pixels that are bright enough for an icon, and 0 on the others."""
+    return (image.max(axis=2) >= ICON_VALUE).astype(np.float32)
+
+
+def icon_overlap(bright: np.ndarray, template: np.ndarray) -> np.ndarray:
+    """Return the shared area of the template and the bright pixels over their joint area,
+    for each position of the template."""
+    shared = cv2.matchTemplate(bright, template, cv2.TM_CCORR)
+    window = cv2.matchTemplate(bright, np.ones_like(template), cv2.TM_CCORR)
+    return shared / np.maximum(window + template.sum() - shared, 1.0)
 
 
 @functools.cache
@@ -359,5 +348,5 @@ def terrain_templates() -> dict[Terrain, np.ndarray]:
         image = cv2.imread(str(TERRAIN_TEMPLATES / f"{terrain.value}.png"), cv2.IMREAD_GRAYSCALE)
         if image is None:
             raise FileNotFoundError(TERRAIN_TEMPLATES / f"{terrain.value}.png")
-        templates[terrain] = image
+        templates[terrain] = (image > 127).astype(np.float32)
     return templates

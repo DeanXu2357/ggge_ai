@@ -32,7 +32,7 @@ def read_region(lattice: Lattice, rects: tuple[Rect, ...], border: Border) -> Re
         for cell in lattice.cells()
         if border.contains(cell)
         and _in_frame(lattice, cell)
-        and not _under_hud(lattice, cell, rects)
+        and not under_hud(lattice, cell, rects)
     )
     if not cells:
         return Region(cells, (0, 0))
@@ -50,7 +50,7 @@ def _in_frame(lattice: Lattice, cell: ViewCell) -> bool:
     )
 
 
-def _under_hud(lattice: Lattice, cell: ViewCell, rects: tuple[Rect, ...]) -> bool:
+def under_hud(lattice: Lattice, cell: ViewCell, rects: tuple[Rect, ...]) -> bool:
     corners = _corners(lattice, cell)
     left, right = min(x for x, _ in corners), max(x for x, _ in corners)
     top, bottom = min(y for _, y in corners), max(y for _, y in corners)

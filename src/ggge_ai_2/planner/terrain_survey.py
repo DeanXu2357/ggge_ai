@@ -61,9 +61,6 @@ class TerrainSurvey:
     )
     BOX_HALF_WIDTH: ClassVar[int] = 106
     BOX_BOTTOM: ClassVar[int] = 4
-    # With its top edge below this row, the cell above is whole in the frame. So a cell of the
-    # map that is missing there is under the HUD, and the HUD covers the box.
-    FULL_CELL_ABOVE: ClassVar[int] = 220
 
     judgment: MapJudgment
     boxes: dict[MapCell, frozenset[Terrain]]
@@ -157,6 +154,22 @@ class TerrainSurvey:
             self.give_up((target,), "no camera place allows a tap")
         return None
 
+    def move_up_first(self, target: MapCell, current: frozenset[MapCell]) -> bool:
+        """Return True when the camera must first show the cell above the target.
+
+        After a move of one row up, the cell above is where the target is now, and the
+        target is readable there. A camera at the top of its range does not move up, so only
+        the first approach does this.
+        """
+        above = (target[0], target[1] - 1)
+        return (
+            target in current
+            and target in self.empty_cells()
+            and above in self.judgment.cells
+            and above not in current
+            and not self._approaches[target]
+        )
+
     def approached(self, target: MapCell) -> None:
         self._approaches[target] += 1
 
@@ -194,6 +207,8 @@ class TerrainSurvey:
             for hud in self.BOX_HUD
         ):
             return False
+        # The box covers the cell above. The HUD or the frame edge can take that cell out of
+        # the view.
         above = (cell[0], cell[1] - 1)
         in_map = (above[0] + shift[0], above[1] + shift[1]) in self.judgment.cells
-        return top < self.FULL_CELL_ABOVE or not in_map or above in latest.cells
+        return not in_map or above in latest.cells

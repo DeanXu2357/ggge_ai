@@ -69,9 +69,12 @@ come from device runs in `data/runs/` and from device screenshots in
   title and the title of the unit detail window, against their templates.
   A frame without one of these titles has no measured position. The 111
   measured frames that were added before 2026-11-27 have a shift of 0 px.
-  The 19 measured frames that were added from 2026-11-27 have a shift of
-  -17 px. The position of the other 179 frames is not known. 13 of them
-  were added from 2026-11-27.
+  In the frames that were added from 2026-11-27, the shift is not the
+  same for all elements: the title of the unit detail window, in the
+  middle of the screen, has -17 px in all 19 frames that show it. The
+  top left title has -33 px in both frames that show it
+  (run20261201-123714-1837 and -1861). The position of the other 179
+  frames is not known. 13 of them were added from 2026-11-27.
 - `screen`: the screen name, as in `assets/ui_stages/stages.json`.
 - `transition`: `true` when the frame shows a transition.
 - `auto`: the AUTO mode: `full` (blue), `semi` (red) or `manual` (white).
