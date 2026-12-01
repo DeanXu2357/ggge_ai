@@ -58,6 +58,11 @@ come from device runs in `data/runs/` and from device screenshots in
 - `t`: the frame time in seconds from the start of the recording. `null`
   for a run frame.
 - `sha256`: the SHA-256 of the frame file.
+- `added_at`: the time when the case was added to the dataset, in ISO 8601
+  with the UTC offset. It is not the time of the frame. Some frames show
+  the same page at another horizontal position, so use this time to
+  separate the cases. Each new case must have it. The key is missing on a
+  case that was added before the key existed (2026-12-01).
 - `screen`: the screen name, as in `assets/ui_stages/stages.json`.
 - `transition`: `true` when the frame shows a transition.
 - `auto`: the AUTO mode: `full` (blue), `semi` (red) or `manual` (white).
@@ -207,6 +212,11 @@ come from device runs in `data/runs/` and from device screenshots in
     `chance_step` (the count of CS icons under "CHANCE STEP LIMIT"). One icon
     is one count. The text "5/5" after an icon is not read. A page without
     the "支援" row has 0 for both support counts.
+  - `terrain_adaptability`: the row '地形適性' of the summary page:
+    `grades`, the symbol of each terrain (○ is 3, △ is 2 and － is 1), and
+    `current`, the terrain inside the blue frame, where the unit is now.
+  - `faction_label`: the text of the colored label under '移動力', `我軍` or
+    `敵軍`.
   - `mech_parameters`: the left column of the three tabs, next to the mech
     card: `level` (the LV on the card), `hp`, `en`, `movement` (移動力),
     `attack` (攻擊力), `defense` (防禦力) and `mobility` (機動力).

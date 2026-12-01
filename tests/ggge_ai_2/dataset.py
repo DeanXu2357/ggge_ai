@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -52,6 +53,8 @@ class Case:
     file: str
     t: float | None
     sha256: str
+    # None for a case that was added before the key existed.
+    added_at: datetime | None
     screen: str
     transition: bool
     auto: AutoMode | None
@@ -91,6 +94,7 @@ def _case(row: dict[str, object]) -> Case:
         file=str(row["file"]),
         t=None if row["t"] is None else float(str(row["t"])),
         sha256=str(row["sha256"]),
+        added_at=None if "added_at" not in row else datetime.fromisoformat(str(row["added_at"])),
         screen=str(row["screen"]),
         transition=row["transition"] is True,
         auto=None if auto is None else AutoMode(str(auto)),

@@ -7,8 +7,10 @@ from ggge_ai_2.interpreter.elements.unit_detail import (
     UnitDetailBottom,
     UnitDetailTab,
     blue_share,
+    has_mech_panel,
     has_unit_detail_shape,
     has_unit_detail_title,
+    mech_panel_score,
     unit_detail_bottom,
     unit_detail_shape_score,
     unit_detail_tab,
@@ -33,6 +35,13 @@ def test_card_matches_the_ruling(key: str, case: Case) -> None:
     assert has_unit_detail_shape(image, CARDS[key]) is (case.elements[key] == "present"), (
         unit_detail_shape_score(image, CARDS[key])
     )
+
+
+@pytest.mark.parametrize("case", cases(), ids=[case.id for case in cases()])
+def test_only_the_summary_page_has_the_mech_panel(case: Case) -> None:
+    image = load_image(case)
+
+    assert has_mech_panel(image) is (case.screen == "unit_detail_summary"), mech_panel_score(image)
 
 
 @pytest.mark.parametrize("case", RULED_TITLES, ids=[case.id for case in RULED_TITLES])
