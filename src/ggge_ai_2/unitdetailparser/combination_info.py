@@ -7,6 +7,8 @@ from ggge_ai_2.unitdetailparser.contract import (
     CombinationHeader,
     CombinationInfo,
     CombinationSection,
+    CombinationTag,
+    TextImage,
 )
 from ggge_ai_2.unitdetailparser.glyphs import similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_list import (
@@ -27,12 +29,39 @@ SEARCH = 4
 # The mech header and the pilot header of one word differ only in the icon, and one scores
 # up to 0.81 on the template of the other. The right template scores at least 0.97.
 HEADER_SCORE = 0.9
+# The left edge of each tag. The other places of a tag are offsets from its left edge or from
+# its top row.
+TAG_COLUMNS = (790, 1210, 1628)
+TAG_LABEL = (35, 94)
+TAG_ROWS = 34
+TAG_LABEL_SATURATION = 60
+TAG_LABEL_SHARE = 0.3
+TAG_PATCH = (20, 110)
+TAG_PATCH_ROWS = 8
+# A whole tag scores at least 0.91. A tag that a tap effect covers scores at most 0.60.
+TAG_SCORE = 0.8
+TAG_TEXT = (96, 398)
+# The right end of the text box and its color on a tag without the mark.
+TAG_FILL = (300, 380)
+TAG_INSET = 6
+TAG_PLAIN = (235, 227, 220)
+TAG_PLAIN_TOLERANCE = 24
+TAG_FILL_SHARE = 0.5
+# The up arrow stands on the top edge of the tag, near its right end. It has 170 to 185 green
+# pixels on the draft frames, and a tag without the mark has none.
+ARROW = (360, 402)
+ARROW_ROWS = (-14, -1)
+ARROW_PIXELS = 80
+GREEN_HUE = (40, 85)
+GREEN_SATURATION = 90
 
 
 def read_combination_info(image: np.ndarray, dx: int = 0) -> CombinationInfo:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     view = gray[LIST_TOP:LIST_BOTTOM, VIEW_COLUMNS[0] + dx : VIEW_COLUMNS[1] + dx]
-    return CombinationInfo(_headers(image, gray, dx), np.ascontiguousarray(view))
+    return CombinationInfo(
+        _headers(image, gray, dx), _tags(image, gray, dx), np.ascontiguousarray(view)
+    )
 
 
 def _headers(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationHeader, ...]:
@@ -58,3 +87,60 @@ def _headers(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationH
         if score >= HEADER_SCORE:
             found.append(CombinationHeader(section, top))
     return tuple(found)
+
+
+def _tags(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationTag, ...]:
+    found: list[CombinationTag] = []
+    for column, start in enumerate(TAG_COLUMNS):
+        left = start + dx
+        label = image[LIST_TOP:LIST_BOTTOM, left + TAG_LABEL[0] : left + TAG_LABEL[1]]
+        saturation = label.max(axis=2).astype(np.int32) - label.min(axis=2)
+        rows = (saturation > TAG_LABEL_SATURATION).mean(axis=1) > TAG_LABEL_SHARE
+        for top, bottom in runs(rows, TAG_ROWS):
+            if not _is_tag(gray, left, top, bottom):
+                continue
+            text = image[top : bottom + 1, left + TAG_TEXT[0] : left + TAG_TEXT[1]]
+            found.append(
+                CombinationTag(
+                    top, column, TextImage(text.copy()), _applied_bonus(image, left, top, bottom)
+                )
+            )
+    return tuple(_reading_order(found))
+
+
+def _reading_order(tags: list[CombinationTag]) -> list[CombinationTag]:
+    """Sort the tags by row, then by column. The tops of one row can differ by a pixel."""
+    rows: list[list[CombinationTag]] = []
+    for tag in sorted(tags, key=lambda tag: tag.top):
+        if rows and tag.top - rows[-1][0].top < TAG_ROWS:
+            rows[-1].append(tag)
+        else:
+            rows.append([tag])
+    return [tag for row in rows for tag in sorted(row, key=lambda tag: tag.column)]
+
+
+def _is_tag(gray: np.ndarray, left: int, top: int, bottom: int) -> bool:
+    patch = gray[
+        top - TAG_PATCH_ROWS : bottom + 1 + TAG_PATCH_ROWS,
+        left + TAG_PATCH[0] : left + TAG_PATCH[1],
+    ]
+    return similarity(patch, templates("chip")["tag"]) >= TAG_SCORE
+
+
+def _applied_bonus(image: np.ndarray, left: int, top: int, bottom: int) -> bool | None:
+    fill = image[
+        top + TAG_INSET : bottom + 1 - TAG_INSET, left + TAG_FILL[0] : left + TAG_FILL[1]
+    ]
+    above = image[top + ARROW_ROWS[0] : top + ARROW_ROWS[1], left + ARROW[0] : left + ARROW[1]]
+    arrow = int(_green(above).sum()) >= ARROW_PIXELS
+    if _green(fill).mean() > TAG_FILL_SHARE:
+        return True if arrow else None
+    distance = np.abs(fill.astype(np.int32) - np.array(TAG_PLAIN)).sum(axis=2)
+    plain = (distance <= TAG_PLAIN_TOLERANCE).mean() > TAG_FILL_SHARE
+    return False if plain and not arrow else None
+
+
+def _green(area: np.ndarray) -> np.ndarray:
+    hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
+    hue = (hsv[..., 0] > GREEN_HUE[0]) & (hsv[..., 0] < GREEN_HUE[1])
+    return hue & (hsv[..., 1] > GREEN_SATURATION)

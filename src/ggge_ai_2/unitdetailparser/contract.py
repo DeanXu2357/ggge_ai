@@ -335,9 +335,21 @@ class CombinationHeader:
 
 
 @dataclass(frozen=True)
+class CombinationTag:
+    top: int
+    # 0 to 2, from left to right.
+    column: int
+    text: TextImage
+    # The green background with the up arrow. None when the tag shows only one of the two,
+    # or a background of another color.
+    applied_bonus: bool | None
+
+
+@dataclass(frozen=True)
 class CombinationInfo:
-    # Only the headers that the frame shows whole.
+    # Only the headers and the tags that the frame shows whole. The tags are in reading order.
     headers: tuple[CombinationHeader, ...]
+    tags: tuple[CombinationTag, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
 
