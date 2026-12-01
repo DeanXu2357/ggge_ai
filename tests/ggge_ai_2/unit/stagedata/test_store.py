@@ -8,7 +8,8 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Mapping
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
+from datetime import UTC, datetime
 
 import numpy as np
 import psycopg
@@ -223,6 +224,10 @@ def detail(seed: int) -> UnitDetail:
     )
 
 
+FIRST = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 2, 8, 0, tzinfo=UTC)
+
+
 def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416000a") -> StageData:
     return StageData(
         stage=stage,
@@ -238,6 +243,8 @@ def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416
         units=(enemy((10, 3), 1), enemy((12, 5), 2), enemy((0, 13), 3)),
         victory=(),
         events=(),
+        run_id="20261201-154626",
+        surveyed_at=FIRST,
     )
 
 
@@ -291,7 +298,7 @@ def test_two_app_versions_of_one_stage_live_side_by_side(store, stage):
     assert (old.code_version, new.code_version) == ("aaaaaaaa", "bbbbbbbb")
 
 
-def test_a_save_does_not_replace_the_data_of_the_same_app_version(store, stage):
+def test_a_save_does_not_replace_the_data_of_the_same_run(store, stage):
     store.save(stage_data(stage, "1.4.0", "aaaaaaaa"))
 
     with pytest.raises(psycopg.errors.UniqueViolation):
@@ -299,3 +306,41 @@ def test_a_save_does_not_replace_the_data_of_the_same_app_version(store, stage):
     loaded = store.load(stage, "1.4.0")
     assert loaded is not None
     assert loaded.code_version == "aaaaaaaa"
+
+
+def test_the_runs_of_one_stage_live_side_by_side_and_the_newest_loads_first(store, stage):
+    later = replace(stage_data(stage), run_id="later", surveyed_at=LATER, units=())
+    # The order of the saves does not decide which run is the newest.
+    store.save(later)
+    store.save(stage_data(stage))
+
+    newest = store.load(stage, "1.4.0")
+    first = store.load(stage, "1.4.0", "20261201-154626")
+
+    assert newest is not None and first is not None
+    assert plain(newest) == plain(later)
+    assert plain(first) == plain(stage_data(stage))
+    assert store.load(stage, "1.4.0", "unknown") is None
+
+
+def test_the_legacy_data_is_older_than_each_run(store, stage):
+    with psycopg.connect(database_url(), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO stage (id, app_version, run_id, code_version, column_count, row_count)"
+            " VALUES (%s, '1.4.0', 'legacy', 'cccccccc', 3, 2)",
+            (stage,),
+        )
+    legacy = store.load(stage, "1.4.0")
+    store.save(stage_data(stage))
+    newest = store.load(stage, "1.4.0")
+
+    assert legacy is not None and newest is not None
+    assert (legacy.run_id, legacy.surveyed_at) == ("legacy", None)
+    assert newest.run_id == "20261201-154626"
+
+
+def test_data_without_the_time_of_its_survey_is_not_saved(store, stage):
+    with pytest.raises(ValueError, match="surveyed_at"):
+        store.save(replace(stage_data(stage), surveyed_at=None))
+
+    assert store.load(stage, "1.4.0") is None

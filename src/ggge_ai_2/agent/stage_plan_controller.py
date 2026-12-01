@@ -4,6 +4,7 @@ import copy
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from random import Random
@@ -68,6 +69,8 @@ class StageSurvey:
     stage: str
     app_version: str
     code_version: str
+    # The name of the run directory. The store keeps the data of each run.
+    run_id: str
     resurvey: bool
     geometry: MapGeometry
     rng: Random
@@ -254,7 +257,7 @@ class StagePlanController:
         abilities = unit_abilities(
             survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
         )
-        return stage_data(
+        data = stage_data(
             judgment,
             survey.details,
             setup.stage,
@@ -264,6 +267,7 @@ class StagePlanController:
             abilities,
             terrain,
         )
+        return replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
 
     def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
         stored = setup.store.load(setup.stage, setup.app_version)

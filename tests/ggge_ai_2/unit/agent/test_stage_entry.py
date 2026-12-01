@@ -60,6 +60,7 @@ PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 STAGE = "story-1-1-hard"
 APP_VERSION = "1.4.0"
+RUN = "20261201-154626"
 FULL, MANUAL = UiAutoMode.FULL, UiAutoMode.MANUAL
 
 
@@ -68,7 +69,7 @@ class MockStageStore:
     stored: dict[tuple[str, str], StageData] = field(default_factory=dict)
     saves: int = 0
 
-    def load(self, stage: str, app_version: str) -> StageData | None:
+    def load(self, stage: str, app_version: str, run_id: str | None = None) -> StageData | None:
         return self.stored.get((stage, app_version))
 
     def save(self, data: StageData) -> None:
@@ -165,7 +166,7 @@ def survey(
     store: MockStageStore, judged: geo.MapJudgment | None = None, resurvey: bool = False
 ) -> StageSurvey:
     return StageSurvey(
-        store, STAGE, APP_VERSION, "9416000a", resurvey, MockMapGeometry(judged), Random(0)
+        store, STAGE, APP_VERSION, "9416000a", RUN, resurvey, MockMapGeometry(judged), Random(0)
     )
 
 
@@ -442,6 +443,7 @@ def test_a_finished_survey_of_a_stage_without_data_saves_it():
     saved = store.load(STAGE, APP_VERSION)
     assert saved is not None
     assert (saved.code_version, [unit.pos for unit in saved.units]) == ("9416000a", [(1, 1)])
+    assert saved.run_id == RUN and saved.surveyed_at is not None
     assert plan is not None and plan.survey is None
     assert plan.next(on(OVERVIEW)).name == "player_phase_overview__unit_card"
 

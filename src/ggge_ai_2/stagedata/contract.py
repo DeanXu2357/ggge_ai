@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
@@ -340,6 +341,10 @@ class StageEvent:
     pass
 
 
+# The run of the data that the store held before it kept the run.
+LEGACY_RUN = "legacy"
+
+
 @dataclass(frozen=True)
 class StageData:
     stage: str
@@ -359,11 +364,21 @@ class StageData:
     units: tuple[StageUnit, ...]
     victory: tuple[VictoryCondition, ...]
     events: tuple[StageEvent, ...]
+    # The name of the run directory of the survey. The data of two runs live side by side.
+    run_id: str = LEGACY_RUN
+    # None only in the data of LEGACY_RUN, which is older than the data of each other run.
+    surveyed_at: datetime | None = None
 
 
 class StageStore(Protocol):
-    def load(self, stage: str, app_version: str) -> StageData | None:
-        """Return None when the store has no data of this app version of the stage."""
+    def load(self, stage: str, app_version: str, run_id: str | None = None) -> StageData | None:
+        """Return the data of the run, or of the newest run when 'run_id' is None.
+
+        Return None when the store has no such data of this app version of the stage.
+        """
         ...
 
-    def save(self, data: StageData) -> None: ...
+    def save(self, data: StageData) -> None:
+        """Add the data of a run. Do not replace stored data: raise an error for a run that
+        the store has, and a ValueError for data without 'surveyed_at'."""
+        ...

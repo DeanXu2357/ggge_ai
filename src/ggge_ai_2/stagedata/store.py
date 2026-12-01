@@ -101,7 +101,7 @@ LIST_COLUMNS = (
 )
 # One JSON object for each unit.
 OBJECT_COLUMNS = ("combination", "names")
-KEY = "stage_id = %s AND stage_app_version = %s"
+KEY = "stage_id = %s AND stage_app_version = %s AND stage_run_id = %s"
 
 
 class PostgresStageStore:
@@ -122,16 +122,18 @@ class PostgresStageStore:
     ) -> None:
         self.close()
 
-    def load(self, stage: str, app_version: str) -> StageData | None:
-        key = (stage, app_version)
+    def load(self, stage: str, app_version: str, run_id: str | None = None) -> StageData | None:
         with self._connection.cursor() as cursor:
             head = cursor.execute(
-                "SELECT code_version, column_count, row_count FROM stage"
-                " WHERE id = %s AND app_version = %s",
-                key,
+                "SELECT run_id, surveyed_at, code_version, column_count, row_count FROM stage"
+                " WHERE id = %s AND app_version = %s AND (%s::text IS NULL OR run_id = %s)"
+                " ORDER BY surveyed_at DESC NULLS LAST, run_id DESC LIMIT 1",
+                (stage, app_version, run_id, run_id),
             ).fetchone()
             if head is None:
                 return None
+            found_run, surveyed_at, code_version, columns, rows = head
+            key = (stage, app_version, found_run)
             terrain: defaultdict[StageCell, set[Terrain]] = defaultdict(set)
             sources: dict[StageCell, TerrainSource] = {}
             for column, row, name, source in cursor.execute(
@@ -163,7 +165,6 @@ class PostgresStageStore:
                     key,
                 )
             )
-        code_version, columns, rows = head
         return StageData(
             stage=stage,
             app_version=app_version,
@@ -178,20 +179,24 @@ class PostgresStageStore:
             units=units,
             victory=(),
             events=(),
+            run_id=found_run,
+            surveyed_at=surveyed_at,
         )
 
     def save(self, data: StageData) -> None:
-        key = (data.stage, data.app_version)
+        if data.surveyed_at is None:
+            raise ValueError("stage data needs 'surveyed_at' to be newer than the legacy data")
+        key = (data.stage, data.app_version, data.run_id)
         with self._connection.transaction(), self._connection.cursor() as cursor:
             cursor.execute(
-                "INSERT INTO stage (id, app_version, code_version, column_count, row_count)"
-                " VALUES (%s, %s, %s, %s, %s)",
-                (*key, data.code_version, data.columns, data.rows),
+                "INSERT INTO stage (id, app_version, run_id, surveyed_at, code_version,"
+                " column_count, row_count) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (*key, data.surveyed_at, data.code_version, data.columns, data.rows),
             )
             cursor.executemany(
                 "INSERT INTO stage_terrain"
-                " (stage_id, stage_app_version, cell_column, cell_row, terrain, source)"
-                " VALUES (%s, %s, %s, %s, %s, %s)",
+                " (stage_id, stage_app_version, stage_run_id, cell_column, cell_row, terrain,"
+                " source) VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 [
                     (*key, column, row, terrain.value, cell.source.value)
                     for (column, row), cell in data.terrain.items()
@@ -200,13 +205,14 @@ class PostgresStageStore:
             )
             cursor.executemany(
                 "INSERT INTO stage_deploy_cell"
-                " (stage_id, stage_app_version, slot, cell_column, cell_row)"
-                " VALUES (%s, %s, %s, %s, %s)",
+                " (stage_id, stage_app_version, stage_run_id, slot, cell_column, cell_row)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
                 [(*key, slot, column, row) for slot, (column, row) in enumerate(data.deploy_cells)],
             )
             columns = (
                 "stage_id",
                 "stage_app_version",
+                "stage_run_id",
                 *UNIT_COLUMNS,
                 *DETAIL_COLUMNS,
                 *ADAPTABILITY_COLUMNS,
