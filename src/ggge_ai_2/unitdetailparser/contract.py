@@ -23,6 +23,7 @@ class ReadingBlock(StrEnum):
     MECH_PROPERTY_SLOT = "mech_property_slot"
     TERRAIN_ADAPTABILITY = "terrain_adaptability"
     FACTION_LABEL = "faction_label"
+    COMBINATION_INFO = "combination_info"
 
 
 class ParameterKind(StrEnum):
@@ -317,6 +318,30 @@ class MechPropertyList:
     cut: bool
 
 
+class CombinationSection(StrEnum):
+    MODIFIER_EFFECTS = "modifier_effects"
+    MECH_TAGS = "mech_tags"
+    PILOT_TAGS = "pilot_tags"
+    MECH_SERIES = "mech_series"
+    PILOT_SERIES = "pilot_series"
+    MECH_PROPERTIES = "mech_properties"
+
+
+@dataclass(frozen=True)
+class CombinationHeader:
+    section: CombinationSection
+    # The top row of the blue bar.
+    top: int
+
+
+@dataclass(frozen=True)
+class CombinationInfo:
+    # Only the headers that the frame shows whole.
+    headers: tuple[CombinationHeader, ...]
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
 @dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
@@ -336,6 +361,7 @@ class UnitDetailReading:
     terrain_adaptability: TerrainAdaptability | None = None
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: FactionLabel | None = None
+    combination_info: CombinationInfo | None = None
 
 
 class BlocksNotShown(Exception):
