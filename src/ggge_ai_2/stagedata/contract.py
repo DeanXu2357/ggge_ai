@@ -331,6 +331,24 @@ class StageUnit:
     detail: UnitDetail
 
 
+# One unit that the player controls. A sortie belongs to one survey run and not to the stage,
+# so the stage store does not hold it.
+@dataclass(frozen=True)
+class SortieUnit:
+    pos: StageCell
+    size: tuple[int, int]
+    # ALLY when the label is '我軍'. Each other label leaves the faction open (user ruling,
+    # 2026-12-01).
+    faction: Faction | None
+    # The faction label of the summary page, or None when it is unread.
+    label: str | None
+    # From the panel in the command menu. None is a value that the survey did not read.
+    mech_role: UnitRole | None
+    pilot_role: UnitRole | None
+    state: PilotState | None
+    detail: UnitDetail
+
+
 @dataclass(frozen=True)
 class VictoryCondition:
     pass

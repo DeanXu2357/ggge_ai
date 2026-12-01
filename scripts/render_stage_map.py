@@ -37,7 +37,7 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
-from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
@@ -113,7 +113,11 @@ def main() -> int:
     replayed = None
     if judgment.columns.size() is not None and judgment.rows.size() is not None:
         replayed = stage_data(
-            judgment, planner.details, replay.stage, header["app_version"], header["code_version"]
+            judgment,
+            replay.stage,
+            header["app_version"],
+            header["code_version"],
+            UnitData(details=planner.details),
         )
 
     mosaic, pasted = paste(run_dir, records, placement, width, height)

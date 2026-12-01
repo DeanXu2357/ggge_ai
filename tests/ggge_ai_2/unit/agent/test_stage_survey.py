@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 
-import numpy as np
+from dataclasses import replace
 
-from ggge_ai_2.agent.stage_survey import UnitAbilities, stage_data
+import numpy as np
+import pytest
+
+from ggge_ai_2.agent.stage_survey import UnitAbilities, UnitData, sortie_units, stage_data
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.belief import contract as read
@@ -55,7 +58,7 @@ def surveyed(
     code_version: str = "9416000a",
     details: dict[geo.MapCell, tuple[read.UnitDetailReading, ...]] | None = None,
 ) -> stage.StageData:
-    return stage_data(found, details or {}, STAGE, "1.4.0", code_version)
+    return stage_data(found, STAGE, "1.4.0", code_version, UnitData(details=details or {}))
 
 
 def test_the_stage_data_takes_the_map_size_and_the_versions():
@@ -195,7 +198,7 @@ def test_a_unit_takes_the_lists_surveyed_at_its_anchor():
     found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
     lists = {(1, 1): ((WEAPON,), (), (SKILL,)), (3, 2): None}
 
-    data = stage_data(found, {}, STAGE, "1.4.0", "9416000a", lists)
+    data = stage_data(found, STAGE, "1.4.0", "9416000a", UnitData(lists=lists))
 
     first, second = data.units
     assert (first.detail.weapons, first.detail.mech_skills, first.detail.pilot_skills) == (
@@ -214,7 +217,7 @@ def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anch
     item = stage.StageTextItem(("I力場",), ("光束傷害減輕",), {})
     abilities = {(1, 1): UnitAbilities((ability,), (), (item,), None)}
 
-    data = stage_data(found, {}, STAGE, "1.4.0", "9416000a", None, abilities)
+    data = stage_data(found, STAGE, "1.4.0", "9416000a", UnitData(abilities=abilities))
 
     first, second = data.units
     detail = first.detail
@@ -229,7 +232,7 @@ AIR = frozenset({stage.Terrain.ATMOSPHERIC})
 
 
 def with_terrain(cells: dict[geo.MapCell, stage.CellTerrain]) -> stage.StageData:
-    return stage_data(judgment({}, {}), {}, STAGE, "1.4.0", "9416000a", terrain=cells)
+    return stage_data(judgment({}, {}), STAGE, "1.4.0", "9416000a", UnitData(), cells)
 
 
 def test_the_stage_data_keeps_the_terrain_and_its_source():
@@ -248,3 +251,77 @@ def test_a_unit_takes_the_last_read_grade_of_each_terrain():
     (unit,) = surveyed(found, details={(1, 1): (page(3, 2), page(None, 1))}).units
 
     assert unit.detail.terrain_adaptability == stage.TerrainAdaptability(space=1, ground=3)
+
+
+COMBINATION = stage.StageCombination(
+    stage.StageModifierEffects(stage.ModifierEffectState.NONE, {}),
+    (stage.StageTag(("試作機",), True, {}),),
+    (stage.StageTag(("軍人",), False, {}),),
+    (),
+    (),
+)
+NAMES = stage.StageNames(("諾耶・吉爾 (EX)",), ("阿納貝爾・卡多",), {})
+
+
+def test_a_unit_takes_the_combination_info_and_the_names_surveyed_at_its_anchor():
+    found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
+    data = UnitData(combinations={(1, 1): COMBINATION, (3, 2): None}, names={(1, 1): NAMES})
+
+    first, second = stage_data(found, STAGE, "1.4.0", "9416000a", data).units
+
+    assert (first.detail.combination, first.detail.names) == (COMBINATION, NAMES)
+    assert (second.detail.combination, second.detail.names) == (None, None)
+
+
+def sortie_panel(icon: read.PanelIcon | None = read.PanelIcon.BLUE) -> read.UnitPanel:
+    return read.UnitPanel(
+        read.MechPanel(icon, None, 5000, 120, None, None, None),
+        read.PilotPanel(read.PanelIcon.YELLOW, None, 0, 12, read.PilotState.STRONG, None, None),
+    )
+
+
+def labeled(label: read.FactionLabel | None) -> read.UnitDetailReading:
+    return replace(SUMMARY_PAGE, faction_label=label)
+
+
+OURS = judgment(
+    {(1, 1): 0, (4, 2): 1, (5, 2): 1, (4, 3): 1, (5, 3): 1, (0, 0): 2},
+    {0: enemy(), 1: geo.MapUnit(True, None, None), 2: geo.MapUnit(True, None, None)},
+)
+
+
+def test_the_sortie_holds_each_unit_that_the_player_controls_with_its_whole_detail():
+    page = labeled(read.FactionLabel.PLAYER)
+    data = UnitData(
+        details={(4, 2): (page, tab(RAISED), tab(BONUS)), (0, 0): (page,)},
+        lists={(4, 2): ((WEAPON,), (), (SKILL,))},
+        combinations={(4, 2): COMBINATION},
+        names={(4, 2): NAMES},
+    )
+
+    first, large = sortie_units(OURS, data, {(4, 2): sortie_panel()})
+
+    assert (first.pos, first.size) == ((0, 0), (1, 1))
+    assert (large.pos, large.size) == ((4, 2), (2, 2))
+    assert (large.faction, large.label) == (stage.Faction.ALLY, "我軍")
+    assert (large.mech_role, large.pilot_role, large.state) == (
+        stage.UnitRole.ENDURANCE,
+        stage.UnitRole.SUPPORT,
+        stage.PilotState.STRONG,
+    )
+    assert large.detail.mech_parameters.hp == stage.Parameter(21000, 775)
+    assert large.detail.weapons == (WEAPON,)
+    assert (large.detail.combination, large.detail.names) == (COMBINATION, NAMES)
+    assert (first.mech_role, first.pilot_role, first.state) == (None, None, None)
+
+
+@pytest.mark.parametrize("label", [None, read.FactionLabel.ENEMY])
+def test_a_controlled_unit_without_our_label_stays_in_the_sortie_without_a_faction(
+    label: read.FactionLabel | None,
+):
+    data = UnitData(details={(4, 2): (labeled(label),)})
+
+    _, unit = sortie_units(OURS, data, {})
+
+    assert unit.faction is None
+    assert unit.label == (None if label is None else label.value)

@@ -31,7 +31,7 @@ from ggge_ai_2.agent.loop import PASSING_SCREENS
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
-from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain
 from ggge_ai_2.agent.trace_json import decode_ui, encode_gesture
 from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
@@ -177,12 +177,10 @@ def read_survey(run_dir: Path, reader: TextReader) -> Row:
     lists, abilities = lists_of(plan, AnswerReader(answers))
     data = stage_data(
         judgment,
-        plan.details,
         header["stage"],
         header["app_version"],
         header["code_version"],
-        lists,
-        abilities,
+        UnitData(details=plan.details, lists=lists, abilities=abilities),
         cell_terrain(judgment, plan.terrain_boxes, plan.unit_terrain),
     )
     survey = plain(data)

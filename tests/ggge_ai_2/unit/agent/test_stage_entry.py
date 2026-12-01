@@ -32,7 +32,7 @@ from ggge_ai_2.agent.stage_plan_controller import (
     StagePlanController,
     StageSurvey,
 )
-from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
@@ -407,7 +407,7 @@ def test_a_stage_without_data_goes_to_the_survey():
 
 def test_a_stage_with_data_skips_the_survey():
     store = MockStageStore()
-    store.save(stage_data(board(), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
+    store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa", UnitData(details=DETAILS)))
     setup = survey(store)
 
     plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
@@ -418,7 +418,7 @@ def test_a_stage_with_data_skips_the_survey():
 
 def test_a_resurvey_surveys_a_stage_with_data():
     store = MockStageStore()
-    store.save(stage_data(board(), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
+    store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa", UnitData(details=DETAILS)))
     setup = survey(store, resurvey=True)
 
     plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
@@ -458,7 +458,7 @@ def test_a_finished_resurvey_adds_its_run_and_compares_nothing(
     hp: int, caplog: pytest.LogCaptureFixture
 ):
     store = MockStageStore()
-    before = stage_data(board(5000), DETAILS, STAGE, APP_VERSION, "aaaaaaaa")
+    before = stage_data(board(5000), STAGE, APP_VERSION, "aaaaaaaa", UnitData(details=DETAILS))
     store.save(before)
     setup = survey(store, board(hp), resurvey=True)
     previous, belief = surveyed_plan(setup)
@@ -633,7 +633,9 @@ def test_a_controlled_unit_without_our_label_logs_an_error_and_is_not_stored(
         "controlled unit not classified",
         logging.ERROR,
     )
-    assert [unit.pos for unit in stage_data(board(), details, STAGE, "1", "a").units] == [(1, 1)]
+    assert [
+        unit.pos for unit in stage_data(board(), STAGE, "1", "a", UnitData(details=details)).units
+    ] == [(1, 1)]
 
 
 def test_a_label_that_differs_keeps_the_classification(caplog: pytest.LogCaptureFixture):
@@ -643,5 +645,5 @@ def test_a_label_that_differs_keeps_the_classification(caplog: pytest.LogCapture
         check_factions(board(), details, {(2, 0): SORTIE_PAGE})
 
     assert [record.getMessage() for record in caplog.records] == ["faction label differs"]
-    (unit,) = stage_data(board(), details, STAGE, "1", "a").units
+    (unit,) = stage_data(board(), STAGE, "1", "a", UnitData(details=details)).units
     assert unit.faction is Faction.ENEMY

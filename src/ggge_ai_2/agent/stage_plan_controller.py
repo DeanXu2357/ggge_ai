@@ -17,8 +17,13 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
-from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
-from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.skill_texts import (
+    unit_abilities,
+    unit_combinations,
+    unit_lists,
+    unit_names,
+)
+from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
@@ -253,19 +258,18 @@ class StagePlanController:
                 ],
             },
         )
-        lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
-        abilities = unit_abilities(
-            survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
+        reader, run_dir = setup.text_reader, setup.run_dir
+        units = UnitData(
+            details=survey.details,
+            lists=unit_lists(survey.lists, reader, run_dir, CROPS),
+            abilities=unit_abilities(
+                survey.abilities, survey.mech_properties, reader, run_dir, CROPS
+            ),
+            combinations=unit_combinations(survey.combinations, reader, run_dir, CROPS),
+            names=unit_names(survey.details, reader, run_dir, CROPS),
         )
         data = stage_data(
-            judgment,
-            survey.details,
-            setup.stage,
-            setup.app_version,
-            setup.code_version,
-            lists,
-            abilities,
-            terrain,
+            judgment, setup.stage, setup.app_version, setup.code_version, units, terrain
         )
         return replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
 
