@@ -30,7 +30,8 @@ from ggge_ai_2.mapgeom.contract import (
     UnitId,
     View,
 )
-from ggge_ai_2.planner.ability_survey import AbilitySurvey, ScrollUp, SurveyedAbilities
+from ggge_ai_2.planner.ability_survey import AbilitySurvey, SurveyedAbilities
+from ggge_ai_2.planner.list_scroll import ScrollUp
 from ggge_ai_2.planner.map_moves import (
     ABILITY_TAB,
     CELL_PIXELS,

@@ -4,8 +4,6 @@ from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field, replace
 from typing import ClassVar, TypeVar
 
-import numpy as np
-
 from ggge_ai_2.planner.ability_cards import ability_cards
 from ggge_ai_2.belief.contract import (
     AbilityCard,
@@ -16,15 +14,8 @@ from ggge_ai_2.belief.contract import (
     AbilitySection,
     AbilityTitle,
 )
-from ggge_ai_2.planner.weapon_skill_survey import ListDone, Scroll, list_shift
-
-
-@dataclass(frozen=True)
-class ScrollUp:
-    pass
-
-
-AbilityAction = Scroll | ScrollUp | ListDone
+from ggge_ai_2.planner.list_scroll import ListScroll, ScrollAction
+from ggge_ai_2.planner.weapon_skill_survey import ListDone
 
 
 # The rows of each card are list rows: the frame row plus the scroll of the list.
@@ -46,13 +37,9 @@ class AbilitySurvey:
     """
 
     SAME_ROWS: ClassVar[int] = 6
-    MAX_SCROLLS: ClassVar[int] = 30
-    # A scroll that moves the list this many rows or fewer is at the end of the list.
-    STILL_ROWS: ClassVar[int] = 2
 
-    _view: np.ndarray | None = field(default=None, init=False)
-    _offset: int = field(default=0, init=False)
-    _last_frame: int | None = field(default=None, init=False)
+    _scroll: ListScroll = field(default_factory=ListScroll, init=False)
+    _failure: str | None = field(default=None, init=False)
     _headers: dict[int, AbilityHeader] = field(
         default_factory=lambda: dict[int, AbilityHeader](), init=False
     )
@@ -66,77 +53,28 @@ class AbilitySurvey:
         default_factory=lambda: dict[int, AbilityIcon](), init=False
     )
     _none: set[AbilitySection] = field(default_factory=lambda: set[AbilitySection](), init=False)
-    # True while the survey scrolls up to the list top.
-    _rising: bool = field(default=False, init=False)
-    _scrolled: bool = field(default=False, init=False)
-    _scrolls: int = field(default=0, init=False)
-    _moved: int | None = field(default=None, init=False)
-    _failure: str | None = field(default=None, init=False)
-    _done: bool = field(default=False, init=False)
 
     @property
     def finished(self) -> bool:
-        return self._done or self._failure is not None
+        return self._scroll.finished or self._failure is not None
 
     @property
     def failure(self) -> str | None:
         """Why the list is unread, or None while the list is not unread."""
-        if self._failure is None and self._done and None in self._cards():
+        failure = self._failure or self._scroll.failure
+        if failure is None and self._scroll.done and None in self._cards():
             return "a card shows no header above it"
-        return self._failure
+        return failure
 
     def observe(self, listing: AbilityList, frame_seq: int) -> None:
-        if self._last_frame is not None and frame_seq <= self._last_frame:
+        if self._failure is not None:
             return
-        self._last_frame = frame_seq
-        if self.finished:
-            return
-        if self._view is None:
-            self._view = listing.view
-            self._moved = None
-            if not any(h.section is AbilitySection.MECH_ABILITIES for h in listing.headers):
-                self._rising = True
-                return
+        at_top = any(h.section is AbilitySection.MECH_ABILITIES for h in listing.headers)
+        if self._scroll.observe(listing.view, at_top, frame_seq):
             self._keep(listing)
-            return
-        if self._rising:
-            # 'list_shift' finds a large shift only when the content moves up.
-            back = list_shift(listing.view, self._view)
-            shift = None if back is None else -back
-        else:
-            shift = list_shift(self._view, listing.view)
-        if shift is None:
-            self._failure = "a frame does not register with the frame before"
-            return
-        self._view = listing.view
-        if self._rising:
-            if abs(shift) <= self.STILL_ROWS:
-                self._rising = False
-                self._scrolled = False
-                self._keep(listing)
-            return
-        self._offset += shift
-        self._moved = shift
-        self._keep(listing)
 
-    def next(self) -> AbilityAction:
-        if self.finished:
-            return ListDone()
-        if self._rising:
-            if self._scrolls >= self.MAX_SCROLLS:
-                self._failure = "the list top does not show"
-                return ListDone()
-            self._scrolls += 1
-            return ScrollUp()
-        if self._scrolled and self._moved is not None and abs(self._moved) <= self.STILL_ROWS:
-            self._done = True
-            return ListDone()
-        if self._scrolls >= self.MAX_SCROLLS:
-            self._done = True
-            return ListDone()
-        self._scrolls += 1
-        self._scrolled = True
-        return Scroll()
+    def next(self) -> ScrollAction:
+        return ListDone() if self._failure is not None else self._scroll.next()
 
     def result(self) -> SurveyedAbilities | None:
         if self.failure is not None:
@@ -179,10 +117,10 @@ class AbilitySurvey:
     ) -> bool:
         """Keep each element by its list row. Return False when two readings disagree."""
         for element in seen:
-            position = self._offset + element.top
+            position = self._scroll.offset + element.top
             match = next((top for top in known if abs(top - position) <= self.SAME_ROWS), None)
             if match is None:
-                known[position] = _shifted(element, self._offset)
+                known[position] = _shifted(element, self._scroll.offset)
                 continue
             both = merged(known[match], element)
             if both is None:

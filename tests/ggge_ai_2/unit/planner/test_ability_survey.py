@@ -16,7 +16,8 @@ from ggge_ai_2.belief.contract import (
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
-from ggge_ai_2.planner.ability_survey import AbilitySurvey, ScrollUp
+from ggge_ai_2.planner.ability_survey import AbilitySurvey
+from ggge_ai_2.planner.list_scroll import ScrollUp
 from ggge_ai_2.planner.weapon_skill_survey import ListDone, Scroll
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
