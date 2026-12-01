@@ -18,7 +18,7 @@ from ggge_ai_2.agent.generic_plans import (
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
-from ggge_ai_2.agent.stage_survey import differences, stage_data
+from ggge_ai_2.agent.stage_survey import stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
@@ -270,15 +270,5 @@ class StagePlanController:
         return replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
 
     def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
-        stored = setup.store.load(setup.stage, setup.app_version)
-        if stored is None:
-            setup.store.save(surveyed)
-            log.info("stage data saved", extra={"stage": setup.stage})
-            return
-        found = differences(stored, surveyed)
-        if found:
-            log.error(
-                "stage data differs", extra={"stage": setup.stage, "differences": list(found)}
-            )
-        else:
-            log.info("stage data matches", extra={"stage": setup.stage})
+        setup.store.save(surveyed)
+        log.info("stage data saved", extra={"stage": setup.stage, "run_id": setup.run_id})

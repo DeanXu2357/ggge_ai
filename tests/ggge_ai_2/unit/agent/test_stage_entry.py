@@ -66,15 +66,20 @@ FULL, MANUAL = UiAutoMode.FULL, UiAutoMode.MANUAL
 
 @dataclass
 class MockStageStore:
-    stored: dict[tuple[str, str], StageData] = field(default_factory=dict)
-    saves: int = 0
+    # Every saved record, the newest last.
+    stored: list[StageData] = field(default_factory=lambda: list[StageData]())
 
     def load(self, stage: str, app_version: str, run_id: str | None = None) -> StageData | None:
-        return self.stored.get((stage, app_version))
+        found = [
+            data
+            for data in self.stored
+            if (data.stage, data.app_version) == (stage, app_version)
+            and run_id in (None, data.run_id)
+        ]
+        return found[-1] if found else None
 
     def save(self, data: StageData) -> None:
-        self.stored[(data.stage, data.app_version)] = data
-        self.saves += 1
+        self.stored.append(data)
 
 
 @dataclass(frozen=True)
@@ -448,33 +453,26 @@ def test_a_finished_survey_of_a_stage_without_data_saves_it():
     assert plan.next(on(OVERVIEW)).name == "player_phase_overview__unit_card"
 
 
-def test_a_finished_resurvey_that_differs_logs_an_error(caplog: pytest.LogCaptureFixture):
+@pytest.mark.parametrize("hp", [5000, 5100], ids=["same_data", "other_data"])
+def test_a_finished_resurvey_adds_its_run_and_compares_nothing(
+    hp: int, caplog: pytest.LogCaptureFixture
+):
     store = MockStageStore()
-    store.save(stage_data(board(5000), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
-    setup = survey(store, board(5100), resurvey=True)
+    before = stage_data(board(5000), DETAILS, STAGE, APP_VERSION, "aaaaaaaa")
+    store.save(before)
+    setup = survey(store, board(hp), resurvey=True)
     previous, belief = surveyed_plan(setup)
 
     with caplog.at_level(logging.INFO):
         controller(setup).think(belief, [previous])
 
-    errors = [record for record in caplog.records if record.levelno == logging.ERROR]
-    assert [record.getMessage() for record in errors] == ["stage data differs"]
-    assert errors[0].__dict__["differences"] == ["unit (1, 1): hp 5000 -> 5100"]
-    stored = store.load(STAGE, APP_VERSION)
-    assert stored is not None and stored.code_version == "aaaaaaaa"
-
-
-def test_a_finished_resurvey_that_matches_logs_no_error(caplog: pytest.LogCaptureFixture):
-    store = MockStageStore()
-    store.save(stage_data(board(), DETAILS, STAGE, APP_VERSION, "aaaaaaaa"))
-    setup = survey(store, board(), resurvey=True)
-    previous, belief = surveyed_plan(setup)
-
-    with caplog.at_level(logging.INFO):
-        controller(setup).think(belief, [previous])
-
+    first, second = store.stored
+    assert first is before
+    assert (second.run_id, second.code_version) == (RUN, "9416000a")
+    assert second.units[0].brief.hp == hp
+    messages = [record.getMessage() for record in caplog.records]
+    assert "stage data saved" in messages
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
-    assert "stage data matches" in [record.getMessage() for record in caplog.records]
 
 
 def test_a_lock_frame_in_the_survey_gives_the_unlock_step():
@@ -602,7 +600,7 @@ def test_no_text_is_read_and_nothing_is_saved_before_the_terrain_is_read():
     plan = stage.think(belief, [previous])
 
     assert plan is not None and plan.survey is previous.survey and plan.still_valid(belief)
-    assert (reader.calls, store.stored) == (0, {})
+    assert (reader.calls, store.stored) == (0, [])
 
 
 def test_after_the_terrain_the_texts_are_read_once_and_the_data_is_saved_once():
@@ -618,7 +616,7 @@ def test_after_the_terrain_the_texts_are_read_once_and_the_data_is_saved_once():
     stage.think(belief, [plan])
 
     assert read_once > 0 and reader.calls == read_once
-    assert store.saves == 1
+    assert len(store.stored) == 1
 
 
 @pytest.mark.parametrize("label", [None, read.FactionLabel.ENEMY])

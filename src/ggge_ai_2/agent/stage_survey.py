@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 from ggge_ai_2.mapgeom import contract as geo
-from ggge_ai_2.mapgeom.stitch import same_name
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
     Faction,
@@ -24,7 +23,6 @@ from ggge_ai_2.stagedata.contract import (
     StageUnit,
     StageWeapon,
     TerrainAdaptability,
-    TerrainSource,
     UnitBrief,
     UnitDetail,
     UnitRole,
@@ -34,21 +32,6 @@ from ggge_ai_2.belief import contract as read
 
 # The weapon list, the mech skills and the pilot skills of one unit.
 UnitLists = tuple[tuple[StageWeapon, ...], tuple[StageSkill, ...], tuple[StageSkill, ...]]
-# The lists are not compared: no stored stage data holds them yet, and each survey writes the
-# crops to its own run directory.
-UNCOMPARED = frozenset(
-    {
-        "weapons",
-        "mech_skills",
-        "pilot_skills",
-        "mech_abilities",
-        "pilot_abilities",
-        "optional_parts",
-        "mech_properties",
-        "combination",
-        "names",
-    }
-)
 
 
 # A list is None when the survey did not read its page.
@@ -135,76 +118,6 @@ def _with_abilities(detail: UnitDetail, abilities: UnitAbilities | None) -> Unit
         optional_parts=abilities.optional_parts,
         mech_properties=abilities.mech_properties,
     )
-
-
-def differences(stored: StageData, surveyed: StageData) -> tuple[str, ...]:
-    """Return one line for each fact of the stored data that the survey does not repeat.
-
-    The code version is not compared: it records the code, not the stage.
-    """
-    found = [
-        f"{name}: {getattr(stored, name)} -> {getattr(surveyed, name)}"
-        for name in ("columns", "rows", "deploy_cells")
-        if getattr(stored, name) != getattr(surveyed, name)
-    ]
-    found.extend(_terrain_differences(stored.terrain, surveyed.terrain))
-    old_units = {unit.pos: unit for unit in stored.units}
-    new_units = {unit.pos: unit for unit in surveyed.units}
-    for pos in sorted(old_units.keys() | new_units.keys(), key=_reading_order):
-        old, new = old_units.get(pos), new_units.get(pos)
-        if new is None:
-            found.append(f"unit {pos}: missing")
-        elif old is None:
-            found.append(f"unit {pos}: new")
-        else:
-            found.extend(f"unit {pos}: {line}" for line in _unit_differences(old, new))
-    return tuple(found)
-
-
-def _terrain_differences(
-    stored: Mapping[StageCell, CellTerrain], surveyed: Mapping[StageCell, CellTerrain]
-) -> Iterator[str]:
-    """Compare only the cells where both sides hold the whole terrain box. A 'unit' terrain
-    can miss a terrain of its cell."""
-    for cell in sorted(stored.keys() & surveyed.keys(), key=_reading_order):
-        old, new = stored[cell], surveyed[cell]
-        if old.source is not TerrainSource.BOX or new.source is not TerrainSource.BOX:
-            continue
-        if old.terrains != new.terrains:
-            before, after = sorted(old.terrains), sorted(new.terrains)
-            yield f"terrain {cell}: {'+'.join(before)} -> {'+'.join(after)}"
-
-
-def _unit_differences(old: StageUnit, new: StageUnit) -> list[str]:
-    found = [
-        f"{name} {getattr(old, name)} -> {getattr(new, name)}"
-        for name in ("size", "faction", "controllable")
-        if getattr(old, name) != getattr(new, name)
-    ]
-    for item in fields(UnitBrief):
-        before, after = getattr(old.brief, item.name), getattr(new.brief, item.name)
-        if isinstance(before, NameMask) and isinstance(after, NameMask):
-            if not same_name(geo.NameMask(before.mask), geo.NameMask(after.mask)):
-                found.append(f"{item.name} differs")
-        elif before != after:
-            found.append(f"{item.name} {before} -> {after}")
-    old_detail = {name: value for name, value in _items(old.detail) if name not in UNCOMPARED}
-    new_detail = {name: value for name, value in _items(new.detail) if name not in UNCOMPARED}
-    found.extend(
-        f"{name} {before} -> {new_detail[name]}"
-        for name, before in old_detail.items()
-        if before != new_detail[name]
-    )
-    return found
-
-
-def _items(value: object, name: str = "") -> Iterator[tuple[str, object]]:
-    if is_dataclass(value) and not isinstance(value, type):
-        for item in fields(value):
-            inner = getattr(value, item.name)
-            yield from _items(inner, f"{name}.{item.name}" if name else item.name)
-    else:
-        yield name, value
 
 
 def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:

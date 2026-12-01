@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import replace
 
 import numpy as np
 
-from ggge_ai_2.agent.stage_survey import UnitAbilities, differences, stage_data
+from ggge_ai_2.agent.stage_survey import UnitAbilities, stage_data
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.belief import contract as read
@@ -113,59 +112,6 @@ def test_the_units_are_in_reading_order():
     assert [unit.pos for unit in data.units] == [(2, 0), (4, 0), (1, 2)]
 
 
-def test_two_surveys_of_one_board_have_no_difference():
-    found = judgment({(1, 1): 0}, {0: enemy()})
-
-    assert differences(surveyed(found), surveyed(found)) == ()
-
-
-def test_another_code_version_is_no_difference():
-    found = judgment({(1, 1): 0}, {0: enemy()})
-
-    assert differences(surveyed(found, "aaaaaaaa"), surveyed(found, "bbbbbbbb")) == ()
-
-
-def test_a_name_crop_that_moves_by_one_pixel_is_no_difference():
-    moved = brief(1)
-    moved = replace(moved, mech_name=geo.NameMask(np.roll(mask(1), 1, axis=1)))
-    old = surveyed(judgment({(1, 1): 0}, {0: enemy()}))
-
-    new = surveyed(judgment({(1, 1): 0}, {0: geo.MapUnit(False, geo.Faction.ENEMY, moved)}))
-
-    assert differences(old, new) == ()
-
-
-def test_another_map_size_is_a_difference():
-    old = surveyed(judgment({}, {}))
-    new = replace(old, columns=7)
-
-    assert differences(old, new) == ("columns: 6 -> 7",)
-
-
-def test_a_missing_and_a_new_unit_are_differences():
-    old = surveyed(judgment({(1, 1): 0}, {0: enemy()}))
-    new = surveyed(judgment({(2, 2): 0}, {0: enemy()}))
-
-    assert differences(old, new) == ("unit (1, 1): missing", "unit (2, 2): new")
-
-
-def test_another_hp_is_a_difference():
-    old = surveyed(judgment({(1, 1): 0}, {0: enemy(hp=5000)}))
-    new = surveyed(judgment({(1, 1): 0}, {0: enemy(hp=5100)}))
-
-    assert differences(old, new) == ("unit (1, 1): hp 5000 -> 5100",)
-
-
-def test_another_name_is_a_difference():
-    old = surveyed(judgment({(1, 1): 0}, {0: enemy(1)}))
-    new = surveyed(judgment({(1, 1): 0}, {0: enemy(2)}))
-
-    assert differences(old, new) == (
-        "unit (1, 1): mech_name differs",
-        "unit (1, 1): pilot_name differs",
-    )
-
-
 def tab(hp: read.Parameter | None, power: int | None = 91016) -> read.UnitDetailReading:
     total = read.Parameter(100, read.ParameterKind.TOTAL)
     return read.UnitDetailReading(
@@ -223,14 +169,6 @@ def test_a_unit_without_readings_has_no_numbers():
     assert unit.detail.pilot_condition.state is None
 
 
-def test_a_number_of_the_detail_that_differs_is_a_difference():
-    found = judgment({(1, 1): 0}, {0: enemy()})
-    old = surveyed(found, details={(1, 1): (tab(RAISED),)})
-    new = surveyed(found, details={(1, 1): (tab(replace(RAISED, value=21100)),)})
-
-    assert differences(old, new) == ("unit (1, 1): mech_parameters.hp.total 21000 -> 21100",)
-
-
 SKILL = stage.StageSkill(("射程增幅",), 1, 5, ("武裝最大射程提升1",), {})
 WEAPON = stage.StageWeapon(
     ("光束軍刀",),
@@ -268,14 +206,6 @@ def test_a_unit_takes_the_lists_surveyed_at_its_anchor():
     assert (second.detail.weapons, second.detail.pilot_skills) == (None, None)
 
 
-def test_lists_that_differ_are_no_difference():
-    found = judgment({(1, 1): 7}, {7: enemy(1)})
-    before = stage_data(found, {}, STAGE, "1.4.0", "9416000a", {(1, 1): ((WEAPON,), (), ())})
-    after = stage_data(found, {}, STAGE, "1.4.0", "9416000a", {(1, 1): None})
-
-    assert differences(before, after) == ()
-
-
 def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anchor():
     found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
     ability = stage.StageAbility(
@@ -291,7 +221,6 @@ def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anch
     assert (detail.mech_abilities, detail.pilot_abilities) == ((ability,), ())
     assert (detail.optional_parts, detail.mech_properties) == ((item,), None)
     assert second.detail.mech_abilities is None
-    assert differences(data, stage_data(found, {}, STAGE, "1.4.0", "9416000a")) == ()
 
 
 BOX, UNIT = stage.TerrainSource.BOX, stage.TerrainSource.UNIT
@@ -307,22 +236,6 @@ def test_the_stage_data_keeps_the_terrain_and_its_source():
     cells = {(0, 0): stage.CellTerrain(AIR_AND_GROUND, BOX), (1, 0): stage.CellTerrain(AIR, UNIT)}
 
     assert with_terrain(cells).terrain == cells
-
-
-def test_a_terrain_box_that_differs_is_a_difference():
-    old = with_terrain({(2, 1): stage.CellTerrain(AIR_AND_GROUND, BOX)})
-    new = with_terrain({(2, 1): stage.CellTerrain(AIR, BOX)})
-
-    assert differences(old, new) == ("terrain (2, 1): atmospheric+ground -> atmospheric",)
-
-
-def test_a_unit_terrain_or_a_cell_of_one_side_is_no_difference():
-    old = with_terrain(
-        {(0, 0): stage.CellTerrain(AIR_AND_GROUND, BOX), (1, 0): stage.CellTerrain(AIR, BOX)}
-    )
-    new = with_terrain({(0, 0): stage.CellTerrain(AIR, UNIT), (2, 0): stage.CellTerrain(AIR, BOX)})
-
-    assert differences(old, new) == ()
 
 
 def test_a_unit_takes_the_last_read_grade_of_each_terrain():
