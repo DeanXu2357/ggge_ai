@@ -409,6 +409,64 @@ class MechPropertyList:
     cut: bool
 
 
+class CombinationSection(StrEnum):
+    MODIFIER_EFFECTS = "modifier_effects"
+    MECH_TAGS = "mech_tags"
+    PILOT_TAGS = "pilot_tags"
+    MECH_SERIES = "mech_series"
+    PILOT_SERIES = "pilot_series"
+    MECH_PROPERTIES = "mech_properties"
+
+
+@dataclass(frozen=True)
+class CombinationHeader:
+    section: CombinationSection
+    top: int
+
+
+@dataclass(frozen=True)
+class CombinationTag:
+    top: int
+    # 0 is the left column.
+    column: int
+    text: TextCrop
+    # The green background with the up arrow. None when the mark is unread.
+    applied_bonus: bool | None
+
+
+@dataclass(frozen=True)
+class CombinationSeries:
+    top: int
+    column: int
+    logo: TextCrop
+
+
+class ModifierEffectState(StrEnum):
+    # The section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+# Equality is identity: the section is an image.
+@dataclass(frozen=True, eq=False)
+class ModifierEffects:
+    state: ModifierEffectState
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class CombinationInfo:
+    # Only the elements that the frame shows whole. The tags and the series are in reading
+    # order.
+    headers: tuple[CombinationHeader, ...]
+    tags: tuple[CombinationTag, ...]
+    series: tuple[CombinationSeries, ...]
+    # None when the section is unread.
+    modifier_effects: ModifierEffects | None
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
 @dataclass(frozen=True)
 class TerrainAdaptability:
     # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
@@ -438,6 +496,7 @@ class UnitDetailReading:
     terrain_adaptability: TerrainAdaptability | None = None
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: FactionLabel | None = None
+    combination_info: CombinationInfo | None = None
 
 
 class DomainState(Protocol):

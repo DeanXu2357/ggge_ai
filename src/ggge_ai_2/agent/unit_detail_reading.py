@@ -9,6 +9,13 @@ from ggge_ai_2.belief.contract import (
     AbilitySection,
     AbilityTitle,
     ChipKind,
+    CombinationHeader,
+    CombinationInfo,
+    CombinationSection,
+    CombinationSeries,
+    CombinationTag,
+    ModifierEffects,
+    ModifierEffectState,
     DamageType,
     FactionLabel,
     GridMark,
@@ -37,6 +44,7 @@ from ggge_ai_2.belief.contract import (
 from ggge_ai_2.interpreter.contract import (
     SeenAbilityChip,
     SeenAbilityList,
+    SeenCombinationInfo,
     SeenMechCondition,
     SeenMechParameters,
     SeenMechPropertyList,
@@ -68,6 +76,7 @@ def unit_detail_reading(seen: SeenUnitDetail) -> UnitDetailReading:
         faction_label=(
             None if seen.faction_label is None else FactionLabel(seen.faction_label.value)
         ),
+        combination_info=_combination_info(seen.combination_info),
     )
 
 
@@ -244,4 +253,30 @@ def _mech_property_list(seen: SeenMechPropertyList | None) -> MechPropertyList |
             for row in seen.rows
         ),
         cut=seen.cut,
+    )
+
+
+def _combination_info(
+    seen: SeenCombinationInfo | None,
+) -> CombinationInfo | None:
+    if seen is None:
+        return None
+    effects = seen.modifier_effects
+    return CombinationInfo(
+        headers=tuple(
+            CombinationHeader(CombinationSection(header.section.value), header.top)
+            for header in seen.headers
+        ),
+        tags=tuple(
+            CombinationTag(tag.top, tag.column, _crop(tag.text), tag.applied_bonus)
+            for tag in seen.tags
+        ),
+        series=tuple(
+            CombinationSeries(item.top, item.column, _crop(item.logo))
+            for item in seen.series
+        ),
+        modifier_effects=None
+        if effects is None
+        else ModifierEffects(ModifierEffectState(effects.state.value), effects.image),
+        view=seen.view,
     )

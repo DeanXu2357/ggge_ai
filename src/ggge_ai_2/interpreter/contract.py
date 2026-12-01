@@ -427,6 +427,64 @@ class SeenMechPropertyList:
     cut: bool
 
 
+class SeenCombinationSection(StrEnum):
+    MODIFIER_EFFECTS = "modifier_effects"
+    MECH_TAGS = "mech_tags"
+    PILOT_TAGS = "pilot_tags"
+    MECH_SERIES = "mech_series"
+    PILOT_SERIES = "pilot_series"
+    MECH_PROPERTIES = "mech_properties"
+
+
+@dataclass(frozen=True)
+class SeenCombinationHeader:
+    section: SeenCombinationSection
+    top: int
+
+
+@dataclass(frozen=True)
+class SeenCombinationTag:
+    top: int
+    # 0 is the left column.
+    column: int
+    text: SeenText
+    # The green background with the up arrow. None when the mark is unread.
+    applied_bonus: bool | None
+
+
+@dataclass(frozen=True)
+class SeenCombinationSeries:
+    top: int
+    column: int
+    logo: SeenText
+
+
+class SeenModifierEffectState(StrEnum):
+    # The section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+# Equality is identity: the section is an image.
+@dataclass(frozen=True, eq=False)
+class SeenModifierEffects:
+    state: SeenModifierEffectState
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class SeenCombinationInfo:
+    # Only the elements that the frame shows whole. The tags and the series are in reading
+    # order.
+    headers: tuple[SeenCombinationHeader, ...]
+    tags: tuple[SeenCombinationTag, ...]
+    series: tuple[SeenCombinationSeries, ...]
+    # None when the section is unread.
+    modifier_effects: SeenModifierEffects | None
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+
+
 @dataclass(frozen=True)
 class SeenTerrainAdaptability:
     # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
@@ -455,6 +513,7 @@ class SeenUnitDetail:
     terrain_adaptability: SeenTerrainAdaptability | None = None
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: SeenFactionLabel | None = None
+    combination_info: SeenCombinationInfo | None = None
 
 
 @dataclass(frozen=True)

@@ -104,7 +104,7 @@
         {"element": "unit_detail_tabs", "content": "state"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "combination_info"]
     },
     {
       "screen": "unit_detail_action",
