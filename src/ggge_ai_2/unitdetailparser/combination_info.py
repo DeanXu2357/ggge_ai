@@ -44,12 +44,14 @@ TAG_PATCH_ROWS = 8
 # A whole tag scores at least 0.91. A tag that a tap effect covers scores at most 0.60.
 TAG_SCORE = 0.8
 TAG_TEXT = (96, 398)
-# The right end of the text box and its color on a tag without the mark.
-TAG_FILL = (300, 380)
+# The shares of the whole text box, because a long text covers most of the box. A green tag
+# has at least 0.77 green. The other tags have no green and at least 0.22 of the plain color.
 TAG_INSET = 6
+TAG_GREEN_SHARE = 0.4
+TAG_NO_GREEN_SHARE = 0.05
 TAG_PLAIN = (235, 227, 220)
 TAG_PLAIN_TOLERANCE = 24
-TAG_FILL_SHARE = 0.5
+TAG_PLAIN_SHARE = 0.15
 # The up arrow stands on the top edge of the tag, near its right end. It has 170 to 185 green
 # pixels on the draft frames, and a tag without the mark has none.
 ARROW = (360, 402)
@@ -132,16 +134,17 @@ def _is_tag(gray: np.ndarray, left: int, top: int, bottom: int) -> bool:
 
 
 def _applied_bonus(image: np.ndarray, left: int, top: int, bottom: int) -> bool | None:
-    fill = image[
-        top + TAG_INSET : bottom + 1 - TAG_INSET, left + TAG_FILL[0] : left + TAG_FILL[1]
+    box = image[
+        top + TAG_INSET : bottom + 1 - TAG_INSET, left + TAG_TEXT[0] : left + TAG_TEXT[1]
     ]
     above = image[top + ARROW_ROWS[0] : top + ARROW_ROWS[1], left + ARROW[0] : left + ARROW[1]]
     arrow = int(_green(above).sum()) >= ARROW_PIXELS
-    if _green(fill).mean() > TAG_FILL_SHARE:
+    green = float(_green(box).mean())
+    if green > TAG_GREEN_SHARE:
         return True if arrow else None
-    distance = np.abs(fill.astype(np.int32) - np.array(TAG_PLAIN)).sum(axis=2)
-    plain = (distance <= TAG_PLAIN_TOLERANCE).mean() > TAG_FILL_SHARE
-    return False if plain and not arrow else None
+    distance = np.abs(box.astype(np.int32) - np.array(TAG_PLAIN)).sum(axis=2)
+    plain = float((distance <= TAG_PLAIN_TOLERANCE).mean()) > TAG_PLAIN_SHARE
+    return False if plain and green < TAG_NO_GREEN_SHARE and not arrow else None
 
 
 def _green(area: np.ndarray) -> np.ndarray:
