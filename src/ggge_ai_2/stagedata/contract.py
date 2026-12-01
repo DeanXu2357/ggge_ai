@@ -247,6 +247,56 @@ class StageTextItem:
     crops: Mapping[str, str]
 
 
+class ModifierEffectState(StrEnum):
+    # The '修正效果' section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+@dataclass(frozen=True)
+class StageModifierEffects:
+    state: ModifierEffectState
+    # The crop of the section. No reader reads the effects yet.
+    crops: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class StageTag:
+    text: Text
+    # The green background with the up arrow (docs/reference/battle-prep-ui.md). None is a
+    # mark that the survey did not read.
+    applied_bonus: bool | None
+    crops: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class StageSeries:
+    # The text of the logo in its own language.
+    logo: Text
+    # The name that the text reader made from 'logo'. It can be wrong, and the user corrects
+    # it later.
+    chinese: str | None
+    crops: Mapping[str, str]
+
+
+# The '組合資訊' tab, with each list in the order of the page.
+@dataclass(frozen=True)
+class StageCombination:
+    modifier_effects: StageModifierEffects
+    mech_tags: tuple[StageTag, ...]
+    pilot_tags: tuple[StageTag, ...]
+    mech_series: tuple[StageSeries, ...]
+    pilot_series: tuple[StageSeries, ...]
+
+
+# The full names on the summary page.
+@dataclass(frozen=True)
+class StageNames:
+    mech: Text
+    pilot: Text
+    crops: Mapping[str, str]
+
+
 # The conditions come from the summary page and the parameters from the tabs. A number is
 # None when the survey did not read it. A list is None when the survey did not read the
 # page of the list.
@@ -265,6 +315,9 @@ class UnitDetail:
     optional_parts: tuple[StageTextItem, ...] | None = None
     mech_properties: tuple[StageTextItem, ...] | None = None
     terrain_adaptability: TerrainAdaptability = TerrainAdaptability()
+    # None when the survey did not read the whole tab.
+    combination: StageCombination | None = None
+    names: StageNames | None = None
 
 
 @dataclass(frozen=True)

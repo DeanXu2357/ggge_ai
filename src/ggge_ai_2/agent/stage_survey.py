@@ -45,6 +45,8 @@ UNCOMPARED = frozenset(
         "pilot_abilities",
         "optional_parts",
         "mech_properties",
+        "combination",
+        "names",
     }
 )
 

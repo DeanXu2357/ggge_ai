@@ -23,6 +23,7 @@ from ggge_ai_2.stagedata.contract import (
     GridMark,
     MechCondition,
     MechParameters,
+    ModifierEffectState,
     NameMask,
     Parameter,
     PilotCondition,
@@ -32,8 +33,13 @@ from ggge_ai_2.stagedata.contract import (
     StageAbility,
     StageAbilityEntry,
     StageChip,
+    StageCombination,
     StageData,
+    StageModifierEffects,
+    StageNames,
+    StageSeries,
     StageSkill,
+    StageTag,
     StageTextItem,
     StageUnit,
     StageWeapon,
@@ -168,6 +174,24 @@ def abilities(
     return None, None, None, None
 
 
+COMBINATION = StageCombination(
+    modifier_effects=StageModifierEffects(
+        ModifierEffectState.PRESENT, {"section": "crops/u0-modifier-section.png"}
+    ),
+    mech_tags=(
+        StageTag(("試作機",), True, {"text": "crops/u0-mechtag0-text.png"}),
+        StageTag(None, None, {}),
+    ),
+    pilot_tags=(StageTag(("軍人",), False, {}),),
+    mech_series=(
+        StageSeries(("機動戦士ガンダム", "0083"), "機動戰士鋼彈0083", {"logo": "crops/u0-s0.png"}),
+    ),
+    # The reader copied no text, so there is no Chinese name.
+    pilot_series=(StageSeries(None, None, {}),),
+)
+NAMES = StageNames(("諾耶・吉爾 (EX)",), None, {"mech": "crops/u0-name-mech.png"})
+
+
 def detail(seed: int) -> UnitDetail:
     parameter = Parameter(1000 + seed, None if seed == 2 else seed)
     weapons, mech_skills, pilot_skills = lists(seed)
@@ -191,6 +215,8 @@ def detail(seed: int) -> UnitDetail:
         pilot_abilities=pilot_abilities,
         optional_parts=optional_parts,
         mech_properties=mech_properties,
+        combination=COMBINATION if seed == 1 else None,
+        names=NAMES if seed == 1 else None,
         terrain_adaptability=(
             TerrainAdaptability() if seed == 3 else TerrainAdaptability(3, 2, 1, None, seed)
         ),
