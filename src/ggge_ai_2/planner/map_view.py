@@ -34,9 +34,9 @@ def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
     """Return the view of the record. 'tap' is the number of the tap that put the mark of
     the reading, or None when the mark is not from a numbered tap."""
     reading = _map(record)
-    # In run 20261130-191119 wreckage in the background read as a large unit in 29 of 197
-    # senses. The frame cut each of these units. Their cells put a view of a camera that did
-    # not move 14 columns away. So the cells of a cut large unit are no evidence.
+    # In run 20261130-191119, the cells of a false large unit that the frame cut (frame 24) put
+    # a view of a camera that did not move 14 columns away. So the cells of a cut large unit
+    # are no evidence, also when the unit is real.
     cut = {
         (unit.pos[0] + dx, unit.pos[1] + dy)
         for unit in reading.units
