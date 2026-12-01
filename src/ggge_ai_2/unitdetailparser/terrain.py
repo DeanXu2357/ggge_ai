@@ -7,7 +7,7 @@ from ggge_ai_2.unitdetailparser.contract import FactionLabel, Terrain, TerrainAd
 from ggge_ai_2.unitdetailparser.glyphs import Box, crop, similarity, templates
 
 # The slots of '地形適性' from left to right, in pixels of a frame without the cutout shift.
-# The places come from the drafted frames of 2026-11-30 (data/drafted).
+# The places come from the ruled frames map20261112-35 to -39 and v2ab20261127-summary_0.
 SLOTS = (
     Terrain.SPACE,
     Terrain.ATMOSPHERIC,
@@ -20,7 +20,7 @@ SLOT_PITCH = 78
 # The symbol in the right half of a slot.
 SYMBOL: Box = (604, 675, 636, 712)
 SYMBOL_MARGIN = 3
-# Warning: the symbol '△' has one sample (map20261112-37).
+# Warning: the symbol '△' has two samples (map20261112-37 and run20261201-123714-943).
 GRADES = {"circle": 3, "triangle": 2, "dash": 1}
 SYMBOL_SCORE = 0.8
 

@@ -1,9 +1,10 @@
-"""Make the templates of '地形適性' and of the faction label from the drafted cases.
+"""Make the templates of '地形適性' and of the faction label from the user's rulings.
 
-Usage: uv run python scripts/extract_terrain_adaptability_templates.py data OUT_DIR
+Usage: uv run python scripts/extract_terrain_adaptability_templates.py data/labeled OUT_DIR
 
 OUT_DIR is 'assets/templates/unitdetailparser'. The template of a symbol is the mean of the
-gray crops of its slots. The template of a label is the gray crop of one frame.
+gray crops of its slots. The template of a label is the gray crop of the first ruled frame
+without the cutout shift.
 """
 
 import json
@@ -26,13 +27,15 @@ LABEL_BOXES = {
 }
 
 
-def main(data: Path, out: Path) -> None:
+def main(labeled: Path, out: Path) -> None:
     symbols: dict[str, list[np.ndarray]] = defaultdict(list)
     labels: dict[FactionLabel, np.ndarray] = {}
     names = {grade: name for name, grade in GRADES.items()}
-    for line in (data / "drafted" / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in (labeled / "cases.jsonl").read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
-        image = cv2.imread(str(data / "labeled" / "frames" / row["file"]))
+        if row.get("terrain_adaptability") is None:
+            continue
+        image = cv2.imread(str(labeled / "frames" / row["file"]))
         assert image is not None, row["file"]
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         shifts, missing = block_shifts(image, frozenset({ReadingBlock.TERRAIN_ADAPTABILITY}))
