@@ -40,6 +40,9 @@ class FakeReader:
         self.kinds.append(kind)
         return self.texts[int(image[0, 0, 0])]
 
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return "".join(lines)
+
 
 def crop(key: int) -> TextCrop:
     image = np.full((30, 120, 3), 200, np.uint8)

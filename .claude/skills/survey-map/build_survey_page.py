@@ -100,6 +100,9 @@ class CropReader:
         self.crops.append((image, kind))
         return None
 
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return None
+
 
 @dataclass
 class AnswerReader:
@@ -111,6 +114,9 @@ class AnswerReader:
     def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
         self.used += 1
         return self.answers[self.used - 1]
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return None
 
 
 def main() -> int:

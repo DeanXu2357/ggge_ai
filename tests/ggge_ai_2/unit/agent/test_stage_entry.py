@@ -491,6 +491,9 @@ class ConstantReader:
     def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
         return self.lines
 
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return "".join(lines)
+
 
 LIST_VIEW = np.random.default_rng(3).integers(0, 255, (688, 300), dtype=np.uint8)
 PILOT_SKILL = read.SkillCard(

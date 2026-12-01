@@ -27,3 +27,12 @@ class TextReader(Protocol):
         Do not guess the text: the survey stores it.
         """
         ...
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        """Return the Traditional Chinese name of the series whose logo shows these lines.
+
+        Return None when the reader gives no answer of one line, or an answer with a
+        Simplified Chinese or Japanese form of a character. The name can be wrong: the user
+        corrects it later, and the survey keeps the lines too.
+        """
+        ...

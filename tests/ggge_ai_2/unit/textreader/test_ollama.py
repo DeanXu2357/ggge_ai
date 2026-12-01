@@ -118,3 +118,15 @@ def test_a_japanese_form_of_a_character_gives_no_lines() -> None:
     post = FakePost({"lines": ["支援攻撃／支援反撃"]})
 
     assert reader(post).read(IMAGE, TextKind.NAME) is None
+
+
+def test_the_chinese_form_of_a_logo_comes_from_its_text_without_an_image() -> None:
+    post = FakePost({"lines": ["機動戰士鋼彈0083"]})
+
+    name = reader(post).to_chinese(("機動戦士ガンダム", "0083"))
+
+    assert name == "機動戰士鋼彈0083"
+    ((_, body, _),) = post.calls
+    (message,) = body["messages"]
+    assert "images" not in message
+    assert "機動戦士ガンダム\n0083" in message["content"]

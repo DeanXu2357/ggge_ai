@@ -49,12 +49,34 @@ LOGO_RULES = (
 )
 
 
+CHINESE_NAME = (
+    "下面是手機遊戲『SD鋼彈 G世代 永恆』一個作品標誌上的文字。"
+    "寫出這個作品的繁體中文名稱，用台灣的譯名，放進 lines 的唯一一個元素。"
+    "不要用簡體字或日文字，不要解釋。沒有中文譯名的英文與數字照原樣保留。\n"
+)
+
+
 class Answer(BaseModel):
     lines: list[str]
 
 
 def prompt(kind: TextKind) -> str:
     return PROMPTS[kind] + (LOGO_RULES if kind is TextKind.LOGO else RULES)
+
+
+def chinese_prompt(lines: tuple[str, ...]) -> str:
+    return CHINESE_NAME + "\n".join(lines)
+
+
+def chinese_name(content: str, model: str) -> str | None:
+    """Return the one name of the answer, or None when the contract rejects the answer."""
+    kept = answer_lines(content, model, TextKind.NAME)
+    if kept is None:
+        return None
+    if len(kept) != 1:
+        log.warning("chinese name out of shape", extra={"model": model, "lines": kept})
+        return None
+    return kept[0]
 
 
 def answer_lines(content: str, model: str, kind: TextKind) -> tuple[str, ...] | None:
