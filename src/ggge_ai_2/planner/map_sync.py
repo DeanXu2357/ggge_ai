@@ -58,6 +58,7 @@ from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.menu_visit import MenuVisit, MenuVisitDone
 from ggge_ai_2.planner.summary_visit import SummaryVisit, VisitDone, VisitMissed
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
+from ggge_ai_2.planner.unit_gaps import Gap, Part, panel_gaps
 from ggge_ai_2.planner.unit_visit import UnitVisit
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
@@ -107,6 +108,9 @@ class MapSyncPlanner:
     # The survey gives up a unit that the player controls after this number of misses. The
     # terrain step tries the unit again.
     MAX_MISSES: ClassVar[int] = 2
+    # The visits of one unit after its first visit, when that visit left a gap (user ruling,
+    # 2026-12-01).
+    MAX_REVISITS: ClassVar[int] = 2
     # A cell centre moves less than this between two frames of one camera place.
     SAME_PLACE: ClassVar[int] = 20
     SAME_PLACE_SHARE: ClassVar[float] = 0.6
@@ -168,7 +172,12 @@ class MapSyncPlanner:
     _boxes: dict[int, tuple[ViewCell, frozenset[Terrain]]] = field(
         default_factory=lambda: dict[int, tuple[ViewCell, frozenset[Terrain]]](), init=False
     )
-    # The first visit of a unit that the player controls.
+    # The last visit of each unit that read a page. It holds the data of the earlier visits.
+    _visits: dict[MapCell, UnitVisit] = field(
+        default_factory=lambda: dict[MapCell, UnitVisit](), init=False
+    )
+    _revisits: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
+    # A full visit of a unit that the player controls.
     _menu_visit: MenuVisit | None = field(default=None, init=False)
     # A visit of the terrain step, which reads only the summary page.
     _controlled_visit: SummaryVisit | None = field(default=None, init=False)
@@ -200,6 +209,42 @@ class MapSyncPlanner:
         """The summary page of each unit that the player controls, by the anchor cell of the
         unit on the finished map. None when the visit did not read the page."""
         return self._controlled
+
+    @property
+    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+        """The required values of each unit that the survey did not read from the screen, by
+        the anchor cell of the unit on the finished map."""
+        if self._judgment is None:
+            return {}
+        anchors = unit_anchors(self._judgment)
+        return {
+            anchors[unit_id]: self._unit_gap_list(anchors[unit_id], unit.controllable is True)
+            for unit_id, unit in self._judgment.units.items()
+        }
+
+    def _unit_gap_list(self, anchor: MapCell, controlled: bool) -> tuple[Gap, ...]:
+        visit = self._visits.get(anchor)
+        if visit is None:
+            return (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
+        found = visit.gaps()
+        if controlled:
+            frame = visit.readings[-1].still.frame_seq if visit.readings else None
+            found += panel_gaps(self._panels.get(anchor), frame)
+        return found
+
+    def _needs_revisit(self, anchor: MapCell, controlled: bool) -> bool:
+        return (
+            anchor in self._visits
+            and self._revisits[anchor] < self.MAX_REVISITS
+            and any(gap.can_read_again for gap in self._unit_gap_list(anchor, controlled))
+        )
+
+    def _new_visit(self, anchor: MapCell, current: Sensed, deadline: float) -> UnitVisit:
+        start, until = current.still.frame_seq, current.still.until + deadline
+        earlier = self._visits.get(anchor)
+        if earlier is not None:
+            return earlier.again(start, until)
+        return UnitVisit(anchor, self.uisim, self.search, start, until)
 
     @property
     def panels(self) -> Mapping[MapCell, UnitPanel | None]:
@@ -278,7 +323,11 @@ class MapSyncPlanner:
         return {
             unit_id: anchors[unit_id]
             for unit_id, unit in judgment.units.items()
-            if unit.controllable is True and anchors[unit_id] not in self._controlled
+            if unit.controllable is True
+            and (
+                anchors[unit_id] not in self._controlled
+                or self._needs_revisit(anchors[unit_id], True)
+            )
         }
 
     def _without_detail(self, judgment: MapJudgment) -> dict[UnitId, MapCell]:
@@ -286,7 +335,11 @@ class MapSyncPlanner:
         return {
             unit_id: anchors[unit_id]
             for unit_id, unit in judgment.units.items()
-            if unit.controllable is False and anchors[unit_id] not in self._details
+            if unit.controllable is False
+            and (
+                anchors[unit_id] not in self._details
+                or self._needs_revisit(anchors[unit_id], False)
+            )
         }
 
     def _judge(self, belief: Belief) -> None:
@@ -459,6 +512,8 @@ class MapSyncPlanner:
                     assert self._judgment is not None, "a finished survey has a judgment"
                     return SurveyDone(self._judgment)
             elif belief.current_still is not None and belief.current_still.since > visit.deadline:
+                if visit.anchor in self._visits:
+                    self._revisits[visit.anchor] += 1
                 self._visit = None
             else:
                 return Wait()
@@ -565,10 +620,7 @@ class MapSyncPlanner:
         for unit, anchor in visible:
             press = self._press_panel(unit, latest, belief)
             if isinstance(press, UiAction):
-                deadline = current.still.until + press.operation.deadline
-                self._visit = UnitVisit(
-                    anchor, self.uisim, self.search, current.still.frame_seq, deadline
-                )
+                self._visit = self._new_visit(anchor, current, press.operation.deadline)
             if press is not None:
                 return press
         if visible:
@@ -586,6 +638,9 @@ class MapSyncPlanner:
     def _keep_menu_visit(self, visit: MenuVisit) -> None:
         anchor = visit.unit.anchor
         self._panels[anchor] = visit.panel
+        if not visit.unit.opened and anchor in self._visits:
+            self._revisits[anchor] += 1
+            return
         if not visit.unit.opened:
             log.warning("controlled unit unread", extra={"anchor": anchor})
             self._controlled[anchor] = None
@@ -604,6 +659,9 @@ class MapSyncPlanner:
         self._controlled[anchor] = next(iter(reversed(whole or summaries)), None)
 
     def _keep_visit(self, visit: UnitVisit) -> None:
+        if visit.anchor in self._visits:
+            self._revisits[visit.anchor] += 1
+        self._visits[visit.anchor] = visit
         self._details[visit.anchor] = visit.details()
         self._lists[visit.anchor] = visit.surveyed_list()
         self._abilities[visit.anchor] = visit.surveyed_abilities()
@@ -743,15 +801,9 @@ class MapSyncPlanner:
             unit_id = judgment.unit_cells.get((unit.pos[0] + shift[0], unit.pos[1] + shift[1]))
             if unit_id not in missing or unit.cropped or unit.controllable is not True:
                 continue
-            self._menu_visit = MenuVisit(
-                UnitVisit(
-                    missing[unit_id],
-                    self.uisim,
-                    self.search,
-                    current.still.frame_seq,
-                    current.still.until + self.ALLY_TAP_DEADLINE,
-                )
-            )
+            anchor = missing[unit_id]
+            visit = self._new_visit(anchor, current, self.ALLY_TAP_DEADLINE)
+            self._menu_visit = MenuVisit(visit, self._panels.get(anchor))
             return self._tap_ally(unit)
         middle = view_centre(judgment.current)
         targets = sorted(
@@ -765,6 +817,9 @@ class MapSyncPlanner:
         return self._travel(latest, move, current.still.frame_seq)
 
     def _miss(self, anchor: MapCell) -> None:
+        if anchor in self._visits:
+            self._revisits[anchor] += 1
+            return
         self._misses[anchor] = self._misses.get(anchor, 0) + 1
         if self._misses[anchor] >= self.MAX_MISSES:
             self._controlled[anchor] = None

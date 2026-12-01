@@ -46,7 +46,7 @@ class MenuVisit:
 
     unit: UnitVisit
     # The first whole panel, or the last panel when no panel was whole.
-    panel: UnitPanel | None = field(default=None, init=False)
+    panel: UnitPanel | None = None
     _left: bool = field(default=False, init=False)
     _menu_since: float | None = field(default=None, init=False)
     _presses: int = field(default=0, init=False)

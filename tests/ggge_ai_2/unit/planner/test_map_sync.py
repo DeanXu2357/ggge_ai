@@ -31,8 +31,8 @@ from ggge_ai_2.belief.contract import (
     MechParameters,
     MechPropertyList,
     MechPropertyRow,
-    ModifierEffectState,
     ModifierEffects,
+    ModifierEffectState,
     NameTemplate,
     PanelIcon,
     Parameter,
@@ -49,6 +49,7 @@ from ggge_ai_2.belief.contract import (
     UiBasis,
     UiSource,
     UnitDetailReading,
+    UnitNames,
     UnitPanel,
     UnitReading,
     WeaponCard,
@@ -81,8 +82,9 @@ from ggge_ai_2.planner.map_sync import (
     Wait,
     view_of,
 )
-from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.planner.unit_gaps import Part
 from ggge_ai_2.planner.unit_visit import UnitVisit
+from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -687,6 +689,10 @@ PLACES = {
 }
 
 
+NAME_CROP = TextCrop(np.zeros((47, 785, 3), np.uint8))
+GRADES = {terrain: 3 for terrain in Terrain}
+
+
 def summary_page(slot: bool | None = False) -> UnitDetailReading:
     return UnitDetailReading(
         None,
@@ -695,8 +701,9 @@ def summary_page(slot: bool | None = False) -> UnitDetailReading:
         None,
         None,
         mech_property_slot=slot,
-        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
+        terrain_adaptability=TerrainAdaptability(GRADES, Terrain.SPACE),
         faction_label=FactionLabel.ENEMY,
+        unit_names=UnitNames(NAME_CROP, NAME_CROP),
     )
 
 
@@ -1095,11 +1102,7 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     assert tap == TapAlly((2, 0))
     assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
     assert not plan.finished()
-    page = replace(
-        summary_page(),
-        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
-        faction_label=FactionLabel.PLAYER,
-    )
+    page = replace(summary_page(), faction_label=FactionLabel.PLAYER)
     senses = back.history
     steps: list[MapSyncAction] = []
     pages = (
@@ -1189,3 +1192,136 @@ def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_step():
     plan.decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
 
     assert plan.terrain_boxes == {}
+
+
+class Survey:
+    """Give the planner one sense at a time."""
+
+    def __init__(self) -> None:
+        self.plan = planner()
+        self.at = 0
+        self.senses: tuple[Sensed, ...] = ()
+
+    def see(
+        self,
+        screen: UiScreen,
+        detail: UnitDetailReading | None = None,
+        item: MapReading | None = None,
+        wait: int = 1,
+    ) -> MapSyncAction:
+        self.at += wait
+        shown = LOCKED if screen is OVERVIEW and item is None else item
+        sensed = Sensed(still(float(self.at)), screen, map=shown, detail=detail)
+        self.senses = (*self.senses, sensed)
+        return self.plan.decide(replace(on(screen, float(self.at)), history=self.senses))
+
+    def visit(self, *pages: tuple[UiScreen, UnitDetailReading]) -> list[str]:
+        """See the pages of one visit of the enemy, and return the operations after each."""
+        names: list[str] = []
+        for screen, detail in pages:
+            action = self.see(screen, detail)
+            assert isinstance(action, UiAction), action
+            names.append(action.operation.name)
+        return names
+
+
+# A frame that does not register with the frame before leaves the ability list unread.
+OTHER_VIEW = np.random.default_rng(99).integers(0, 255, (688, 300), dtype=np.uint8)
+assert ABILITIES.ability_list is not None
+BROKEN_ABILITIES = replace(ABILITIES, ability_list=replace(ABILITIES.ability_list, view=OTHER_VIEW))
+FIRST_PAGES = (
+    (SUMMARY, summary_page()),
+    (TAB, listed(tab_page(ParameterKind.RAISED_TOTAL))),
+    (TAB, listed(tab_page(ParameterKind.BONUS))),
+)
+COMBINATION_PAGES = ((STATE_PAGE, COMBINATION), (STATE_PAGE, COMBINATION))
+PRESS = "player_phase_overview__enemy_panel_tap"
+
+
+def pressed_again(action: MapSyncAction) -> bool:
+    return isinstance(action, UiAction) and action.operation.name == PRESS
+
+
+def test_a_visit_with_a_gap_is_repeated_only_on_the_unread_tab() -> None:
+    run = Survey()
+    assert pressed_again(run.see(OVERVIEW))
+    run.visit(
+        *FIRST_PAGES,
+        (ABILITY_PAGE, ABILITIES),
+        (ABILITY_PAGE, BROKEN_ABILITIES),
+        *COMBINATION_PAGES,
+    )
+    first = run.plan.lists
+
+    assert pressed_again(run.see(OVERVIEW))
+    assert run.plan.abilities[(1, 1)] is None
+    kept = (first[(1, 1)], run.plan.combinations[(1, 1)])
+    names = run.visit(
+        (SUMMARY, summary_page()), (ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, ABILITIES)
+    )
+
+    assert names == [
+        "unit_detail_summary__detail",
+        "unit_detail_ability__scroll",
+        "unit_detail_ability__close",
+    ]
+    assert run.see(OVERVIEW) == TapAlly((2, 0))
+    assert run.plan.abilities[(1, 1)] is not None
+    assert (run.plan.lists[(1, 1)], run.plan.combinations[(1, 1)]) == kept
+    assert run.plan.gaps[(1, 1)] == ()
+
+
+def test_a_gap_stays_after_two_more_visits() -> None:
+    run = Survey()
+    broken = ((ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, BROKEN_ABILITIES))
+    assert pressed_again(run.see(OVERVIEW))
+    run.visit(*FIRST_PAGES, *broken, *COMBINATION_PAGES)
+    for _ in range(MapSyncPlanner.MAX_REVISITS):
+        assert pressed_again(run.see(OVERVIEW))
+        run.visit((SUMMARY, summary_page()), *broken)
+
+    assert run.see(OVERVIEW) == TapAlly((2, 0))
+    (gap,) = run.plan.gaps[(1, 1)]
+    assert (gap.part, gap.reason) == (
+        Part.ABILITIES,
+        "a frame does not register with the frame before",
+    )
+
+
+def test_a_press_that_misses_on_a_revisit_counts_as_a_revisit() -> None:
+    run = Survey()
+    broken = ((ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, BROKEN_ABILITIES))
+    assert pressed_again(run.see(OVERVIEW))
+    run.visit(*FIRST_PAGES, *broken, *COMBINATION_PAGES)
+    presses = 0
+    action = run.see(OVERVIEW)
+    while pressed_again(action) and presses < 10:
+        presses += 1
+        # No page shows by the deadline of the press.
+        action = run.see(OVERVIEW, wait=30)
+
+    assert presses == MapSyncPlanner.MAX_REVISITS
+    assert action == TapAlly((2, 0))
+    assert run.plan.lists[(1, 1)] is not None
+
+
+def test_present_modifier_effects_do_not_repeat_the_visit() -> None:
+    run = Survey()
+    assert COMBINATION.combination_info is not None
+    effects = ModifierEffects(ModifierEffectState.PRESENT, COMBINATION_CROP.image)
+    present = replace(
+        COMBINATION,
+        combination_info=replace(COMBINATION.combination_info, modifier_effects=effects),
+    )
+    assert pressed_again(run.see(OVERVIEW))
+    run.visit(
+        *FIRST_PAGES,
+        (ABILITY_PAGE, ABILITIES),
+        (ABILITY_PAGE, ABILITIES),
+        (STATE_PAGE, present),
+        (STATE_PAGE, present),
+    )
+
+    assert run.see(OVERVIEW) == TapAlly((2, 0))
+    (gap,) = run.plan.gaps[(1, 1)]
+    assert gap.field == "combination.modifier_effects"

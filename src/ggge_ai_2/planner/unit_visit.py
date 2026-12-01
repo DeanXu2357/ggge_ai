@@ -32,6 +32,7 @@ from ggge_ai_2.planner.map_moves import (
     in_detail,
     way_back,
 )
+from ggge_ai_2.planner.unit_gaps import Gap, Part, SurveyedUnit, unit_gaps, weapon_gaps
 from ggge_ai_2.planner.weapon_skill_survey import (
     ListDone,
     ListSurvey,
@@ -78,21 +79,82 @@ class UnitVisit:
     # None when the list is unread.
     properties: tuple[MechPropertyRow, ...] | None = None
     properties_read: bool = False
+    # The visit reads only these parts. An earlier visit read the other parts.
+    needs: frozenset[Part] = frozenset(Part) - {Part.PANEL}
+    earlier: UnitVisit | None = None
+
+    def again(self, start: int, deadline: float) -> UnitVisit:
+        """Return a visit that reads only the parts with a gap and keeps the other parts."""
+        needs = frozenset(gap.part for gap in self.gaps() if gap.can_read_again)
+        visit = UnitVisit(
+            self.anchor, self.uisim, self.search, start, deadline, needs=needs, earlier=self
+        )
+        if Part.WEAPONS not in needs:
+            visit.survey = self.survey
+        if Part.ABILITIES not in needs:
+            visit.abilities = self.abilities
+        if Part.COMBINATION not in needs:
+            visit.combination = self.combination
+        if Part.PROPERTIES not in needs:
+            visit.properties, visit.properties_read = self.properties, self.properties_read
+        return visit
+
+    def gaps(self) -> tuple[Gap, ...]:
+        reasons = {
+            part: failure
+            for part, failure in (
+                (Part.WEAPONS, self.survey.failure),
+                (Part.ABILITIES, self.abilities.failure),
+                (Part.COMBINATION, self.combination.failure),
+            )
+            if failure is not None
+        }
+        records = self._records()
+        return unit_gaps(
+            SurveyedUnit(
+                self.details(),
+                self.surveyed_list(),
+                self.surveyed_abilities(),
+                self.surveyed_combination(),
+                self.surveyed_properties(),
+                reasons,
+                records[-1].still.frame_seq if records else None,
+            )
+        )
+
+    def _records(self) -> list[Sensed]:
+        """Return the readings of the earlier visits, then those of this visit."""
+        earlier = [] if self.earlier is None else self.earlier._records()
+        return [*earlier, *self.readings]
 
     def details(self) -> tuple[UnitDetailReading, ...]:
-        return tuple(_detail(record) for record in self.readings)
+        return tuple(_detail(record) for record in self._records())
 
     def surveyed_list(self) -> SurveyedList | None:
-        return self.survey.result() if self.survey.finished else None
+        """Return the list of this visit or of an earlier visit, the one with fewer gaps."""
+        found = self.survey.result() if self.survey.finished else None
+        known = None if self.earlier is None else self.earlier.surveyed_list()
+        if found is None or known is None:
+            return known if found is None else found
+        return known if weapon_gaps(known) < weapon_gaps(found) else found
 
     def surveyed_abilities(self) -> SurveyedAbilities | None:
-        return self.abilities.result() if self.abilities.finished else None
+        found = self.abilities.result() if self.abilities.finished else None
+        if found is None and self.earlier is not None:
+            return self.earlier.surveyed_abilities()
+        return found
 
     def surveyed_combination(self) -> SurveyedCombination | None:
-        return self.combination.result()
+        found = self.combination.result()
+        if found is None and self.earlier is not None:
+            return self.earlier.surveyed_combination()
+        return found
 
     def surveyed_properties(self) -> tuple[MechPropertyRow, ...] | None:
-        return self.properties if self.properties_read else None
+        found = self.properties if self.properties_read else None
+        if found is None and self.earlier is not None:
+            return self.earlier.surveyed_properties()
+        return found
 
     def log(self) -> None:
         _log_list(self, self.surveyed_list())
@@ -154,16 +216,19 @@ class UnitVisit:
             if (reading := _detail(record)).mech_condition is not None
             and reading.pilot_condition is not None
         ]
-        summary_read = bool(summaries)
+        summary_read = bool(summaries) or not self.needs & {Part.SUMMARY, Part.PROPERTIES}
         tabs = [
             record
             for record in records
             if (reading := _detail(record)).mech_parameters is not None
             and reading.pilot_parameters is not None
         ]
-        tab_read = bool(tabs) and (
-            _tab_complete([_detail(record) for record in tabs])
-            or still.since - tabs[0].still.since >= self.TAB_WAIT
+        tab_read = Part.PARAMETERS not in self.needs or (
+            bool(tabs)
+            and (
+                _tab_complete([_detail(record) for record in tabs])
+                or still.since - tabs[0].still.since >= self.TAB_WAIT
+            )
         )
         weapons_read = tab_read and self.survey.finished
         abilities_read = self.abilities.finished

@@ -18,6 +18,7 @@ from ggge_ai_2.belief.contract import (
     PilotParameters,
     Terrain,
     UnitDetailReading,
+    UnitPanel,
 )
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
@@ -33,6 +34,8 @@ class Part(StrEnum):
     ABILITIES = "abilities"
     COMBINATION = "combination"
     PROPERTIES = "properties"
+    # The panel in the command menu. Only a unit that the player controls has this part.
+    PANEL = "panel"
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,21 @@ def unit_gaps(unit: SurveyedUnit) -> tuple[Gap, ...]:
         Gap(part, name, reason, unit.frame_seq, can_read_again)
         for part, name, reason, can_read_again in _gaps(unit)
     )
+
+
+def panel_gaps(panel: UnitPanel | None, frame_seq: int | None) -> tuple[Gap, ...]:
+    values = {
+        "panel.mech_role": None if panel is None else panel.mech.icon,
+        "panel.pilot_role": None if panel is None else panel.pilot.icon,
+        "panel.state": None if panel is None else panel.pilot.state,
+    }
+    return tuple(
+        Gap(Part.PANEL, name, UNREAD, frame_seq) for name, value in values.items() if value is None
+    )
+
+
+def weapon_gaps(surveyed: SurveyedList) -> int:
+    return sum(1 for _ in _weapons(surveyed))
 
 
 def _gaps(unit: SurveyedUnit) -> Iterator[tuple[Part, str, str, bool]]:

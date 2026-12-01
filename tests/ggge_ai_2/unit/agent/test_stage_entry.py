@@ -188,6 +188,7 @@ def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -
 
 
 TOTAL = read.Parameter(100, read.ParameterKind.TOTAL)
+NAME_CROP = read.TextCrop(np.zeros((47, 785, 3), np.uint8))
 SUMMARY_PAGE = read.UnitDetailReading(
     None,
     read.MechCondition(None, 5000, 120, 5, 40000),
@@ -195,8 +196,11 @@ SUMMARY_PAGE = read.UnitDetailReading(
     None,
     None,
     mech_property_slot=False,
-    terrain_adaptability=read.TerrainAdaptability({read.Terrain.SPACE: 3}, read.Terrain.SPACE),
+    terrain_adaptability=read.TerrainAdaptability(
+        {terrain: 3 for terrain in read.Terrain}, read.Terrain.SPACE
+    ),
     faction_label=read.FactionLabel.ENEMY,
+    unit_names=read.UnitNames(NAME_CROP, NAME_CROP),
 )
 SORTIE_PAGE = replace(SUMMARY_PAGE, faction_label=read.FactionLabel.PLAYER)
 TAB_PAGE = read.UnitDetailReading(
@@ -229,6 +233,16 @@ LOCKED = MapReading(
 EMPTY_CELLS = tuple((x, y) for y in range(3) for x in range(4) if (x, y) not in {(1, 1), (2, 0)})
 MENU = UiScreen.SELECT_ACTION_IN_BATTLE
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
+MASK = read.NameTemplate(np.ones((4, 4), np.uint8))
+# The command menu shows the panel of our unit.
+IN_MENU = replace(
+    LOCKED,
+    enemy_panel=None,
+    panel=UnitPanel(
+        MechPanel(read.PanelIcon.RED, MASK, 5000, 120, None, None, None),
+        PilotPanel(read.PanelIcon.BLUE, MASK, 0, 12, read.PilotState.NORMAL, None, None),
+    ),
+)
 
 
 def ability_page(view: np.ndarray) -> read.UnitDetailReading:
@@ -306,7 +320,7 @@ def surveyed(
     )
     belief = on(OVERVIEW)
     for at, (screen, detail) in enumerate(visits, len(boxes) + 1):
-        reading = LOCKED if screen is OVERVIEW else None
+        reading = {OVERVIEW: LOCKED, MENU: IN_MENU}.get(screen)
         senses = (*senses, Sensed(still(float(at)), screen, map=reading, detail=detail))
         belief = given(on(screen, at=float(at)), senses)
         sync.next(belief)
@@ -501,13 +515,22 @@ LISTED_TAB = replace(
 )
 
 
+LISTED_TABS = (
+    (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB),
+    (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB),
+    (UiScreen.UNIT_DETAIL_ABILITY, ability_page(LIST_VIEW)),
+    (UiScreen.UNIT_DETAIL_ABILITY, ability_page(LIST_VIEW)),
+    (UiScreen.UNIT_DETAIL_STATE, combination_page(LIST_VIEW)),
+    (UiScreen.UNIT_DETAIL_STATE, combination_page(LIST_VIEW)),
+)
+
+
 def test_a_finished_survey_saves_the_lists_with_the_read_text_and_the_crops(tmp_path: Path):
     store = MockStageStore()
     setup = replace(
         survey(store, board()), text_reader=ConstantReader(("射程增幅",)), run_dir=tmp_path
     )
-    tab = (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB)
-    plan, back = surveyed(setup, (tab, tab))
+    plan, back = surveyed(setup, LISTED_TABS)
 
     controller(setup).think(back, [plan])
 
@@ -581,8 +604,7 @@ def test_after_the_terrain_the_texts_are_read_once_and_the_data_is_saved_once():
     store = MockStageStore()
     reader = CountingReader(("射程增幅",))
     setup = replace(survey(store, board()), text_reader=reader)
-    tab = (UiScreen.UNIT_DETAIL_ACTION, LISTED_TAB)
-    previous, belief = surveyed(setup, (tab, tab))
+    previous, belief = surveyed(setup, LISTED_TABS)
     stage = controller(setup)
 
     plan = stage.think(belief, [previous])
