@@ -82,6 +82,7 @@ from ggge_ai_2.planner.map_sync import (
     view_of,
 )
 from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.planner.unit_visit import UnitVisit
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -868,7 +869,7 @@ def test_on_the_tab_the_planner_taps_a_whole_weapon_card_in_its_middle():
 
     assert isinstance(action, UiAction)
     assert action.operation.name == "unit_detail_action__weapon_card"
-    assert action.point == (MapSyncPlanner.CARD_TAP_X, (CARD.top + CARD.bottom) // 2)
+    assert action.point == (UnitVisit.CARD_TAP_X, (CARD.top + CARD.bottom) // 2)
 
 
 def test_on_the_weapon_info_the_planner_reads_it_and_goes_back_to_the_tab():

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from random import Random
 from typing import ClassVar
@@ -11,10 +11,7 @@ from ggge_ai_2.belief.contract import (
     Belief,
     CellPlace,
     MapReading,
-    MechParameters,
     MechPropertyRow,
-    ParameterKind,
-    PilotParameters,
     Sensed,
     Terrain,
     UnitDetailReading,
@@ -30,20 +27,14 @@ from ggge_ai_2.mapgeom.contract import (
     UnitId,
     View,
 )
-from ggge_ai_2.planner.ability_survey import AbilitySurvey, SurveyedAbilities
-from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
-from ggge_ai_2.planner.list_scroll import ScrollUp
+from ggge_ai_2.planner.ability_survey import SurveyedAbilities
+from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import (
-    ABILITY_TAB,
     CELL_PIXELS,
-    COMBINATION_TAB,
     DETAIL_PAGES,
-    DETAIL_TAB,
-    MECH_PROPERTY,
     OVERVIEW,
     SUMMARY,
     SWIPE_AREA,
-    WEAPON_INFO,
     Area,
     Move,
     SwipeMap,
@@ -53,7 +44,6 @@ from ggge_ai_2.planner.map_moves import (
     UiAction,
     Wait,
     cell_for_mark,
-    in_detail,
     is_readable,
     move_toward,
     open_detail,
@@ -66,28 +56,16 @@ from ggge_ai_2.planner.map_moves import (
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.summary_visit import SummaryVisit, VisitDone, VisitMissed
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
-from ggge_ai_2.planner.weapon_skill_survey import (
-    ListDone,
-    ListSurvey,
-    Scroll,
-    SurveyedList,
-    TapCard,
-)
+from ggge_ai_2.planner.unit_visit import UnitVisit
+from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
-    Operation,
     UiOperation,
-    UiScreen,
     UiSim,
     UiUnitList,
 )
 
 log = logging.getLogger(__name__)
-
-
-MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
-PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
-RAISED_AND_BONUS = frozenset({ParameterKind.RAISED_TOTAL, ParameterKind.BONUS})
 
 
 @dataclass(frozen=True)
@@ -117,34 +95,11 @@ class _Tap:
 
 
 @dataclass
-class _Visit:
-    # The anchor cell of the unit on the finished map.
-    anchor: MapCell
-    # The frame number when the long press was chosen. The visit keeps only detail readings
-    # of later frames.
-    start: int
-    # The long press missed when no unit detail page shows by this time.
-    deadline: float
-    opened: bool = False
-    readings: list[Sensed] = field(default_factory=lambda: list[Sensed]())
-    survey: ListSurvey = field(default_factory=ListSurvey)
-    abilities: AbilitySurvey = field(default_factory=AbilitySurvey)
-    combination: CombinationSurvey = field(default_factory=CombinationSurvey)
-    # None when the list is unread.
-    properties: tuple[MechPropertyRow, ...] | None = None
-    properties_read: bool = False
-
-
-@dataclass
 class MapSyncPlanner:
     SWIPE_AREA: ClassVar[Area] = SWIPE_AREA
     # The jitter moves a swipe back off the exact reverse of the last swipe. Then the
     # next swipe starts from a new view and does not repeat a view that joins nothing.
     SWIPE_JITTER: ClassVar[int] = 125
-    # The tabs show a number with a bonus in turn as the total and as the bonus, about 3 s
-    # each in recording 20261014 (#515 to #532). A glyph without a template keeps a number
-    # unread, so the planner stops waiting after this time. This value is a hypothesis.
-    TAB_WAIT: ClassVar[float] = 10.0
     # The deadline of 'player_phase_overview__map_ally_unit' in 'stages.json'.
     ALLY_TAP_DEADLINE: ClassVar[float] = 4.6
     # The survey gives up a unit that the player controls after this number of misses. The
@@ -153,8 +108,6 @@ class MapSyncPlanner:
     # A cell centre moves less than this between two frames of one camera place.
     SAME_PLACE: ClassVar[int] = 20
     SAME_PLACE_SHARE: ClassVar[float] = 0.6
-    # The column of a weapon card tap. The cards span x 790 to 2010 on the test phone.
-    CARD_TAP_X: ClassVar[int] = 1400
 
     stage: str
     # The frame number of the belief that started the survey. The survey reads only the
@@ -183,7 +136,7 @@ class MapSyncPlanner:
     _details: dict[MapCell, tuple[UnitDetailReading, ...]] = field(
         default_factory=lambda: dict[MapCell, tuple[UnitDetailReading, ...]](), init=False
     )
-    _visit: _Visit | None = field(default=None, init=False)
+    _visit: UnitVisit | None = field(default=None, init=False)
     _lists: dict[MapCell, SurveyedList | None] = field(
         default_factory=lambda: dict[MapCell, SurveyedList | None](), init=False
     )
@@ -472,21 +425,9 @@ class MapSyncPlanner:
         if visit is not None:
             if belief.ui.screen in DETAIL_PAGES:
                 visit.opened = True
-                return self._read_detail(visit, belief)
+                return visit.next(belief)
             if visit.opened:
-                self._details[visit.anchor] = tuple(_detail(record) for record in visit.readings)
-                surveyed = visit.survey.result() if visit.survey.finished else None
-                self._lists[visit.anchor] = surveyed
-                _log_list(visit, surveyed)
-                abilities = visit.abilities.result() if visit.abilities.finished else None
-                self._abilities[visit.anchor] = abilities
-                _log_abilities(visit, abilities)
-                combination = visit.combination.result()
-                self._combinations[visit.anchor] = combination
-                _log_combination(visit, combination)
-                properties = visit.properties if visit.properties_read else None
-                self._mech_properties[visit.anchor] = properties
-                _log_properties(visit, properties)
+                self._keep_visit(visit)
                 self._visit = None
                 if self.finished():
                     assert self._judgment is not None, "a finished survey has a judgment"
@@ -599,7 +540,9 @@ class MapSyncPlanner:
             press = self._press_panel(unit, latest, belief)
             if isinstance(press, UiAction):
                 deadline = current.still.until + press.operation.deadline
-                self._visit = _Visit(anchor, current.still.frame_seq, deadline)
+                self._visit = UnitVisit(
+                    anchor, self.uisim, self.search, current.still.frame_seq, deadline
+                )
             if press is not None:
                 return press
         if visible:
@@ -613,6 +556,14 @@ class MapSyncPlanner:
         if move is None:
             return Wait()
         return self._travel(latest, move, current.still.frame_seq)
+
+    def _keep_visit(self, visit: UnitVisit) -> None:
+        self._details[visit.anchor] = visit.details()
+        self._lists[visit.anchor] = visit.surveyed_list()
+        self._abilities[visit.anchor] = visit.surveyed_abilities()
+        self._combinations[visit.anchor] = visit.surveyed_combination()
+        self._mech_properties[visit.anchor] = visit.surveyed_properties()
+        visit.log()
 
     def _press_panel(
         self, unit: UnitReading, latest: MapReading, belief: Belief
@@ -767,127 +718,6 @@ class MapSyncPlanner:
             self._controlled[anchor] = None
             log.warning("controlled unit did not open", extra={"anchor": anchor})
 
-    def _read_detail(self, visit: _Visit, belief: Belief) -> MapSyncAction:
-        assert belief.ui is not None
-        still = belief.current_still
-        records = visit.readings
-        if still is None or not records or records[-1].still != still:
-            return Wait()
-        screen = belief.ui.screen
-        latest = _detail(records[-1])
-        if screen is MECH_PROPERTY:
-            listing = latest.mech_property_list
-            if listing is None:
-                return Wait()
-            visit.properties = None if listing.cut else listing.rows
-            visit.properties_read = True
-            return self._detail_move(belief, SUMMARY)
-        if screen is WEAPON_INFO:
-            if latest.weapon_info is None:
-                return Wait()
-            visit.survey.observe_info(latest.weapon_info)
-            return self._detail_move(belief, DETAIL_TAB)
-        if screen is DETAIL_TAB and latest.weapon_skill_list is not None:
-            visit.survey.observe(latest.weapon_skill_list, records[-1].still.frame_seq)
-            match visit.survey.next():
-                case TapCard(row):
-                    card = self._operation(belief, UiOperation.UNIT_DETAIL_ACTION_WEAPON_CARD)
-                    if card is not None:
-                        return UiAction(card, (self.CARD_TAP_X, row))
-                case Scroll():
-                    scroll = self._operation(belief, UiOperation.UNIT_DETAIL_ACTION_SCROLL)
-                    if scroll is not None:
-                        return UiAction(scroll)
-                case ListDone():
-                    pass
-        if screen is ABILITY_TAB and latest.ability_list is not None:
-            visit.abilities.observe(latest.ability_list, records[-1].still.frame_seq)
-            action = visit.abilities.next()
-            if not isinstance(action, ListDone):
-                scroll = self._operation(belief, UiOperation.UNIT_DETAIL_ABILITY_SCROLL)
-                if scroll is not None:
-                    return UiAction(scroll, reverse=isinstance(action, ScrollUp))
-        if screen is COMBINATION_TAB and latest.combination_info is not None:
-            visit.combination.observe(latest.combination_info, records[-1].still.frame_seq)
-            action = visit.combination.next()
-            if not isinstance(action, ListDone):
-                scroll = self._operation(belief, UiOperation.UNIT_DETAIL_STATE_SCROLL)
-                if scroll is not None:
-                    return UiAction(scroll, reverse=isinstance(action, ScrollUp))
-        summaries = [
-            reading
-            for record in records
-            if (reading := _detail(record)).mech_condition is not None
-            and reading.pilot_condition is not None
-        ]
-        summary_read = bool(summaries)
-        tabs = [
-            record
-            for record in records
-            if (reading := _detail(record)).mech_parameters is not None
-            and reading.pilot_parameters is not None
-        ]
-        tab_read = bool(tabs) and (
-            _tab_complete([_detail(record) for record in tabs])
-            or still.since - tabs[0].still.since >= self.TAB_WAIT
-        )
-        weapons_read = tab_read and visit.survey.finished
-        abilities_read = visit.abilities.finished
-        if screen is SUMMARY and summary_read and not visit.properties_read:
-            slot = next(
-                (
-                    item.mech_property_slot
-                    for item in reversed(summaries)
-                    if item.mech_property_slot is not None
-                ),
-                None,
-            )
-            tap = None
-            if slot:
-                tap = self._operation(belief, UiOperation.UNIT_DETAIL_SUMMARY_MECH_PROPERTY)
-            if tap is not None:
-                return UiAction(tap)
-            visit.properties = () if slot is False else None
-            visit.properties_read = True
-        tabs_read = weapons_read and abilities_read and visit.combination.finished
-        complete = summary_read and visit.properties_read and tabs_read
-        if complete:
-            match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, way_back):
-                case UiMove(operation):
-                    return UiAction(operation)
-                case Unreachable() | AlreadyAtGoal():
-                    return Unreachable(OVERVIEW)
-        if not weapons_read:
-            tab_goal = DETAIL_TAB
-        else:
-            tab_goal = COMBINATION_TAB if abilities_read else ABILITY_TAB
-        if screen is SUMMARY and summary_read:
-            return self._detail_move(belief, tab_goal)
-        if screen is not SUMMARY and tabs_read:
-            return self._detail_move(belief, SUMMARY)
-        if screen is not tab_goal and screen is not SUMMARY:
-            return self._detail_move(belief, tab_goal)
-        return Wait()
-
-    def _detail_move(self, belief: Belief, goal: UiScreen) -> MapSyncAction:
-        assert belief.ui is not None
-        match self.search.first_move(belief.ui, screen_history(belief), goal, in_detail):
-            case UiMove(operation):
-                return UiAction(operation)
-            case Unreachable() | AlreadyAtGoal():
-                return Unreachable(goal)
-
-    def _operation(self, belief: Belief, name: UiOperation) -> Operation | None:
-        assert belief.ui is not None
-        return next(
-            (
-                operation
-                for operation in self.uisim.successors(belief.ui, screen_history(belief))
-                if operation.name == name
-            ),
-            None,
-        )
-
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap:
         swipe = swipe_map(latest, drag)
         self._last_drag = (swipe.end[0] - swipe.start[0], swipe.end[1] - swipe.start[1])
@@ -899,64 +729,6 @@ class MapSyncPlanner:
 
 def _moved(cell: tuple[int, int], move: Move) -> tuple[int, int]:
     return cell[0] + move[0], cell[1] + move[1]
-
-
-def _log_list(visit: _Visit, surveyed: SurveyedList | None) -> None:
-    if surveyed is None:
-        reason = visit.survey.failure or "the visit closed before the list end"
-        log.warning("weapon skill list unread", extra={"anchor": visit.anchor, "reason": reason})
-        return
-    log.info(
-        "weapon skill list",
-        extra={
-            "anchor": visit.anchor,
-            "weapons": len(surveyed.weapons),
-            "weapon_infos": sum(item.info is not None for item in surveyed.weapons),
-            "mech_skills": len(surveyed.mech_skills),
-            "pilot_skills": len(surveyed.pilot_skills),
-        },
-    )
-
-
-def _log_abilities(visit: _Visit, surveyed: SurveyedAbilities | None) -> None:
-    if surveyed is None:
-        reason = visit.abilities.failure or "the visit closed before the list end"
-        log.warning("ability list unread", extra={"anchor": visit.anchor, "reason": reason})
-        return
-    log.info(
-        "ability list",
-        extra={
-            "anchor": visit.anchor,
-            "mech_abilities": len(surveyed.mech_abilities),
-            "pilot_abilities": len(surveyed.pilot_abilities),
-            "optional_parts": len(surveyed.optional_parts),
-        },
-    )
-
-
-def _log_combination(visit: _Visit, surveyed: SurveyedCombination | None) -> None:
-    if surveyed is None:
-        reason = visit.combination.failure or "the visit closed before the list end"
-        log.warning("combination info unread", extra={"anchor": visit.anchor, "reason": reason})
-        return
-    log.info(
-        "combination info",
-        extra={
-            "anchor": visit.anchor,
-            "modifier_effects": surveyed.modifier_effects.state.value,
-            "mech_tags": len(surveyed.mech_tags),
-            "pilot_tags": len(surveyed.pilot_tags),
-            "mech_series": len(surveyed.mech_series),
-            "pilot_series": len(surveyed.pilot_series),
-        },
-    )
-
-
-def _log_properties(visit: _Visit, rows: tuple[MechPropertyRow, ...] | None) -> None:
-    if rows is None:
-        log.warning("mech property list unread", extra={"anchor": visit.anchor})
-        return
-    log.info("mech property list", extra={"anchor": visit.anchor, "rows": len(rows)})
 
 
 def _map_finished(judgment: MapJudgment) -> bool:
@@ -982,25 +754,6 @@ def _tap_target(judgment: MapJudgment, latest: MapReading, shift: Move) -> tuple
         if unit_id is not None and not _complete(judgment.units[unit_id].brief):
             return unit.pos
     return None
-
-
-def _tab_complete(tabs: Sequence[UnitDetailReading]) -> bool:
-    if all(reading.total_power is None for reading in tabs):
-        return False
-    blocks = (
-        ("mech_parameters", MECH_PARAMETERS),
-        ("pilot_parameters", PILOT_PARAMETERS),
-    )
-    for block, names in blocks:
-        for name in names:
-            kinds = {
-                parameter.kind
-                for reading in tabs
-                if (parameter := getattr(getattr(reading, block), name)) is not None
-            }
-            if ParameterKind.TOTAL not in kinds and not RAISED_AND_BONUS <= kinds:
-                return False
-    return True
 
 
 def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
@@ -1029,8 +782,3 @@ def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
         key=lambda cell: abs(cell[0] - centre[0]) + abs(cell[1] - centre[1]),
     )
     return unknown_briefs + unknown_control + open_sides + uncertain
-
-
-def _detail(sensed: Sensed) -> UnitDetailReading:
-    assert sensed.detail is not None, "a visit keeps only senses with a unit detail reading"
-    return sensed.detail
