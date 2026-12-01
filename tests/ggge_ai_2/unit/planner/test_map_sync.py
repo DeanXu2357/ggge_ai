@@ -12,25 +12,27 @@ from ggge_ai_2.belief.contract import (
     AbilityHeader,
     AbilityList,
     AbilitySection,
-    MechPropertyList,
-    MechPropertyRow,
-    DamageType,
-    ListHeader,
-    ListSection,
-    WeaponCard,
-    WeaponCategory,
-    WeaponInfo,
-    WeaponSkillList,
-    TextCrop,
     Belief,
     CellPlace,
     CellReading,
+    CombinationHeader,
+    CombinationInfo,
+    CombinationSection,
+    CombinationSeries,
+    CombinationTag,
+    DamageType,
     Edge,
     FactionLabel,
+    ListHeader,
+    ListSection,
     MapReading,
     MechCondition,
     MechPanel,
     MechParameters,
+    MechPropertyList,
+    MechPropertyRow,
+    ModifierEffectState,
+    ModifierEffects,
     NameTemplate,
     PanelIcon,
     Parameter,
@@ -43,11 +45,16 @@ from ggge_ai_2.belief.contract import (
     TapMarkReading,
     Terrain,
     TerrainAdaptability,
+    TextCrop,
     UiBasis,
     UiSource,
     UnitDetailReading,
     UnitPanel,
     UnitReading,
+    WeaponCard,
+    WeaponCategory,
+    WeaponInfo,
+    WeaponSkillList,
 )
 from ggge_ai_2.belief.contract import PilotState as DetailPilotState
 from ggge_ai_2.belief.contract import PilotState as PanelPilotState
@@ -904,6 +911,41 @@ ABILITIES = UnitDetailReading(
 )
 
 
+STATE_PAGE = UiScreen.UNIT_DETAIL_STATE
+COMBINATION_CROP = TextCrop(np.zeros((30, 300, 3), np.uint8))
+COMBINATION = UnitDetailReading(
+    None,
+    None,
+    None,
+    None,
+    None,
+    combination_info=CombinationInfo(
+        headers=tuple(
+            CombinationHeader(section, top)
+            for section, top in (
+                (CombinationSection.MODIFIER_EFFECTS, 230),
+                (CombinationSection.MECH_TAGS, 300),
+                (CombinationSection.PILOT_TAGS, 400),
+                (CombinationSection.MECH_SERIES, 500),
+                (CombinationSection.PILOT_SERIES, 700),
+            )
+        ),
+        tags=(
+            CombinationTag(340, 0, COMBINATION_CROP, False),
+            CombinationTag(440, 0, COMBINATION_CROP, True),
+        ),
+        series=(
+            CombinationSeries(540, 0, COMBINATION_CROP),
+            CombinationSeries(740, 0, COMBINATION_CROP),
+        ),
+        modifier_effects=ModifierEffects(
+            ModifierEffectState.NONE, np.zeros((4, 4, 3), np.uint8)
+        ),
+        view=LIST_VIEW,
+    ),
+)
+
+
 def property_page(cut: bool) -> UnitDetailReading:
     crop = TextCrop(np.zeros((30, 300, 3), np.uint8))
     row = MechPropertyRow(160, 383, np.zeros((4, 4)), crop, crop)
@@ -923,7 +965,7 @@ def weapons_done(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading],
     return details
 
 
-def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
+def abilities_done(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
     """Read every page of the detail up to the end of the ability list."""
     details = weapons_done(plan)
     plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
@@ -932,6 +974,18 @@ def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading
     assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_ability__scroll"
     assert not scroll.reverse
     details += ((6.0, ABILITIES),)
+    return details
+
+
+def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
+    """Read every page of the detail up to the end of the '組合資訊' tab."""
+    details = abilities_done(plan)
+    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
+    details += ((7.0, COMBINATION),)
+    scroll = plan.decide(given(on(STATE_PAGE, 7.0), history((1.0, LOCKED), details=details)))
+    assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_state__scroll"
+    assert not scroll.reverse
+    details += ((8.0, COMBINATION),)
     return details
 
 
@@ -996,21 +1050,46 @@ def test_an_ability_list_without_its_top_scrolls_up():
     assert action.reverse
 
 
-def test_with_the_summary_the_tab_and_the_list_read_the_planner_closes_the_detail():
+def test_after_the_ability_list_the_planner_opens_the_combination_tab():
     plan = pressed()
-    details = finished_visit(plan)
+    details = abilities_done(plan)
 
     action = plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_ability__close"
+    assert {outcome.then.screen for outcome in action.operation.outcomes} == {STATE_PAGE}
+
+
+def test_a_combination_tab_without_its_top_scrolls_up():
+    plan = pressed()
+    details = abilities_done(plan)
+    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
+    assert COMBINATION.combination_info is not None
+    middle = replace(COMBINATION.combination_info, headers=())
+    details += ((7.0, replace(COMBINATION, combination_info=middle)),)
+
+    action = plan.decide(given(on(STATE_PAGE, 7.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_state__scroll"
+    assert action.reverse
+
+
+def test_with_each_page_and_tab_read_the_planner_closes_the_detail():
+    plan = pressed()
+    details = finished_visit(plan)
+
+    action = plan.decide(given(on(STATE_PAGE, 8.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_state__close"
 
 
 def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishes():
     plan = pressed()
     details = finished_visit(plan)
-    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
-    back = given(on(OVERVIEW, 7.0), history((1.0, LOCKED), (7.0, LOCKED), details=details))
+    plan.decide(given(on(STATE_PAGE, 8.0), history((1.0, LOCKED), details=details)))
+    back = given(on(OVERVIEW, 9.0), history((1.0, LOCKED), (9.0, LOCKED), details=details))
 
     tap = plan.decide(back)
 
@@ -1025,9 +1104,9 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     senses = back.history
     steps: list[MapSyncAction] = []
     for at, screen, detail in (
-        (8.0, MENU, None),
-        (9.0, SUMMARY, page),
         (10.0, MENU, None),
+        (11.0, SUMMARY, page),
+        (12.0, MENU, None),
     ):
         senses = (*senses, Sensed(still(at), screen, detail=detail))
         steps.append(plan.decide(replace(on(screen, at), history=senses)))
@@ -1035,7 +1114,7 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     shown = replace(LOCKED, places=PLACES)
     action: MapSyncAction = Wait()
     taps = 0
-    for at in range(11, 40):
+    for at in range(13, 42):
         senses = (*senses, Sensed(still(float(at)), OVERVIEW, map=shown))
         action = plan.decide(replace(on(OVERVIEW, float(at)), history=senses))
         if not isinstance(action, TapEmpty):
@@ -1058,6 +1137,10 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     surveyed = plan.lists[(1, 1)]
     assert surveyed is not None and surveyed.weapons == ()
     assert plan.abilities[(1, 1)] is not None
+    combination = plan.combinations[(1, 1)]
+    assert combination is not None
+    assert [tag.applied_bonus for tag in combination.mech_tags] == [False]
+    assert [tag.applied_bonus for tag in combination.pilot_tags] == [True]
     assert plan.mech_properties == {(1, 1): ()}
     assert plan.finished()
 

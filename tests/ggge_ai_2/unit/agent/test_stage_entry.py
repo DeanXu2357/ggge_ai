@@ -243,6 +243,32 @@ def ability_page(view: np.ndarray) -> read.UnitDetailReading:
     )
 
 
+def combination_page(view: np.ndarray) -> read.UnitDetailReading:
+    crop = read.TextCrop(np.zeros((30, 300, 3), np.uint8))
+    section = read.CombinationSection
+    tops = {
+        section.MODIFIER_EFFECTS: 230,
+        section.MECH_TAGS: 300,
+        section.PILOT_TAGS: 400,
+        section.MECH_SERIES: 500,
+        section.PILOT_SERIES: 700,
+    }
+    return read.UnitDetailReading(
+        None,
+        None,
+        None,
+        None,
+        None,
+        combination_info=read.CombinationInfo(
+            tuple(read.CombinationHeader(name, top) for name, top in tops.items()),
+            tuple(read.CombinationTag(top, 0, crop, False) for top in (340, 440)),
+            tuple(read.CombinationSeries(top, 0, crop) for top in (540, 740)),
+            read.ModifierEffects(read.ModifierEffectState.NONE, crop.image),
+            view,
+        ),
+    )
+
+
 def surveyed(
     setup: StageSurvey,
     tabs: tuple[tuple[UiScreen, read.UnitDetailReading], ...],
@@ -296,7 +322,9 @@ def surveyed_plan(
     weapons = read.WeaponSkillList((read.ListHeader(read.ListSection.WEAPONS, 243),), (), (), view)
     tab = (UiScreen.UNIT_DETAIL_ACTION, replace(TAB_PAGE, weapon_skill_list=weapons))
     ability = (UiScreen.UNIT_DETAIL_ABILITY, ability_page(view))
-    return surveyed(setup, (tab, tab, ability, ability), boxes, sortie)
+    combination = (UiScreen.UNIT_DETAIL_STATE, combination_page(view))
+    tabs = (tab, tab, ability, ability, combination, combination)
+    return surveyed(setup, tabs, boxes, sortie)
 
 
 def test_a_manual_battle_info_preview_passes_the_auto_check():

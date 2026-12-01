@@ -31,10 +31,12 @@ from ggge_ai_2.mapgeom.contract import (
     View,
 )
 from ggge_ai_2.planner.ability_survey import AbilitySurvey, SurveyedAbilities
+from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
 from ggge_ai_2.planner.list_scroll import ScrollUp
 from ggge_ai_2.planner.map_moves import (
     ABILITY_TAB,
     CELL_PIXELS,
+    COMBINATION_TAB,
     DETAIL_PAGES,
     DETAIL_TAB,
     MECH_PROPERTY,
@@ -127,6 +129,7 @@ class _Visit:
     readings: list[Sensed] = field(default_factory=lambda: list[Sensed]())
     survey: ListSurvey = field(default_factory=ListSurvey)
     abilities: AbilitySurvey = field(default_factory=AbilitySurvey)
+    combination: CombinationSurvey = field(default_factory=CombinationSurvey)
     # None when the list is unread.
     properties: tuple[MechPropertyRow, ...] | None = None
     properties_read: bool = False
@@ -187,6 +190,9 @@ class MapSyncPlanner:
     _abilities: dict[MapCell, SurveyedAbilities | None] = field(
         default_factory=lambda: dict[MapCell, SurveyedAbilities | None](), init=False
     )
+    _combinations: dict[MapCell, SurveyedCombination | None] = field(
+        default_factory=lambda: dict[MapCell, SurveyedCombination | None](), init=False
+    )
     _mech_properties: dict[MapCell, tuple[MechPropertyRow, ...] | None] = field(
         default_factory=lambda: dict[MapCell, tuple[MechPropertyRow, ...] | None](), init=False
     )
@@ -239,6 +245,12 @@ class MapSyncPlanner:
         """The '能力、OP' list of each unit, by the anchor cell of the unit on the finished map.
         None when the list is unread."""
         return self._abilities
+
+    @property
+    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+        """The '組合資訊' tab of each unit, by the anchor cell of the unit on the finished map.
+        None when the tab is unread."""
+        return self._combinations
 
     @property
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
@@ -469,6 +481,9 @@ class MapSyncPlanner:
                 abilities = visit.abilities.result() if visit.abilities.finished else None
                 self._abilities[visit.anchor] = abilities
                 _log_abilities(visit, abilities)
+                combination = visit.combination.result()
+                self._combinations[visit.anchor] = combination
+                _log_combination(visit, combination)
                 properties = visit.properties if visit.properties_read else None
                 self._mech_properties[visit.anchor] = properties
                 _log_properties(visit, properties)
@@ -792,6 +807,13 @@ class MapSyncPlanner:
                 scroll = self._operation(belief, UiOperation.UNIT_DETAIL_ABILITY_SCROLL)
                 if scroll is not None:
                     return UiAction(scroll, reverse=isinstance(action, ScrollUp))
+        if screen is COMBINATION_TAB and latest.combination_info is not None:
+            visit.combination.observe(latest.combination_info, records[-1].still.frame_seq)
+            action = visit.combination.next()
+            if not isinstance(action, ListDone):
+                scroll = self._operation(belief, UiOperation.UNIT_DETAIL_STATE_SCROLL)
+                if scroll is not None:
+                    return UiAction(scroll, reverse=isinstance(action, ScrollUp))
         summaries = [
             reading
             for record in records
@@ -827,17 +849,21 @@ class MapSyncPlanner:
                 return UiAction(tap)
             visit.properties = () if slot is False else None
             visit.properties_read = True
-        complete = summary_read and visit.properties_read and weapons_read and abilities_read
+        tabs_read = weapons_read and abilities_read and visit.combination.finished
+        complete = summary_read and visit.properties_read and tabs_read
         if complete:
             match self.search.first_move(belief.ui, screen_history(belief), OVERVIEW, way_back):
                 case UiMove(operation):
                     return UiAction(operation)
                 case Unreachable() | AlreadyAtGoal():
                     return Unreachable(OVERVIEW)
-        tab_goal = ABILITY_TAB if weapons_read else DETAIL_TAB
+        if not weapons_read:
+            tab_goal = DETAIL_TAB
+        else:
+            tab_goal = COMBINATION_TAB if abilities_read else ABILITY_TAB
         if screen is SUMMARY and summary_read:
             return self._detail_move(belief, tab_goal)
-        if screen is not SUMMARY and weapons_read and abilities_read:
+        if screen is not SUMMARY and tabs_read:
             return self._detail_move(belief, SUMMARY)
         if screen is not tab_goal and screen is not SUMMARY:
             return self._detail_move(belief, tab_goal)
@@ -904,6 +930,24 @@ def _log_abilities(visit: _Visit, surveyed: SurveyedAbilities | None) -> None:
             "mech_abilities": len(surveyed.mech_abilities),
             "pilot_abilities": len(surveyed.pilot_abilities),
             "optional_parts": len(surveyed.optional_parts),
+        },
+    )
+
+
+def _log_combination(visit: _Visit, surveyed: SurveyedCombination | None) -> None:
+    if surveyed is None:
+        reason = visit.combination.failure or "the visit closed before the list end"
+        log.warning("combination info unread", extra={"anchor": visit.anchor, "reason": reason})
+        return
+    log.info(
+        "combination info",
+        extra={
+            "anchor": visit.anchor,
+            "modifier_effects": surveyed.modifier_effects.state.value,
+            "mech_tags": len(surveyed.mech_tags),
+            "pilot_tags": len(surveyed.pilot_tags),
+            "mech_series": len(surveyed.mech_series),
+            "pilot_series": len(surveyed.pilot_series),
         },
     )
 
