@@ -24,6 +24,7 @@ class ReadingBlock(StrEnum):
     TERRAIN_ADAPTABILITY = "terrain_adaptability"
     FACTION_LABEL = "faction_label"
     COMBINATION_INFO = "combination_info"
+    UNIT_NAMES = "unit_names"
 
 
 class ParameterKind(StrEnum):
@@ -382,6 +383,13 @@ class CombinationInfo:
 
 
 @dataclass(frozen=True)
+class UnitNames:
+    # The full names on the summary page. The panels of the map cut a long name.
+    mech: TextImage
+    pilot: TextImage
+
+
+@dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
     mech_condition: MechCondition | None
@@ -401,6 +409,7 @@ class UnitDetailReading:
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: FactionLabel | None = None
     combination_info: CombinationInfo | None = None
+    unit_names: UnitNames | None = None
 
 
 class BlocksNotShown(Exception):

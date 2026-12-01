@@ -11,7 +11,11 @@ from ggge_ai_2.unitdetailparser.mech_property import (
     read_mech_property_slot,
 )
 from ggge_ai_2.unitdetailparser.shown import block_shifts
-from ggge_ai_2.unitdetailparser.summary import read_mech_condition, read_pilot_condition
+from ggge_ai_2.unitdetailparser.summary import (
+    read_mech_condition,
+    read_pilot_condition,
+    read_unit_names,
+)
 from ggge_ai_2.unitdetailparser.tabs import (
     read_mech_parameters,
     read_pilot_parameters,
@@ -96,6 +100,11 @@ class OpenCvUnitDetailParser:
             combination_info=(
                 read_combination_info(image, shifts[ReadingBlock.COMBINATION_INFO])
                 if ReadingBlock.COMBINATION_INFO in blocks
+                else None
+            ),
+            unit_names=(
+                read_unit_names(image, shifts[ReadingBlock.UNIT_NAMES])
+                if ReadingBlock.UNIT_NAMES in blocks
                 else None
             ),
             unmatched=tuple(unmatched),

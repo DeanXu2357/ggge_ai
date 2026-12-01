@@ -35,6 +35,7 @@ def test_reads_the_ruled_numbers(case: Case) -> None:
     assert read.pop("terrain_adaptability") is None
     assert read.pop("faction_label") is None
     assert read.pop("combination_info") is None
+    assert read.pop("unit_names") is None
     assert read == case.unit_detail
 
 

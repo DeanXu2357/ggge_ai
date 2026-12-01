@@ -5,7 +5,13 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ggge_ai_2.unitdetailparser.contract import MechCondition, PilotCondition, PilotState
+from ggge_ai_2.unitdetailparser.contract import (
+    MechCondition,
+    PilotCondition,
+    PilotState,
+    TextImage,
+    UnitNames,
+)
 from ggge_ai_2.unitdetailparser.glyphs import (
     GLYPH_MIN_AREA,
     Box,
@@ -64,6 +70,12 @@ STATE: Box = (1880, 612, 2000, 648)
 DAMAGE: Box = (1726, 692, 1984, 725)
 CHANCE_STEP: Box = (1830, 180, 2045, 212)
 
+# A name starts 457 to 460 columns (mech) or 1512 to 1514 columns (pilot) from the left
+# edge of the frame, and the badges before the mech name end at column 434. The magnifier
+# button of a unit of the player stands right of each box.
+MECH_NAME: Box = (450, 545, 1235, 592)
+PILOT_NAME: Box = (1505, 545, 1950, 592)
+
 # OpenCV hues (0 to 179) of the icons. The support attack icon has a red ring, the support
 # defense icon a blue ring, and the chance step icon is an orange disc.
 SUPPORT_ATTACK_HUES = ((170, 179), (0, 10))
@@ -95,6 +107,11 @@ def layout(image: np.ndarray, dx: int = 0) -> SummaryLayout:
         & (hsv[:, :, 2] >= BAR_VALUE)
     )
     return ENEMY if bar.mean() >= HP_BAR_SHARE else PLAYER
+
+
+def read_unit_names(image: np.ndarray, dx: int = 0) -> UnitNames:
+    mech, pilot = (crop(image, _shift(box, dx)).copy() for box in (MECH_NAME, PILOT_NAME))
+    return UnitNames(TextImage(mech), TextImage(pilot))
 
 
 def _digits(labels: list[str] | None) -> int | None:
