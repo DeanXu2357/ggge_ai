@@ -7,20 +7,19 @@ docs/spec/battle-engine-protocol.md to the data of one stage survey.
 The survey does not write the 'load' payload. A converter of a later
 stage writes it.
 
-Status (2026-12-01): the sources with the mark (planned) are not
-implemented yet. Issue #109 implements them on the branch
-'issue-109-battle-input'. Remove each mark in the commit that
-implements its source.
+The code of the check is 'unit_gaps' of
+src/ggge_ai_2/planner/unit_gaps.py, for the values on the screen, and
+'missing_data' of src/ggge_ai_2/agent/survey_check.py, for all data.
 
 ## Terms of the tables
 
 - Stage data: 'StageData' of src/ggge_ai_2/stagedata/contract.py.
-- Sortie snapshot: our units in 'survey_result.json' of the run
-  (planned). Each of our units has the same detail as a unit of the
-  stage data. PostgreSQL does not hold our units.
+- Sortie snapshot: our units in 'survey_result.json' of the run. Each
+  of our units has the same detail as a unit of the stage data.
+  PostgreSQL does not hold our units.
 - Unit: one unit of the stage data or of the sortie snapshot.
-- Required: the completeness check (planned) reports the source when
-  the survey did not read it. A value that the game does not have is
+- Required: the completeness check reports the source when the
+  survey did not read it. A value that the game does not have is
   complete, for example a unit with no skill.
 - Raw text: the text that the text reader read from a crop. The
   converter must derive the field from it.
@@ -29,7 +28,7 @@ implements its source.
 
 | Field | Source | Required |
 |---|---|---|
-| units | The units of the stage data, then our units of the sortie snapshot (planned) | yes |
+| units | The units of the stage data, then our units of the sortie snapshot | yes |
 | phase | Fixed: 'ally' | no |
 | turn | Fixed: 1 | no |
 | bounds | 'columns' and 'rows' | yes |
@@ -54,7 +53,7 @@ the ally phase and no unit has acted.
 | support_defend_charges | 'support_defense' of 'pilot_condition' | yes |
 | skills | Raw text of 'mech_skills' and 'pilot_skills', and 'sp' of each pilot skill. The active skill of the support crew is a known gap | yes |
 | map_weapon_ammo | 'ammo' of each map weapon in 'weapons'. This is the maximum, because no unit has acted | yes |
-| debuffs | Raw data of the '修正效果' section (planned) | yes |
+| debuffs | Raw data of the '修正效果' section. The survey can tell '無' from an effect, but it has no reader for an effect. So a unit with an effect makes the data incomplete | yes |
 | has_shield | Raw text of 'mech_properties' | yes |
 | support_defend_when_attack | Raw text of 'pilot_abilities' | yes |
 
@@ -68,8 +67,8 @@ decides its form when a sample exists.
 |---|---|---|
 | hp, en, attack, defense, mobility, move_range | 'total' and 'bonus' of the same value in 'mech_parameters' ('movement' for 'move_range'). The survey keeps both numbers and does no arithmetic | yes |
 | weapons, map_weapons | 'weapons'. A map weapon is a weapon whose 'range' is the word 'MAP' | yes |
-| tags | Text of the mech tags of '組合資訊' (planned). The wire has datamine ids, so the converter needs a table of names | yes |
-| type | 'mech_role' of the panel: attack is 1, endurance is 2, support is 3 and no role is 0. Our units: (planned) | yes |
+| tags | Text of the mech tags of '組合資訊'. The wire has datamine ids, so the converter needs a table of names | yes |
+| type | 'mech_role' of the panel: attack is 1, endurance is 2, support is 3 and no role is 0. For our units, the panel of the command menu | yes |
 | abilities | Raw text and chips of 'mech_abilities' and 'optional_parts' | yes |
 
 ## The pilot
@@ -77,7 +76,7 @@ decides its form when a sample exists.
 | Field | Source | Required |
 |---|---|---|
 | ranged, melee, awaken, defense, reaction, sp | 'total' and 'bonus' of the same value in 'pilot_parameters' | yes |
-| tags | Text of the pilot tags of '組合資訊' (planned) | yes |
+| tags | Text of the pilot tags of '組合資訊' | yes |
 | abilities | Raw text and chips of 'pilot_abilities' | yes |
 
 ## The weapon
@@ -102,13 +101,14 @@ weapon. The wire has no field for them.
 The survey keeps these data for the later models of the engine:
 
 - The terrain adaptability of each mech.
-- The full names of the mech and of the pilot (planned).
+- The full names of the mech and of the pilot.
+- The role and the state of the pilot of each of our units, from the
+  panel.
 - The series of the mech and of the pilot: the text of the logo, and
-  its Chinese form from the text reader (planned). The user corrects
-  the Chinese form later.
+  its Chinese form from the text reader. The user corrects the
+  Chinese form later.
 - The applied-bonus mark of each tag: the green background with the
-  up arrow (planned). docs/reference/battle-prep-ui.md gives its
-  meaning.
+  up arrow. docs/reference/battle-prep-ui.md gives its meaning.
 
 These data are required too.
 
