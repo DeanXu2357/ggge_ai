@@ -486,6 +486,13 @@ class SeenCombinationInfo:
 
 
 @dataclass(frozen=True)
+class SeenUnitNames:
+    # The full names on the summary page.
+    mech: SeenText
+    pilot: SeenText
+
+
+@dataclass(frozen=True)
 class SeenTerrainAdaptability:
     # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
     grades: Mapping[SeenTerrain, int | None]
@@ -514,6 +521,7 @@ class SeenUnitDetail:
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: SeenFactionLabel | None = None
     combination_info: SeenCombinationInfo | None = None
+    unit_names: SeenUnitNames | None = None
 
 
 @dataclass(frozen=True)

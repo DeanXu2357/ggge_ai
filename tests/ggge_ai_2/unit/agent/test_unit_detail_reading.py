@@ -241,3 +241,13 @@ def test_the_combination_info_comes_back_whole_and_keeps_its_images() -> None:
     assert found.modifier_effects.state.value == "present"
     assert found.modifier_effects.image is images[2]
     assert found.view is view
+
+
+def test_the_unit_names_come_back_whole_and_keep_their_images() -> None:
+    mech, pilot = (np.zeros((47, 785, 3), np.uint8) for _ in range(2))
+    names = parsed.UnitNames(parsed.TextImage(mech), parsed.TextImage(pilot))
+
+    read = unit_detail_reading(seen_unit_detail(_empty_reading(unit_names=names)))
+
+    assert read.unit_names is not None
+    assert read.unit_names.mech.image is mech and read.unit_names.pilot.image is pilot

@@ -102,6 +102,7 @@ class ModelReadingBlock(StrEnum):
     TERRAIN_ADAPTABILITY = "terrain_adaptability"
     FACTION_LABEL = "faction_label"
     COMBINATION_INFO = "combination_info"
+    UNIT_NAMES = "unit_names"
 
 
 @dataclass(frozen=True)

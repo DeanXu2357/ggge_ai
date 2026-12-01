@@ -468,6 +468,13 @@ class CombinationInfo:
 
 
 @dataclass(frozen=True)
+class UnitNames:
+    # The full names on the summary page.
+    mech: TextCrop
+    pilot: TextCrop
+
+
+@dataclass(frozen=True)
 class TerrainAdaptability:
     # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
     grades: Mapping[Terrain, int | None]
@@ -497,6 +504,7 @@ class UnitDetailReading:
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: FactionLabel | None = None
     combination_info: CombinationInfo | None = None
+    unit_names: UnitNames | None = None
 
 
 class DomainState(Protocol):

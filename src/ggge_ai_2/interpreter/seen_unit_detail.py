@@ -36,6 +36,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenTerrainAdaptability,
     SeenText,
     SeenUnitDetail,
+    SeenUnitNames,
     SeenWeaponCard,
     SeenWeaponCategory,
     SeenWeaponInfo,
@@ -55,6 +56,7 @@ from ggge_ai_2.unitdetailparser.contract import (
     TerrainAdaptability,
     TextImage,
     UnitDetailReading,
+    UnitNames,
     WeaponInfoReading,
     WeaponSkillList,
 )
@@ -77,6 +79,7 @@ def seen_unit_detail(reading: UnitDetailReading) -> SeenUnitDetail:
             None if reading.faction_label is None else SeenFactionLabel(reading.faction_label.value)
         ),
         combination_info=_combination_info(reading.combination_info),
+        unit_names=_unit_names(reading.unit_names),
     )
 
 
@@ -289,3 +292,7 @@ def _combination_info(
         else SeenModifierEffects(SeenModifierEffectState(effects.state.value), effects.image),
         view=info.view,
     )
+
+
+def _unit_names(names: UnitNames | None) -> SeenUnitNames | None:
+    return None if names is None else SeenUnitNames(_text(names.mech), _text(names.pilot))

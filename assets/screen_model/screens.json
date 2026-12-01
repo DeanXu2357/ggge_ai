@@ -91,7 +91,7 @@
         {"element": "unit_detail_box_pilot_skills"},
         {"element": "unit_detail_box_pilot_abilities"}
       ],
-      "reading_blocks": ["mech_condition", "pilot_condition", "mech_property_slot", "terrain_adaptability", "faction_label"],
+      "reading_blocks": ["mech_condition", "pilot_condition", "mech_property_slot", "terrain_adaptability", "faction_label", "unit_names"],
       "note": "The buttons also match the other tabs of the unit detail and 'mech_normal_info'. The title also matches the other tabs. Only the blocks are particular to the summary tab."
     },
     {
