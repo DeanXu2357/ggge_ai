@@ -15,6 +15,7 @@ from ggge_ai_2.belief.contract import (
     Sensed,
     Terrain,
     UnitDetailReading,
+    UnitPanel,
     UnitReading,
     ViewCell,
     screen_history,
@@ -54,6 +55,7 @@ from ggge_ai_2.planner.map_moves import (
     way_back,
 )
 from ggge_ai_2.planner.map_view import view_of
+from ggge_ai_2.planner.menu_visit import MenuVisit, MenuVisitDone
 from ggge_ai_2.planner.summary_visit import SummaryVisit, VisitDone, VisitMissed
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
 from ggge_ai_2.planner.unit_visit import UnitVisit
@@ -166,7 +168,13 @@ class MapSyncPlanner:
     _boxes: dict[int, tuple[ViewCell, frozenset[Terrain]]] = field(
         default_factory=lambda: dict[int, tuple[ViewCell, frozenset[Terrain]]](), init=False
     )
+    # The first visit of a unit that the player controls.
+    _menu_visit: MenuVisit | None = field(default=None, init=False)
+    # A visit of the terrain step, which reads only the summary page.
     _controlled_visit: SummaryVisit | None = field(default=None, init=False)
+    _panels: dict[MapCell, UnitPanel | None] = field(
+        default_factory=lambda: dict[MapCell, UnitPanel | None](), init=False
+    )
     _misses: dict[MapCell, int] = field(default_factory=lambda: dict[MapCell, int](), init=False)
     _controlled: dict[MapCell, UnitDetailReading | None] = field(
         default_factory=lambda: dict[MapCell, UnitDetailReading | None](), init=False
@@ -192,6 +200,12 @@ class MapSyncPlanner:
         """The summary page of each unit that the player controls, by the anchor cell of the
         unit on the finished map. None when the visit did not read the page."""
         return self._controlled
+
+    @property
+    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+        """The panel in the command menu of each unit that the player controls, by the anchor
+        cell of the unit on the finished map. None when no panel showed."""
+        return self._panels
 
     @property
     def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
@@ -235,6 +249,7 @@ class MapSyncPlanner:
         return (
             self._units_done()
             and self._controlled_visit is None
+            and self._menu_visit is None
             and self._terrain is not None
             and not self._terrain.empty_cells()
             and not self._unit_gaps()
@@ -284,6 +299,8 @@ class MapSyncPlanner:
             self._last_frame = seq
             if self._visit is not None and sensed.detail is not None and seq > self._visit.start:
                 self._visit.readings.append(sensed)
+            if self._menu_visit is not None:
+                self._menu_visit.observe(sensed)
             if self._terrain is not None:
                 self._find_place(sensed, self._terrain)
                 continue
@@ -405,16 +422,25 @@ class MapSyncPlanner:
             return SurveyDone(self._judgment)
         if belief.ui is None:
             return Wait()
+        if self._menu_visit is not None:
+            match self._menu_visit.next(belief):
+                case MenuVisitDone():
+                    self._keep_menu_visit(self._menu_visit)
+                case VisitMissed():
+                    self._miss(self._menu_visit.unit.anchor)
+                case action:
+                    return action
+            self._menu_visit = None
+            if self.finished():
+                assert self._judgment is not None, "a finished survey has a judgment"
+                return SurveyDone(self._judgment)
         if self._controlled_visit is not None:
             anchor = self._controlled_visit.anchor
             match self._controlled_visit.next(belief):
                 case VisitDone(reading):
                     self._end_visit(anchor, reading)
                 case VisitMissed():
-                    if self._units_done():
-                        self._end_visit(anchor, None)
-                    else:
-                        self._miss(anchor)
+                    self._end_visit(anchor, None)
                 case action:
                     return action
             self._controlled_visit = None
@@ -557,6 +583,26 @@ class MapSyncPlanner:
             return Wait()
         return self._travel(latest, move, current.still.frame_seq)
 
+    def _keep_menu_visit(self, visit: MenuVisit) -> None:
+        anchor = visit.unit.anchor
+        self._panels[anchor] = visit.panel
+        if not visit.unit.opened:
+            log.warning("controlled unit unread", extra={"anchor": anchor})
+            self._controlled[anchor] = None
+            return
+        self._keep_visit(visit.unit)
+        pages = self._details[anchor]
+        summaries = [page for page in pages if page.terrain_adaptability is not None]
+        # The last page whose blue frame and label both read, or the last summary page.
+        whole = [
+            page
+            for page in summaries
+            if page.faction_label is not None
+            and page.terrain_adaptability is not None
+            and page.terrain_adaptability.current is not None
+        ]
+        self._controlled[anchor] = next(iter(reversed(whole or summaries)), None)
+
     def _keep_visit(self, visit: UnitVisit) -> None:
         self._details[visit.anchor] = visit.details()
         self._lists[visit.anchor] = visit.surveyed_list()
@@ -649,7 +695,8 @@ class MapSyncPlanner:
             return None
         unit, anchor = visible[0]
         if gaps[anchor]:
-            return self._tap_ally(unit, anchor, current)
+            self._start_visit(anchor, current, self.ALLY_TAP_DEADLINE)
+            return self._tap_ally(unit)
         return self._tap_unit(unit.pos) if terrain.try_lock(anchor) else None
 
     def _terrain_exhausted(self) -> bool:
@@ -667,25 +714,21 @@ class MapSyncPlanner:
             anchor, self.search, current.still.frame_seq, current.still.until + deadline
         )
 
-    def _tap_ally(self, unit: UnitReading, anchor: MapCell, current: Sensed) -> TapAlly:
+    def _tap_ally(self, unit: UnitReading) -> TapAlly:
         # The command menu covers the map, so the tap mark is gone after it.
         self._pending_tap, self._live_tap, self._marked = None, None, None
         self._places = {}
-        self._start_visit(anchor, current, self.ALLY_TAP_DEADLINE)
         return TapAlly(unit.pos)
 
     def _end_visit(self, anchor: MapCell, reading: UnitDetailReading | None) -> None:
-        retry = anchor in self._controlled or anchor in self._details
-        if reading is None and not retry:
-            log.warning("controlled unit unread", extra={"anchor": anchor})
-        if anchor in self._details:
-            if reading is not None:
-                self._details[anchor] = (*self._details[anchor], reading)
-        elif reading is not None or not retry:
-            self._controlled[anchor] = reading
-        if not retry:
-            return
-        assert self._terrain is not None, "only the terrain step visits a unit again"
+        """Keep the page of a terrain visit. 'unit_terrain' reads the page in '_controlled'
+        before the pages in '_details'."""
+        if reading is not None:
+            if anchor in self._controlled:
+                self._controlled[anchor] = reading
+            else:
+                self._details[anchor] = (*self._details.get(anchor, ()), reading)
+        assert self._terrain is not None, "only the terrain step makes a summary visit"
         if anchor in self.unit_terrain:
             self._terrain.progress()
         else:
@@ -700,7 +743,16 @@ class MapSyncPlanner:
             unit_id = judgment.unit_cells.get((unit.pos[0] + shift[0], unit.pos[1] + shift[1]))
             if unit_id not in missing or unit.cropped or unit.controllable is not True:
                 continue
-            return self._tap_ally(unit, missing[unit_id], current)
+            self._menu_visit = MenuVisit(
+                UnitVisit(
+                    missing[unit_id],
+                    self.uisim,
+                    self.search,
+                    current.still.frame_seq,
+                    current.still.until + self.ALLY_TAP_DEADLINE,
+                )
+            )
+            return self._tap_ally(unit)
         middle = view_centre(judgment.current)
         targets = sorted(
             missing.values(),

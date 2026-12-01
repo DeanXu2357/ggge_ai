@@ -279,7 +279,8 @@ def surveyed(
     """Run the survey of 'board' to its end, and return the plan and the last belief.
 
     The survey first sees the terrain box of each cell in 'boxes'. Then it reads the summary
-    page and 'tabs' of the enemy, and the summary page 'sortie' of the controlled unit.
+    page and 'tabs' of the enemy, and the summary page 'sortie' and 'tabs' of the controlled
+    unit.
     """
     plan = stage_plan(StageEntry.PASSED, setup, surveying=True)
     sync = plan.survey
@@ -299,6 +300,7 @@ def surveyed(
         (OVERVIEW, None),
         (MENU, None),
         (SUMMARY, sortie),
+        *tabs,
         (MENU, None),
         (OVERVIEW, None),
     )

@@ -476,3 +476,44 @@ def test_a_unit_that_the_first_visit_missed_gets_two_more_visits() -> None:
 
     assert taps == 2
     assert plan.terrain_unread == {ALLY: "no blue frame on the summary page"}
+
+
+def visit_our_unit_again(
+    plan: MapSyncPlanner, found: UnitDetailReading | None
+) -> UnitDetailReading:
+    """Let the terrain step visit our unit, whose full first visit read no blue frame. The
+    visit opens the summary page 'found', or no page. Return the page of the first visit."""
+    first = page(None, FactionLabel.PLAYER)
+    plan._details[ALLY] = (first,)
+    plan._controlled[ALLY] = first
+    senses = [sensed(1, reading())]
+    assert isinstance(plan.decide(belief(*senses)), TapAlly)
+    menu, summary = UiScreen.SELECT_ACTION_IN_BATTLE, UiScreen.UNIT_DETAIL_SUMMARY
+    steps = [(menu, None), (summary, found), (menu, None)] if found else [(menu, None)] * 3
+    for at, (screen, detail) in enumerate(steps, 2):
+        # The menu senses are 30 s apart, so each press that opens nothing misses its deadline.
+        window = StillWindow(at * 30 - 0.5, at * 30.0, at)
+        senses.append(Sensed(window, screen, detail=detail))
+        plan.decide(belief(*senses))
+    senses.append(Sensed(StillWindow(199.5, 200.0, 9), OVERVIEW, map=reading()))
+    plan.decide(belief(*senses))
+    return first
+
+
+def test_a_terrain_visit_that_reads_nothing_keeps_the_first_visit_of_our_unit() -> None:
+    plan = survey(set(), {ENEMY: AIR})
+
+    first = visit_our_unit_again(plan, None)
+
+    assert plan.details[ALLY] == (first,)
+    assert plan.controlled[ALLY] is first
+    assert ALLY not in plan.unit_terrain
+
+
+def test_a_terrain_visit_gives_the_terrain_of_our_unit_and_keeps_its_first_pages() -> None:
+    plan = survey(set(), {ENEMY: AIR})
+
+    first = visit_our_unit_again(plan, page(SPACE, FactionLabel.PLAYER))
+
+    assert plan.unit_terrain[ALLY] is SPACE
+    assert plan.details[ALLY] == (first,)

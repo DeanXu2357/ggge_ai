@@ -14,10 +14,12 @@ from ggge_ai_2.belief.contract import (
     MechPropertyRow,
     Terrain,
     UnitDetailReading,
+    UnitPanel,
     ViewCell,
 )
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
+from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_sync import (
     MapSyncPlanner,
     SurveyDone,
@@ -79,6 +81,14 @@ class MapSyncPlan:
     @property
     def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
         return self.planner.abilities
+
+    @property
+    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+        return self.planner.combinations
+
+    @property
+    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+        return self.planner.panels
 
     @property
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:

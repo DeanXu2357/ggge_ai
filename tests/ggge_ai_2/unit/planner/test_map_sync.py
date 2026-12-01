@@ -1102,18 +1102,25 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     )
     senses = back.history
     steps: list[MapSyncAction] = []
-    for at, screen, detail in (
-        (10.0, MENU, None),
-        (11.0, SUMMARY, page),
-        (12.0, MENU, None),
-    ):
-        senses = (*senses, Sensed(still(at), screen, detail=detail))
-        steps.append(plan.decide(replace(on(screen, at), history=senses)))
+    pages = (
+        (SUMMARY, page),
+        (TAB, listed(tab_page(ParameterKind.RAISED_TOTAL))),
+        (TAB, listed(tab_page(ParameterKind.BONUS))),
+        (ABILITY_PAGE, ABILITIES),
+        (ABILITY_PAGE, ABILITIES),
+        (STATE_PAGE, COMBINATION),
+        (STATE_PAGE, COMBINATION),
+    )
+    in_menu = replace(LOCKED, panel=panel(9))
+    for at, (screen, detail) in enumerate(((MENU, None), *pages, (MENU, None)), 10):
+        menu_map = in_menu if screen is MENU else None
+        senses = (*senses, Sensed(still(float(at)), screen, map=menu_map, detail=detail))
+        steps.append(plan.decide(replace(on(screen, float(at)), history=senses)))
     # Back on the overview, each tap on an empty cell shows the terrain box of the cell.
     shown = replace(LOCKED, places=PLACES)
     action: MapSyncAction = Wait()
     taps = 0
-    for at in range(13, 42):
+    for at in range(19, 48):
         senses = (*senses, Sensed(still(float(at)), OVERVIEW, map=shown))
         action = plan.decide(replace(on(OVERVIEW, float(at)), history=senses))
         if not isinstance(action, TapEmpty):
@@ -1125,14 +1132,17 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
 
     assert taps == len(empty)
     assert plan.terrain_boxes == {cell: frozenset({Terrain.SPACE}) for cell in empty}
-    assert [step.operation.name for step in steps if isinstance(step, UiAction)] == [
-        "select_action_in_battle__ally_panel_tap",
-        "unit_detail_summary__close",
-        "select_action_in_battle__back",
-    ]
+    names = [step.operation.name for step in steps if isinstance(step, UiAction)]
+    assert len(names) == len(steps)
+    assert names[0] == "select_action_in_battle__ally_panel_tap"
+    assert names[-2:] == ["unit_detail_state__close", "select_action_in_battle__back"]
     assert isinstance(action, SurveyDone)
     assert action.judgment is plan.judgment
     assert plan.controlled == {(2, 0): page}
+    assert plan.details[(2, 0)] == tuple(detail for _, detail in pages)
+    assert plan.panels == {(2, 0): in_menu.panel}
+    for lists in (plan.lists, plan.abilities, plan.combinations, plan.mech_properties):
+        assert lists[(2, 0)] is not None
     surveyed = plan.lists[(1, 1)]
     assert surveyed is not None and surveyed.weapons == ()
     assert plan.abilities[(1, 1)] is not None
@@ -1140,7 +1150,7 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     assert combination is not None
     assert [tag.applied_bonus for tag in combination.mech_tags] == [False]
     assert [tag.applied_bonus for tag in combination.pilot_tags] == [True]
-    assert plan.mech_properties == {(1, 1): ()}
+    assert plan.mech_properties == {(1, 1): (), (2, 0): ()}
     assert plan.finished()
 
 
