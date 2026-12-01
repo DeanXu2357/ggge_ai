@@ -34,6 +34,8 @@ log = logging.getLogger(__name__)
 
 # The text of a section that shows only '無'. OpenCV gives it, so the LLM does not read it.
 NONE = "無"
+# The reads of one crop before its text stays unread. A new visit would give the same text.
+TEXT_READS = 3
 
 
 def unit_lists(
@@ -144,10 +146,12 @@ class _ItemTexts:
             return (NONE,)
         if self.texts.reader is None:
             return None
-        lines = self.texts.reader.read(crop.image, kind)
-        if lines is None:
-            log.warning("text unread", extra={"item": self.name, "field": field})
-        return lines
+        for _ in range(TEXT_READS):
+            lines = self.texts.reader.read(crop.image, kind)
+            if lines is not None:
+                return lines
+        log.warning("text unread", extra={"item": self.name, "field": field})
+        return None
 
 
 def _weapon(item: SurveyedWeapon, texts: _ItemTexts) -> stage.StageWeapon:

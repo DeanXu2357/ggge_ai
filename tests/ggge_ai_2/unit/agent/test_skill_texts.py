@@ -5,6 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from ggge_ai_2.agent.stage_survey import UnitAbilities
 from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
@@ -262,3 +263,44 @@ def test_an_unread_list_stays_none_and_an_empty_list_stays_empty(tmp_path: Path)
 
     assert found[(3, 4)] == UnitAbilities(None, None, None, None)
     assert found[(5, 6)] == UnitAbilities((), (), (), None)
+
+
+class FailingReader(FakeReader):
+    """Give no text for the first reads, then one line."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__({})
+        self.failures = failures
+        self.images: list[np.ndarray] = []
+
+    def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
+        self.images.append(image)
+        return None if len(self.images) <= self.failures else ("盾牌防禦",)
+
+
+def property_name(
+    reader: FailingReader, caplog: pytest.LogCaptureFixture
+) -> tuple[tuple[str, ...] | None, list[str]]:
+    """Read one mech property whose description shows only '無'."""
+    name, icon = crop(1), np.zeros((4, 4, 3), np.uint8)
+    row = MechPropertyRow(0, 100, icon, name, TextCrop(name.image, none=True))
+    with caplog.at_level("WARNING"):
+        found = unit_abilities({}, {(1, 2): (row,)}, reader, None, Path("crops"))
+    assert all(image is name.image for image in reader.images)
+    properties = found[(1, 2)].mech_properties
+    assert properties is not None
+    return properties[0].name, [record.getMessage() for record in caplog.records]
+
+
+def test_an_unread_text_is_read_again_from_the_same_crop(caplog: pytest.LogCaptureFixture) -> None:
+    reader = FailingReader(failures=2)
+
+    assert property_name(reader, caplog) == (("盾牌防禦",), [])
+    assert len(reader.images) == 3
+
+
+def test_a_text_stays_unread_after_three_reads(caplog: pytest.LogCaptureFixture) -> None:
+    reader = FailingReader(failures=9)
+
+    assert property_name(reader, caplog) == (None, ["text unread"])
+    assert len(reader.images) == 3
