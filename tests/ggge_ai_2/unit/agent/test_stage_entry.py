@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
+from typing import Any
 
 import numpy as np
 import pytest
@@ -167,11 +169,30 @@ def board(hp: int = 5000, uncertain: frozenset[geo.MapCell] = frozenset()) -> ge
     )
 
 
+class ConstantReader:
+    def __init__(self, lines: tuple[str, ...]) -> None:
+        self.lines = lines
+
+    def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
+        return self.lines
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return "".join(lines)
+
+
 def survey(
     store: MockStageStore, judged: geo.MapJudgment | None = None, resurvey: bool = False
 ) -> StageSurvey:
     return StageSurvey(
-        store, STAGE, APP_VERSION, "9416000a", RUN, resurvey, MockMapGeometry(judged), Random(0)
+        store,
+        STAGE,
+        APP_VERSION,
+        "9416000a",
+        RUN,
+        resurvey,
+        MockMapGeometry(judged),
+        Random(0),
+        text_reader=ConstantReader(("文字",)),
     )
 
 
@@ -484,17 +505,6 @@ def test_a_lock_frame_in_the_survey_gives_the_unlock_step():
     assert step.name == "power_save_unlock"
 
 
-class ConstantReader:
-    def __init__(self, lines: tuple[str, ...]) -> None:
-        self.lines = lines
-
-    def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
-        return self.lines
-
-    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
-        return "".join(lines)
-
-
 LIST_VIEW = np.random.default_rng(3).integers(0, 255, (688, 300), dtype=np.uint8)
 PILOT_SKILL = read.SkillCard(
     450,
@@ -647,3 +657,60 @@ def test_a_label_that_differs_keeps_the_classification(caplog: pytest.LogCapture
     assert [record.getMessage() for record in caplog.records] == ["faction label differs"]
     (unit,) = stage_data(board(), STAGE, "1", "a", UnitData(details=details)).units
     assert unit.faction is Faction.ENEMY
+
+
+def settled(tmp_path: Path, store: MockStageStore, reader: ConstantReader | None) -> dict[str, Any]:
+    """Finish a survey whose screens are whole, and return the result file."""
+    setup = replace(survey(store, board()), text_reader=reader, run_dir=tmp_path)
+    previous, belief = surveyed_plan(setup)
+
+    plan = controller(setup).think(belief, [previous])
+
+    assert plan is not None and plan.survey is None
+    return json.loads((tmp_path / "survey_result.json").read_text(encoding="utf-8"))
+
+
+def test_a_complete_survey_writes_its_result_and_saves_the_stage(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    store = MockStageStore()
+
+    with caplog.at_level(logging.INFO):
+        result = settled(tmp_path, store, ConstantReader(("新人類",)))
+
+    assert (result["complete"], result["missing"]) == (True, [])
+    assert [unit["pos"] for unit in result["sortie"]] == [[2, 0]]
+    (saved,) = store.stored
+    assert [unit.pos for unit in saved.units] == [(1, 1)]
+    (record,) = [r for r in caplog.records if r.getMessage() == "survey result"]
+    assert record.levelno == logging.INFO
+    assert record.__dict__["path"] == str(tmp_path / "survey_result.json")
+    assert (record.__dict__["units"], record.__dict__["sortie"]) == (1, 1)
+
+
+def test_an_incomplete_survey_writes_its_result_and_saves_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    store = MockStageStore()
+
+    with caplog.at_level(logging.INFO):
+        result = settled(tmp_path, store, None)
+
+    assert result["complete"] is False
+    assert store.stored == []
+    (record,) = [r for r in caplog.records if r.getMessage() == "survey data incomplete"]
+    assert record.levelno == logging.ERROR
+    assert len(record.__dict__["missing"]) == len(result["missing"]) > 0
+
+
+class BrokenStore(MockStageStore):
+    def save(self, data: StageData) -> None:
+        raise ConnectionError("the database is gone")
+
+
+def test_the_result_file_stays_when_the_store_fails(tmp_path: Path):
+    with pytest.raises(ConnectionError):
+        settled(tmp_path, BrokenStore(), ConstantReader(("新人類",)))
+
+    result = json.loads((tmp_path / "survey_result.json").read_text(encoding="utf-8"))
+    assert result["complete"] is True

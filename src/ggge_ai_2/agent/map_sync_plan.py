@@ -30,6 +30,7 @@ from ggge_ai_2.planner.map_sync import (
     UiAction,
     Wait,
 )
+from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.contract import UiScreen, UiSim, UiState
@@ -85,6 +86,10 @@ class MapSyncPlan:
     @property
     def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
         return self.planner.combinations
+
+    @property
+    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+        return self.planner.gaps
 
     @property
     def panels(self) -> Mapping[MapCell, UnitPanel | None]:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -23,13 +23,15 @@ from ggge_ai_2.agent.skill_texts import (
     unit_lists,
     unit_names,
 )
-from ggge_ai_2.agent.stage_survey import UnitData, stage_data
+from ggge_ai_2.agent.stage_survey import UnitData, sortie_units, stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
+from ggge_ai_2.agent.survey_check import missing_data, tag_spellings
+from ggge_ai_2.agent.survey_result import SurveyResult, write_result
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
-from ggge_ai_2.stagedata.contract import StageData, StageStore
+from ggge_ai_2.stagedata.contract import StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.textreader.contract import TextReader
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
@@ -243,7 +245,7 @@ class StagePlanController:
             return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
 
-    def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> StageData:
+    def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> SurveyResult:
         judgment = survey.judgment
         assert judgment is not None, "a finished survey has a judgment"
         check_factions(judgment, survey.details, survey.controlled)
@@ -271,8 +273,46 @@ class StagePlanController:
         data = stage_data(
             judgment, setup.stage, setup.app_version, setup.code_version, units, terrain
         )
-        return replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
+        data = replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
+        sortie = sortie_units(judgment, units, survey.panels)
+        details = {unit.pos: unit.detail for unit in data.units}
+        return SurveyResult(
+            stage=data,
+            sortie=sortie,
+            missing=missing_data(
+                details,
+                sortie,
+                survey.gaps,
+                data.terrain,
+                data.columns,
+                data.rows,
+                survey.terrain_unread,
+            ),
+            tag_spellings=tag_spellings([*details.values(), *(unit.detail for unit in sortie)]),
+        )
 
-    def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
-        setup.store.save(surveyed)
+    def _settle(self, setup: StageSurvey, result: SurveyResult) -> None:
+        # The file comes first, so that a failure of the store does not lose the survey.
+        path = None if setup.run_dir is None else write_result(result, setup.run_dir)
+        log.info(
+            "survey result",
+            extra={
+                "path": None if path is None else str(path),
+                "complete": result.complete,
+                "units": len(result.stage.units),
+                "sortie": len(result.sortie),
+                "missing": len(result.missing),
+                "tag_spellings": result.tag_spellings,
+            },
+        )
+        if not result.complete:
+            log.error(
+                "survey data incomplete",
+                extra={
+                    "stage": setup.stage,
+                    "missing": [asdict(missing) for missing in result.missing],
+                },
+            )
+            return
+        setup.store.save(result.stage)
         log.info("stage data saved", extra={"stage": setup.stage, "run_id": setup.run_id})
