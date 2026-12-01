@@ -19,6 +19,21 @@ class Terrain(StrEnum):
     UNDERWATER = "underwater"
 
 
+class TerrainSource(StrEnum):
+    # The whole terrain box that a tap on the empty cell shows.
+    BOX = "box"
+    # Warning: experimental (user ruling, 2026-11-30). This is the one terrain that the blue
+    # frame shows for the unit on the cell. The cell can have more terrains. Each cell of a
+    # large unit gets the same terrain. Check both on a map with such a case.
+    UNIT = "unit"
+
+
+@dataclass(frozen=True)
+class CellTerrain:
+    terrains: frozenset[Terrain]
+    source: TerrainSource
+
+
 class Faction(StrEnum):
     ALLY = "ally"
     ENEMY = "enemy"
@@ -110,6 +125,17 @@ class PilotParameters:
     defense: Parameter
     reaction: Parameter
     sp: Parameter
+
+
+# ○ is 3, △ is 2 and － is 1, as 'unit_terrain.grade'. None is a grade that the survey did
+# not read.
+@dataclass(frozen=True)
+class TerrainAdaptability:
+    space: int | None = None
+    atmospheric: int | None = None
+    ground: int | None = None
+    surface: int | None = None
+    underwater: int | None = None
 
 
 class WeaponCategory(StrEnum):
@@ -238,6 +264,7 @@ class UnitDetail:
     pilot_abilities: tuple[StageAbility, ...] | None = None
     optional_parts: tuple[StageTextItem, ...] | None = None
     mech_properties: tuple[StageTextItem, ...] | None = None
+    terrain_adaptability: TerrainAdaptability = TerrainAdaptability()
 
 
 @dataclass(frozen=True)
@@ -270,8 +297,8 @@ class StageData:
     code_version: str
     columns: int
     rows: int
-    # Each cell holds the terrains that a unit can take on it.
-    terrain: Mapping[StageCell, frozenset[Terrain]]
+    # A cell that the survey did not read is not in the mapping.
+    terrain: Mapping[StageCell, CellTerrain]
     # The stage does not fix the sortie, so the data keeps the cells where the sortie
     # units start, and 'units' holds only the units that the stage fixes. The game gives
     # the cells to the sortie slots in this order.

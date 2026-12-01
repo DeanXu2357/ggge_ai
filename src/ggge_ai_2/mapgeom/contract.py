@@ -166,3 +166,19 @@ class MapGeometry(Protocol):
         or None when the last view has no place above the threshold.
         """
         ...
+
+    def placement(self, views: Sequence[View]) -> dict[int, tuple[int, int]]:
+        """Return the shift from view cells to map cells of each view that 'judge' joins, by
+        the index of the view."""
+        ...
+
+    def locate(
+        self, judgment: MapJudgment, view: View, marked: MapCell | None
+    ) -> tuple[int, int] | None:
+        """Return the shift from the cells of the view to the cells of a finished map.
+
+        'marked' is the map cell of the tap mark of the view, or None when it is not known.
+        Return None when the evidence does not give exactly one place. Do not guess: the
+        survey stores the terrain of a cell by its place.
+        """
+        ...

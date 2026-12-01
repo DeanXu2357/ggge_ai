@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -52,6 +53,7 @@ class Case:
     file: str
     t: float | None
     sha256: str
+    added_at: datetime
     screen: str
     transition: bool
     auto: AutoMode | None
@@ -72,6 +74,8 @@ class Case:
     ability_list: dict[str, Any] | None
     mech_property_list: dict[str, Any] | None
     mech_property_slot: bool | None
+    terrain_adaptability: dict[str, Any] | None
+    faction_label: str | None
 
 
 @functools.cache
@@ -89,6 +93,7 @@ def _case(row: dict[str, object]) -> Case:
         file=str(row["file"]),
         t=None if row["t"] is None else float(str(row["t"])),
         sha256=str(row["sha256"]),
+        added_at=datetime.fromisoformat(str(row["added_at"])),
         screen=str(row["screen"]),
         transition=row["transition"] is True,
         auto=None if auto is None else AutoMode(str(auto)),
@@ -113,6 +118,8 @@ def _case(row: dict[str, object]) -> Case:
         ability_list=cast(dict[str, Any] | None, row.get("ability_list")),
         mech_property_list=cast(dict[str, Any] | None, row.get("mech_property_list")),
         mech_property_slot=cast(bool | None, row.get("mech_property_slot")),
+        terrain_adaptability=cast(dict[str, Any] | None, row.get("terrain_adaptability")),
+        faction_label=cast(str | None, row.get("faction_label")),
     )
 
 

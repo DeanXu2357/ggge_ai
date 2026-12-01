@@ -18,6 +18,7 @@ from ggge_ai_2.agent.generic_plans import (
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
 from ggge_ai_2.agent.stage_survey import differences, stage_data
+from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
@@ -211,22 +212,7 @@ class StagePlanController:
         if survey is not None:
             if not survey.finished():
                 return entry, survey
-            judgment = survey.judgment
-            assert judgment is not None, "a finished survey has a judgment"
-            lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
-            abilities = unit_abilities(
-                survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
-            )
-            surveyed = stage_data(
-                judgment,
-                survey.details,
-                setup.stage,
-                setup.app_version,
-                setup.code_version,
-                lists,
-                abilities,
-            )
-            self._settle(setup, surveyed)
+            self._settle(setup, self._surveyed(setup, survey))
             return entry, None
         if belief.ui is None:
             return entry, None
@@ -248,6 +234,36 @@ class StagePlanController:
             )
             return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
+
+    def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> StageData:
+        judgment = survey.judgment
+        assert judgment is not None, "a finished survey has a judgment"
+        check_factions(judgment, survey.details, survey.controlled)
+        terrain = cell_terrain(judgment, survey.terrain_boxes, survey.unit_terrain)
+        log.info(
+            "terrain survey",
+            extra={
+                "cells": len(judgment.cells),
+                "read": len(terrain),
+                "unread": [
+                    [*cell, reason] for cell, reason in sorted(survey.terrain_unread.items())
+                ],
+            },
+        )
+        lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
+        abilities = unit_abilities(
+            survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
+        )
+        return stage_data(
+            judgment,
+            survey.details,
+            setup.stage,
+            setup.app_version,
+            setup.code_version,
+            lists,
+            abilities,
+            terrain,
+        )
 
     def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
         stored = setup.store.load(setup.stage, setup.app_version)

@@ -216,7 +216,7 @@ def test_converts_every_field_of_the_map_reading() -> None:
         places={(0, 0): CellPlace((700, 400), corners)},
         panel=UnitPanel(mech, pilot),
         enemy_panel=UnitPanel(enemy_mech, enemy_pilot),
-        tap_mark=TapMarkReading((1, 0), (Terrain.AIR, Terrain.SPACE)),
+        tap_mark=TapMarkReading((1, 0), (Terrain.ATMOSPHERIC, Terrain.SPACE)),
     )
 
     situation = _interpreter(MockScreenModel(OVERVIEW), MockMapParser(reading)).interpret(
@@ -238,7 +238,7 @@ def test_converts_every_field_of_the_map_reading() -> None:
             SeenMechPanel(SeenPanelIcon.YELLOW, None, 9000, None, None, None, None),
             SeenPilotPanel(SeenPanelIcon.GRAY, None, None, None, None, None, None),
         ),
-        tap_mark=SeenTapMark((1, 0), (SeenTerrain.AIR, SeenTerrain.SPACE)),
+        tap_mark=SeenTapMark((1, 0), (SeenTerrain.ATMOSPHERIC, SeenTerrain.SPACE)),
     )
 
 

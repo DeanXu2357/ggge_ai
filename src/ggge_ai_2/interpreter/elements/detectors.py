@@ -42,11 +42,13 @@ from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_t
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
 from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, turn_box_shift
 from ggge_ai_2.interpreter.elements.unit_detail import (
+    MECH_PANEL_REGION,
     BOTTOM_REGION,
     SHAPE_REGIONS,
     TAB_BAR_REGION,
     UnitDetailBottom,
     UnitDetailTab,
+    has_mech_panel,
     has_unit_detail_shape,
     has_unit_detail_title,
     unit_detail_bottom,
@@ -215,7 +217,6 @@ def _unit_detail_bottom(image: np.ndarray) -> str | None:
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "detail_button": ModelElement.UNIT_DETAIL_DETAIL_BUTTON,
     "close_button": ModelElement.UNIT_DETAIL_CLOSE_BUTTON,
-    "mech_panel": ModelElement.UNIT_DETAIL_MECH_PANEL,
     "pilot_panel": ModelElement.UNIT_DETAIL_PILOT_PANEL,
     "box_weapons": ModelElement.UNIT_DETAIL_BOX_WEAPONS,
     "box_abilities": ModelElement.UNIT_DETAIL_BOX_ABILITIES,
@@ -237,6 +238,7 @@ DETECTORS: tuple[ElementDetector, ...] = (
     UnitListDetector(),
     ShapeDetector(ModelElement.OVERLAY_FRAME, OVERLAY_FRAME_REGION, has_overlay_frame),
     ShapeDetector(ModelElement.UNIT_DETAIL_TITLE, UNIT_DETAIL_TITLE_REGION, has_unit_detail_title),
+    ShapeDetector(ModelElement.UNIT_DETAIL_MECH_PANEL, MECH_PANEL_REGION, has_mech_panel),
     *(
         ShapeDetector(element, SHAPE_REGIONS[name], _unit_detail_shape(name))
         for name, element in UNIT_DETAIL_PARTS.items()

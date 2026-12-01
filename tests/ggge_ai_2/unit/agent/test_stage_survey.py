@@ -292,3 +292,46 @@ def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anch
     assert (detail.optional_parts, detail.mech_properties) == ((item,), None)
     assert second.detail.mech_abilities is None
     assert differences(data, stage_data(found, {}, STAGE, "1.4.0", "9416000a")) == ()
+
+
+BOX, UNIT = stage.TerrainSource.BOX, stage.TerrainSource.UNIT
+AIR_AND_GROUND = frozenset({stage.Terrain.ATMOSPHERIC, stage.Terrain.GROUND})
+AIR = frozenset({stage.Terrain.ATMOSPHERIC})
+
+
+def with_terrain(cells: dict[geo.MapCell, stage.CellTerrain]) -> stage.StageData:
+    return stage_data(judgment({}, {}), {}, STAGE, "1.4.0", "9416000a", terrain=cells)
+
+
+def test_the_stage_data_keeps_the_terrain_and_its_source():
+    cells = {(0, 0): stage.CellTerrain(AIR_AND_GROUND, BOX), (1, 0): stage.CellTerrain(AIR, UNIT)}
+
+    assert with_terrain(cells).terrain == cells
+
+
+def test_a_terrain_box_that_differs_is_a_difference():
+    old = with_terrain({(2, 1): stage.CellTerrain(AIR_AND_GROUND, BOX)})
+    new = with_terrain({(2, 1): stage.CellTerrain(AIR, BOX)})
+
+    assert differences(old, new) == ("terrain (2, 1): atmospheric+ground -> atmospheric",)
+
+
+def test_a_unit_terrain_or_a_cell_of_one_side_is_no_difference():
+    old = with_terrain(
+        {(0, 0): stage.CellTerrain(AIR_AND_GROUND, BOX), (1, 0): stage.CellTerrain(AIR, BOX)}
+    )
+    new = with_terrain({(0, 0): stage.CellTerrain(AIR, UNIT), (2, 0): stage.CellTerrain(AIR, BOX)})
+
+    assert differences(old, new) == ()
+
+
+def test_a_unit_takes_the_last_read_grade_of_each_terrain():
+    def page(ground: int | None, space: int | None) -> read.UnitDetailReading:
+        grades = {read.Terrain.GROUND: ground, read.Terrain.SPACE: space}
+        panel = read.TerrainAdaptability(grades, None)
+        return read.UnitDetailReading(None, None, None, None, None, terrain_adaptability=panel)
+
+    found = judgment({(1, 1): 0}, {0: enemy()})
+    (unit,) = surveyed(found, details={(1, 1): (page(3, 2), page(None, 1))}).units
+
+    assert unit.detail.terrain_adaptability == stage.TerrainAdaptability(space=1, ground=3)

@@ -99,6 +99,8 @@ class ModelReadingBlock(StrEnum):
     ABILITY_LIST = "ability_list"
     MECH_PROPERTY_LIST = "mech_property_list"
     MECH_PROPERTY_SLOT = "mech_property_slot"
+    TERRAIN_ADAPTABILITY = "terrain_adaptability"
+    FACTION_LABEL = "faction_label"
 
 
 @dataclass(frozen=True)

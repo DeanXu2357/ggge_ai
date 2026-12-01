@@ -26,6 +26,7 @@ from ggge_ai_2.belief.contract import (
     CellPlace,
     CellReading,
     Edge,
+    FactionLabel,
     MapReading,
     MechCondition,
     MechPanel,
@@ -40,6 +41,8 @@ from ggge_ai_2.belief.contract import (
     PilotParameters,
     Sensed,
     TapMarkReading,
+    Terrain,
+    TerrainAdaptability,
     UiBasis,
     UiSource,
     UnitDetailReading,
@@ -64,6 +67,7 @@ from ggge_ai_2.planner.map_sync import (
     MapSyncPlanner,
     SurveyDone,
     SwipeMap,
+    TapAlly,
     TapEmpty,
     TapEnemy,
     UiAction,
@@ -174,6 +178,29 @@ def test_a_view_leaves_out_a_unit_that_the_frame_cuts():
     view = view_of(record(reading((unit((2, 0)), unit((0, 1), cropped=True)))), STAGE)
 
     assert view.units == (ViewUnit((2, 0), (1, 1), False, None, None),)
+
+
+def test_the_cells_of_a_cut_large_unit_are_no_evidence():
+    large = UnitReading((0, 0), (2, 2), False, False, False, True)
+    start = reading((large,))
+    cells = {**start.cells, **{cell: CellReading.OCCUPIED for cell in ((1, 0), (0, 1), (1, 1))}}
+
+    view = view_of(record(replace(start, cells=cells)), STAGE)
+
+    assert view.units == ()
+    assert {view.cells[cell] for cell in ((0, 0), (1, 0), (0, 1), (1, 1))} == {CellSeen.UNREADABLE}
+    assert view.cells[(2, 0)] is CellSeen.EMPTY
+
+
+def test_the_cells_of_a_whole_large_unit_and_of_a_cut_small_unit_stay_evidence():
+    large = UnitReading((0, 0), (2, 1), False, False, False, False)
+    small = unit((3, 1), cropped=True)
+    start = reading((large, small))
+
+    view = view_of(record(start), STAGE)
+
+    assert view.cells[(0, 0)] is CellSeen.OCCUPIED
+    assert view.cells[(3, 1)] is CellSeen.OCCUPIED
 
 
 def test_a_panel_without_its_unit_on_the_map_is_dropped():
@@ -504,6 +531,28 @@ def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view():
     assert start.cells[action.cell] is CellReading.EMPTY
 
 
+def test_a_swipe_back_keeps_the_record_of_the_mark_tap():
+    plan = planner()
+    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
+    lost = board(6, 3, (unit((5, 1), True),))
+    views = (start, start, start, lost, start, start)
+    actions: list[MapSyncAction] = []
+    seen: list[tuple[float, MapReading]] = []
+    for at, view in enumerate(views, 1):
+        seen.append((float(at), view))
+        actions.append(plan.decide(given(on(OVERVIEW, float(at)), history(*seen))))
+
+    # tap for a mark, swipe, tap again, lost: swipe back, then swipe without one more tap.
+    assert [type(action) for action in actions] == [
+        TapEmpty,
+        SwipeMap,
+        TapEmpty,
+        SwipeMap,
+        SwipeMap,
+        TapEmpty,
+    ]
+
+
 def test_a_view_without_units_joins_by_the_mark_of_the_numbered_tap():
     plan = planner()
     start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
@@ -607,6 +656,7 @@ def test_tap_mark_tracking_uses_frame_seq_even_when_old_history_is_dropped():
     ]
 
 
+MENU = UiScreen.SELECT_ACTION_IN_BATTLE
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
 TAB = UiScreen.UNIT_DETAIL_ACTION
 WEAPON_INFO_PAGE = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
@@ -615,6 +665,18 @@ WEAPONS_HEADER = (ListHeader(ListSection.WEAPONS, 243),)
 CARD = WeaponCard(293, 518, "MAP", 4200, 54)
 LOCKED = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
 UNLOCKED = full_map((unit((1, 1)), unit((2, 0), True)), None)
+PLACES = {
+    (x, y): CellPlace(
+        (462 + 125 * x, 362 + 125 * y),
+        (
+            (400 + 125 * x, 300 + 125 * y),
+            (525 + 125 * x, 300 + 125 * y),
+            (525 + 125 * x, 425 + 125 * y),
+            (400 + 125 * x, 425 + 125 * y),
+        ),
+    )
+    for x, y in LOCKED.cells
+}
 
 
 def summary_page(slot: bool | None = False) -> UnitDetailReading:
@@ -625,6 +687,8 @@ def summary_page(slot: bool | None = False) -> UnitDetailReading:
         None,
         None,
         mech_property_slot=slot,
+        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
+        faction_label=FactionLabel.ENEMY,
     )
 
 
@@ -948,13 +1012,88 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
     back = given(on(OVERVIEW, 7.0), history((1.0, LOCKED), (7.0, LOCKED), details=details))
 
-    action = plan.decide(back)
+    tap = plan.decide(back)
 
+    assert tap == TapAlly((2, 0))
+    assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
+    assert not plan.finished()
+    page = replace(
+        summary_page(),
+        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
+        faction_label=FactionLabel.PLAYER,
+    )
+    senses = back.history
+    steps: list[MapSyncAction] = []
+    for at, screen, detail in (
+        (8.0, MENU, None),
+        (9.0, SUMMARY, page),
+        (10.0, MENU, None),
+    ):
+        senses = (*senses, Sensed(still(at), screen, detail=detail))
+        steps.append(plan.decide(replace(on(screen, at), history=senses)))
+    # Back on the overview, each tap on an empty cell shows the terrain box of the cell.
+    shown = replace(LOCKED, places=PLACES)
+    action: MapSyncAction = Wait()
+    taps = 0
+    for at in range(11, 40):
+        senses = (*senses, Sensed(still(float(at)), OVERVIEW, map=shown))
+        action = plan.decide(replace(on(OVERVIEW, float(at)), history=senses))
+        if not isinstance(action, TapEmpty):
+            break
+        taps += 1
+        mark = TapMarkReading(action.cell, (Terrain.SPACE,))
+        shown = replace(LOCKED, places=PLACES, tap_mark=mark)
+    empty = {cell for cell, seen in LOCKED.cells.items() if seen is CellReading.EMPTY}
+
+    assert taps == len(empty)
+    assert plan.terrain_boxes == {cell: frozenset({Terrain.SPACE}) for cell in empty}
+    assert [step.operation.name for step in steps if isinstance(step, UiAction)] == [
+        "select_action_in_battle__ally_panel_tap",
+        "unit_detail_summary__close",
+        "select_action_in_battle__back",
+    ]
     assert isinstance(action, SurveyDone)
     assert action.judgment is plan.judgment
-    assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
+    assert plan.controlled == {(2, 0): page}
     surveyed = plan.lists[(1, 1)]
     assert surveyed is not None and surveyed.weapons == ()
     assert plan.abilities[(1, 1)] is not None
     assert plan.mech_properties == {(1, 1): ()}
     assert plan.finished()
+
+
+def test_a_controlled_unit_whose_menu_does_not_open_is_given_up_after_two_taps():
+    plan = planner()
+    alone = full_map((unit((2, 0), True),), None)
+    readings = [(1.0, alone)]
+    taps = 0
+    for at in range(1, 60):
+        readings.append((float(at + 1), alone))
+        action = plan.decide(given(on(OVERVIEW, readings[-1][0]), history(*readings)))
+        taps += isinstance(action, TapAlly)
+        if plan.finished():
+            break
+
+    assert taps == 2
+    assert plan.controlled == {(2, 0): None}
+
+
+def test_the_terrain_boxes_of_the_survey_move_to_the_map_cells():
+    plan = planner()
+    whole = full_map((unit((2, 0), True),), None)
+    marked = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.GROUND,)))
+
+    plan.decide(given(on(OVERVIEW, 1.0), history((1.0, marked))))
+
+    assert plan.terrain_boxes == {(1, 1): frozenset({Terrain.GROUND})}
+
+
+def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_step():
+    plan = planner()
+    whole = full_map((unit((2, 0), True),), None)
+    first = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.GROUND,)))
+    second = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.SPACE,)))
+
+    plan.decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
+
+    assert plan.terrain_boxes == {}

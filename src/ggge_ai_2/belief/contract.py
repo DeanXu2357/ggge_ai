@@ -108,7 +108,7 @@ class UnitPanel:
 
 
 class Terrain(StrEnum):
-    AIR = "air"
+    ATMOSPHERIC = "atmospheric"
     GROUND = "ground"
     SPACE = "space"
     SURFACE = "surface"
@@ -410,6 +410,19 @@ class MechPropertyList:
 
 
 @dataclass(frozen=True)
+class TerrainAdaptability:
+    # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
+    grades: Mapping[Terrain, int | None]
+    # The terrain inside the blue frame, where the unit is now.
+    current: Terrain | None
+
+
+class FactionLabel(StrEnum):
+    PLAYER = "我軍"
+    ENEMY = "敵軍"
+
+
+@dataclass(frozen=True)
 class UnitDetailReading:
     total_power: int | None
     mech_condition: MechCondition | None
@@ -422,6 +435,9 @@ class UnitDetailReading:
     mech_property_list: MechPropertyList | None = None
     # True when the '裝置' slot of the summary shows an icon.
     mech_property_slot: bool | None = None
+    terrain_adaptability: TerrainAdaptability | None = None
+    # None also when the label is neither '我軍' nor '敵軍'.
+    faction_label: FactionLabel | None = None
 
 
 class DomainState(Protocol):

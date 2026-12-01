@@ -24,6 +24,7 @@ from ggge_ai_2.belief.contract import (
     PilotState,
     Sensed,
     TapMarkReading,
+    Terrain,
     UiBasis,
     UiSource,
     UnitPanel,
@@ -98,10 +99,7 @@ def board(
     for item in units:
         cells[item.pos] = CellReading.OCCUPIED
     places = (
-        {
-            cell: CellPlace(cell_center(cell), ((0, 0), (0, 0), (0, 0), (0, 0)))
-            for cell in cells
-        }
+        {cell: CellPlace(cell_center(cell), ((0, 0), (0, 0), (0, 0), (0, 0))) for cell in cells}
         if with_places
         else {}
     )
@@ -162,7 +160,9 @@ def test_translates_empty_tap_and_swipe_into_steps():
     assert tap.name == "map_sync_tap_empty"
     assert isinstance(tap.gesture, Tap)
     assert (tap.deadline, tap.expected) == (MapSyncPlan.TAP_DEADLINE, (first,))
-    tapped_cell = next(cell for cell, place in start.places.items() if place.center == tap.gesture.point)
+    tapped_cell = next(
+        cell for cell, place in start.places.items() if place.center == tap.gesture.point
+    )
 
     marked = replace(start, tap_mark=TapMarkReading(tapped_cell, None))
     second = given(
@@ -181,10 +181,17 @@ def test_translates_wait_and_survey_done_into_wait_step_and_marks_plan_invalid()
     assert plan.next(first) == WAIT
     assert plan.still_valid(first)
 
-    done = board(4, 3, (unit((2, 0), True),), frozenset(Edge))
-    belief = given(
-        on(OVERVIEW, 2.0), (*first.history, Sensed(still(2.0), OVERVIEW, map=done))
+    done = board(4, 3, (), frozenset(Edge))
+    boxes = tuple(
+        Sensed(
+            still(float(at)),
+            OVERVIEW,
+            map=replace(done, tap_mark=TapMarkReading(cell, (Terrain.SPACE,))),
+        )
+        for at, cell in enumerate(sorted(done.cells), 2)
     )
+    last = boxes[-1].still.until
+    belief = given(on(OVERVIEW, last), (*first.history, *boxes))
     assert plan.next(belief) == WAIT
     assert plan.finished()
     assert not plan.still_valid(belief)

@@ -93,6 +93,7 @@ class UiOperation(StrEnum):
     OVERVIEW_UNIT_LIST = "player_phase_overview__unit_list"
     OVERVIEW_ENEMY_PANEL_TAP = "player_phase_overview__enemy_panel_tap"
     OVERVIEW_ALLY_PANEL_TAP = "player_phase_overview__ally_panel_tap"
+    SELECT_ACTION_ALLY_PANEL_TAP = "select_action_in_battle__ally_panel_tap"
     UNIT_DETAIL_ACTION_SCROLL = "unit_detail_action__scroll"
     UNIT_DETAIL_ACTION_WEAPON_CARD = "unit_detail_action__weapon_card"
     UNIT_DETAIL_ABILITY_SCROLL = "unit_detail_ability__scroll"
