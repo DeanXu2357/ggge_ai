@@ -88,7 +88,7 @@ class ListScroll:
             self.done = True
             return ListDone()
         if self._scrolls >= self.MAX_SCROLLS:
-            self.done = True
+            self.failure = "the list end does not show"
             return ListDone()
         self._scrolls += 1
         self._scrolled = True

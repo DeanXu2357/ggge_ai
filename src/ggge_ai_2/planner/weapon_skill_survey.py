@@ -198,7 +198,7 @@ class ListSurvey:
                     self._scrolled = False
                     return TapCard((card.top + card.bottom) // 2)
         if self._scrolls >= self.MAX_SCROLLS:
-            self._done = True
+            self._failure = "the list end does not show"
             return ListDone()
         self._scrolls += 1
         self._scrolled = True

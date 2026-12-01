@@ -112,6 +112,19 @@ def test_a_scroll_that_moves_nothing_ends_the_list() -> None:
     assert result is not None and len(result.pilot_skills) == 1
 
 
+def test_a_list_that_still_moves_at_the_scroll_limit_stays_unread() -> None:
+    survey = ListSurvey()
+    survey.observe(listing(0, headers=(ListHeader(ListSection.WEAPONS, 243),)), 0)
+
+    for index in range(1, ListSurvey.MAX_SCROLLS + 1):
+        assert survey.next() == Scroll()
+        survey.observe(listing(index * 10), index)
+
+    assert survey.next() == ListDone()
+    assert survey.result() is None
+    assert survey.failure == "the list end does not show"
+
+
 def test_the_same_card_in_two_frames_is_one_item_and_two_cards_of_one_name_stay_two() -> None:
     survey = ListSurvey()
     weapons = ListHeader(ListSection.WEAPONS, 243)
