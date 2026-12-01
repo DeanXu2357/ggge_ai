@@ -103,6 +103,21 @@ def test_an_answer_that_breaks_the_contract_gives_no_lines(response: Response) -
     assert reader(Messages(response)).read(IMAGE, TextKind.TEXT) is None
 
 
+def test_a_logo_keeps_its_japanese_text() -> None:
+    messages = Messages(answer(["機動戦士ガンダム", "STARDUST MEMORY"]))
+
+    lines = reader(messages).read(IMAGE, TextKind.LOGO)
+
+    assert lines == ("機動戦士ガンダム", "STARDUST MEMORY")
+    _, text = messages.calls[0]["messages"][0]["content"]
+    assert "日文" in text["text"] and "只用繁體中文" not in text["text"]
+
+
+@pytest.mark.parametrize("kind", [kind for kind in TextKind if kind is not TextKind.LOGO])
+def test_only_a_logo_can_hold_japanese_text(kind: TextKind) -> None:
+    assert reader(Messages(answer(["機動戦士"]))).read(IMAGE, kind) is None
+
+
 def test_a_failed_request_gives_no_lines() -> None:
     request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     messages = Messages(error=anthropic.APITimeoutError(request=request))

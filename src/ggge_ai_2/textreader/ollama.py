@@ -68,7 +68,7 @@ class OllamaTextReader:
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("text read failed", extra={"model": self.model, "error": str(error)})
             return None
-        kept = answer_lines(content, self.model)
+        kept = answer_lines(content, self.model, kind)
         if kept is None:
             return None
         log.info(

@@ -31,10 +31,21 @@ PROMPTS = {
         "左邊小框裡是一個英文詞，右邊是一段文字。"
         "lines 剛好放兩個元素：第一個是左邊小框裡的英文詞，第二個是右邊的文字。"
     ),
+    TextKind.LOGO: (
+        "這張圖是手機遊戲『SD鋼彈 G世代 永恆』畫面上的一個作品標誌。"
+        "由上到下逐行抄錄標誌上看得到的文字，每一行是 lines 的一個元素。"
+    ),
 }
 RULES = (
     "只用繁體中文，字形照畫面，不要改成簡體字，不要翻譯、改寫、補字或解釋。"
     "英文字母、數字與符號照畫面原樣保留，例如 EX、%、&、【】、()。"
+)
+
+
+LOGO_RULES = (
+    "文字可能是日文、英文或數字，照標誌上的字形與語言抄錄，不要翻譯成中文。"
+    "只寫看得到的字，不要從作品名稱的知識補字，不要解釋。"
+    "看不到任何文字時，lines 是空的陣列。"
 )
 
 
@@ -43,10 +54,10 @@ class Answer(BaseModel):
 
 
 def prompt(kind: TextKind) -> str:
-    return PROMPTS[kind] + RULES
+    return PROMPTS[kind] + (LOGO_RULES if kind is TextKind.LOGO else RULES)
 
 
-def answer_lines(content: str, model: str) -> tuple[str, ...] | None:
+def answer_lines(content: str, model: str, kind: TextKind) -> tuple[str, ...] | None:
     """Return the text lines of the answer, or None when the contract rejects the answer."""
     try:
         answer = Answer.model_validate_json(content)
@@ -57,7 +68,7 @@ def answer_lines(content: str, model: str) -> tuple[str, ...] | None:
     if not kept:
         log.warning("text answer has no line", extra={"model": model})
         return None
-    if any(has_foreign_form(line) for line in kept):
+    if kind is not TextKind.LOGO and any(has_foreign_form(line) for line in kept):
         log.warning(
             "text answer has a simplified or japanese form",
             extra={"model": model, "lines": kept},

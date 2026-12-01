@@ -66,7 +66,7 @@ class ClaudeTextReader:
                 extra={"model": self.model, "stop_reason": response.stop_reason},
             )
             return None
-        kept = answer_lines(content, self.model)
+        kept = answer_lines(content, self.model, kind)
         if kept is None:
             return None
         log.info(
