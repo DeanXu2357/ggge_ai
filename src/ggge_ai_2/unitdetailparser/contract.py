@@ -346,10 +346,21 @@ class CombinationTag:
 
 
 @dataclass(frozen=True)
+class CombinationSeries:
+    top: int
+    # 0 is the left column.
+    column: int
+    # The page shows a series only as its logo.
+    logo: TextImage
+
+
+@dataclass(frozen=True)
 class CombinationInfo:
-    # Only the headers and the tags that the frame shows whole. The tags are in reading order.
+    # Only the elements that the frame shows whole. The tags and the series are in reading
+    # order.
     headers: tuple[CombinationHeader, ...]
     tags: tuple[CombinationTag, ...]
+    series: tuple[CombinationSeries, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
 

@@ -7,6 +7,7 @@ from ggge_ai_2.unitdetailparser.contract import (
     CombinationHeader,
     CombinationInfo,
     CombinationSection,
+    CombinationSeries,
     CombinationTag,
     TextImage,
 )
@@ -17,6 +18,7 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     HEADER_BOX,
     LIST_BOTTOM,
     LIST_TOP,
+    PANEL,
     VIEW_COLUMNS,
     runs,
 )
@@ -57,6 +59,20 @@ TAG_PLAIN_SHARE = 0.15
 ARROW = (360, 402)
 ARROW_ROWS = (-14, -1)
 ARROW_PIXELS = 80
+# The series cards. The draft frames show only the first two columns. That the other two
+# have the same distance is a hypothesis.
+SERIES_LEFT = 787
+SERIES_WIDTH = 260
+SERIES_PITCH = 276
+SERIES_COLUMNS = 4
+# A whole card has 157 to 159 rows. A card that the list edge cuts has fewer.
+SERIES_ROWS = (150, 168)
+SERIES_EDGE = (3, 9)
+SERIES_EDGE_SHARE = 0.8
+# The panel color between two cards. A wide row, such as a mech property, has none.
+SERIES_GAP = (4, 12)
+SERIES_GAP_SHARE = 0.8
+PANEL_DISTANCE = 30
 GREEN_HUE = (40, 85)
 GREEN_SATURATION = 90
 
@@ -65,7 +81,10 @@ def read_combination_info(image: np.ndarray, dx: int = 0) -> CombinationInfo:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     view = gray[LIST_TOP:LIST_BOTTOM, VIEW_COLUMNS[0] + dx : VIEW_COLUMNS[1] + dx]
     return CombinationInfo(
-        _headers(image, gray, dx), _tags(image, gray, dx), np.ascontiguousarray(view)
+        _headers(image, gray, dx),
+        _tags(image, gray, dx),
+        _series(image, dx),
+        np.ascontiguousarray(view),
     )
 
 
@@ -114,15 +133,15 @@ def _tags(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationTag,
     return tuple(_reading_order(found))
 
 
-def _reading_order(tags: list[CombinationTag]) -> list[CombinationTag]:
-    """Sort the tags by row, then by column. The tops of one row can differ by a pixel."""
-    rows: list[list[CombinationTag]] = []
-    for tag in sorted(tags, key=lambda tag: tag.top):
-        if rows and tag.top - rows[-1][0].top < TAG_ROWS:
-            rows[-1].append(tag)
+def _reading_order[Item: (CombinationTag, CombinationSeries)](items: list[Item]) -> list[Item]:
+    """Sort the items by row, then by column. The tops of one row can differ by a pixel."""
+    rows: list[list[Item]] = []
+    for item in sorted(items, key=lambda item: item.top):
+        if rows and item.top - rows[-1][0].top < TAG_ROWS:
+            rows[-1].append(item)
         else:
-            rows.append([tag])
-    return [tag for row in rows for tag in sorted(row, key=lambda tag: tag.column)]
+            rows.append([item])
+    return [item for row in rows for item in sorted(row, key=lambda item: item.column)]
 
 
 def _is_tag(gray: np.ndarray, left: int, top: int, bottom: int) -> bool:
@@ -151,3 +170,24 @@ def _green(area: np.ndarray) -> np.ndarray:
     hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
     hue = (hsv[..., 0] > GREEN_HUE[0]) & (hsv[..., 0] < GREEN_HUE[1])
     return hue & (hsv[..., 1] > GREEN_SATURATION)
+
+
+def _series(image: np.ndarray, dx: int) -> tuple[CombinationSeries, ...]:
+    area = image[LIST_TOP:LIST_BOTTOM].astype(np.int32)
+    ink = np.abs(area - np.array(PANEL)).sum(axis=2) > PANEL_DISTANCE
+    found: list[CombinationSeries] = []
+    for column in range(SERIES_COLUMNS):
+        left = SERIES_LEFT + SERIES_PITCH * column + dx
+        right = left + SERIES_WIDTH
+        near, far = SERIES_EDGE
+        edges = np.minimum(
+            ink[:, left + near : left + far].mean(axis=1),
+            ink[:, right - far : right - near].mean(axis=1),
+        )
+        gap = ink[:, right + SERIES_GAP[0] : right + SERIES_GAP[1]].mean(axis=1)
+        rows = (edges > SERIES_EDGE_SHARE) & (1 - gap > SERIES_GAP_SHARE)
+        for top, bottom in runs(rows, SERIES_ROWS[0]):
+            if bottom - top + 1 <= SERIES_ROWS[1]:
+                logo = image[top : bottom + 1, left:right]
+                found.append(CombinationSeries(top, column, TextImage(logo.copy())))
+    return tuple(_reading_order(found))
