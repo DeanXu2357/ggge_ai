@@ -9,9 +9,12 @@ from ggge_ai_2.unitdetailparser.contract import (
     CombinationSection,
     CombinationSeries,
     CombinationTag,
+    ModifierEffects,
+    ModifierEffectState,
     TextImage,
 )
 from ggge_ai_2.unitdetailparser.glyphs import similarity, templates
+from ggge_ai_2.unitdetailparser.weapon_info import shows_none
 from ggge_ai_2.unitdetailparser.weapon_list import (
     BLUE_LEAD,
     HEADER_BAR_X,
@@ -73,6 +76,15 @@ SERIES_EDGE_SHARE = 0.8
 SERIES_GAP = (4, 12)
 SERIES_GAP_SHARE = 0.8
 PANEL_DISTANCE = 30
+# The section of '修正效果' is from under its header to above the header of the mech tags.
+MODIFIER_ROWS = (30, -6)
+MODIFIER_COLUMNS = (783, 2035)
+NONE_COLUMNS = (817, 1997)
+# The effect icons of the one draft frame with effects have 78 rows in this band. The 'i'
+# button stands right of the band.
+ICON_BAND = (783, 1950)
+ICON_SHARE = 0.02
+ICON_ROWS = 50
 GREEN_HUE = (40, 85)
 GREEN_SATURATION = 90
 
@@ -80,10 +92,12 @@ GREEN_SATURATION = 90
 def read_combination_info(image: np.ndarray, dx: int = 0) -> CombinationInfo:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     view = gray[LIST_TOP:LIST_BOTTOM, VIEW_COLUMNS[0] + dx : VIEW_COLUMNS[1] + dx]
+    headers = _headers(image, gray, dx)
     return CombinationInfo(
-        _headers(image, gray, dx),
+        headers,
         _tags(image, gray, dx),
         _series(image, dx),
+        _modifier_effects(image, headers, dx),
         np.ascontiguousarray(view),
     )
 
@@ -191,3 +205,22 @@ def _series(image: np.ndarray, dx: int) -> tuple[CombinationSeries, ...]:
                 logo = image[top : bottom + 1, left:right]
                 found.append(CombinationSeries(top, column, TextImage(logo.copy())))
     return tuple(_reading_order(found))
+
+
+def _modifier_effects(
+    image: np.ndarray, headers: tuple[CombinationHeader, ...], dx: int
+) -> ModifierEffects | None:
+    tops = {header.section: header.top for header in headers}
+    start = tops.get(CombinationSection.MODIFIER_EFFECTS)
+    end = tops.get(CombinationSection.MECH_TAGS)
+    if start is None or end is None:
+        return None
+    rows = image[start + MODIFIER_ROWS[0] : end + MODIFIER_ROWS[1]]
+    section = rows[:, MODIFIER_COLUMNS[0] + dx : MODIFIER_COLUMNS[1] + dx].copy()
+    if shows_none(rows[:, NONE_COLUMNS[0] + dx : NONE_COLUMNS[1] + dx]):
+        return ModifierEffects(ModifierEffectState.NONE, section)
+    band = rows[:, ICON_BAND[0] + dx : ICON_BAND[1] + dx].astype(np.int32)
+    ink = np.abs(band - np.array(PANEL)).sum(axis=2) > PANEL_DISTANCE
+    if runs(ink.mean(axis=1) > ICON_SHARE, ICON_ROWS):
+        return ModifierEffects(ModifierEffectState.PRESENT, section)
+    return None

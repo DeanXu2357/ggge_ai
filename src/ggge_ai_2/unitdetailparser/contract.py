@@ -354,6 +354,19 @@ class CombinationSeries:
     logo: TextImage
 
 
+class ModifierEffectState(StrEnum):
+    # The section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+@dataclass(frozen=True)
+class ModifierEffects:
+    state: ModifierEffectState
+    # The whole section below its header.
+    image: np.ndarray
+
+
 @dataclass(frozen=True)
 class CombinationInfo:
     # Only the elements that the frame shows whole. The tags and the series are in reading
@@ -361,6 +374,9 @@ class CombinationInfo:
     headers: tuple[CombinationHeader, ...]
     tags: tuple[CombinationTag, ...]
     series: tuple[CombinationSeries, ...]
+    # None when the frame does not show the whole section, or when the section shows neither
+    # '無' nor an icon.
+    modifier_effects: ModifierEffects | None
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
 
