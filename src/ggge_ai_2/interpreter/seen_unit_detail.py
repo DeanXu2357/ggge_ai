@@ -284,8 +284,7 @@ def _combination_info(
             for tag in info.tags
         ),
         series=tuple(
-            SeenCombinationSeries(item.top, item.column, _text(item.logo))
-            for item in info.series
+            SeenCombinationSeries(item.top, item.column, _text(item.logo)) for item in info.series
         ),
         modifier_effects=None
         if effects is None

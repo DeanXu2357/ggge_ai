@@ -45,9 +45,7 @@ class CombinationSurvey:
     _headers: dict[CombinationSection, int] = field(
         default_factory=lambda: dict[CombinationSection, int](), init=False
     )
-    _tags: list[CombinationTag] = field(
-        default_factory=lambda: list[CombinationTag](), init=False
-    )
+    _tags: list[CombinationTag] = field(default_factory=lambda: list[CombinationTag](), init=False)
     _series: list[CombinationSeries] = field(
         default_factory=lambda: list[CombinationSeries](), init=False
     )
@@ -78,9 +76,7 @@ class CombinationSurvey:
             return None
         assert self._effects is not None, "a tab without a failure has the modifier effects"
         mech_tags, pilot_tags = (self._section(self._tags, name) for name in TAG_SECTIONS)
-        mech_series, pilot_series = (
-            self._section(self._series, name) for name in SERIES_SECTIONS
-        )
+        mech_series, pilot_series = (self._section(self._series, name) for name in SERIES_SECTIONS)
         return SurveyedCombination(self._effects, mech_tags, pilot_tags, mech_series, pilot_series)
 
     def _keep(self, info: CombinationInfo) -> None:

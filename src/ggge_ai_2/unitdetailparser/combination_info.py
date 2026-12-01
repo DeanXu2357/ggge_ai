@@ -167,9 +167,7 @@ def _is_tag(gray: np.ndarray, left: int, top: int, bottom: int) -> bool:
 
 
 def _applied_bonus(image: np.ndarray, left: int, top: int, bottom: int) -> bool | None:
-    box = image[
-        top + TAG_INSET : bottom + 1 - TAG_INSET, left + TAG_TEXT[0] : left + TAG_TEXT[1]
-    ]
+    box = image[top + TAG_INSET : bottom + 1 - TAG_INSET, left + TAG_TEXT[0] : left + TAG_TEXT[1]]
     above = image[top + ARROW_ROWS[0] : top + ARROW_ROWS[1], left + ARROW[0] : left + ARROW[1]]
     arrow = int(_green(above).sum()) >= ARROW_PIXELS
     green = float(_green(box).mean())

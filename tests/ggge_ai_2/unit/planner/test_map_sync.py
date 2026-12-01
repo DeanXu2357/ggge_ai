@@ -939,9 +939,7 @@ COMBINATION = UnitDetailReading(
             CombinationSeries(540, 0, COMBINATION_CROP),
             CombinationSeries(740, 0, COMBINATION_CROP),
         ),
-        modifier_effects=ModifierEffects(
-            ModifierEffectState.NONE, np.zeros((4, 4, 3), np.uint8)
-        ),
+        modifier_effects=ModifierEffects(ModifierEffectState.NONE, np.zeros((4, 4, 3), np.uint8)),
         view=LIST_VIEW,
     ),
 )
