@@ -8,23 +8,35 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.agent.stage_survey import UnitAbilities
-from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
+from ggge_ai_2.agent.skill_texts import (
+    unit_abilities,
+    unit_combinations,
+    unit_lists,
+    unit_names,
+)
 from ggge_ai_2.belief.contract import (
     AbilityCard,
     AbilityChip,
     AbilityEntry,
     ChipKind,
-    MechPropertyRow,
+    CombinationSeries,
+    CombinationTag,
     DamageType,
     GridMark,
+    MechPropertyRow,
+    ModifierEffectState,
+    ModifierEffects,
     RangeGrid,
     SkillCard,
     TextCrop,
+    UnitDetailReading,
+    UnitNames,
     WeaponCard,
     WeaponCategory,
     WeaponInfo,
 )
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
+from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedSkill, SurveyedWeapon
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.textreader.contract import TextKind
@@ -304,3 +316,100 @@ def test_a_text_stays_unread_after_three_reads(caplog: pytest.LogCaptureFixture)
 
     assert property_name(reader, caplog) == (None, ["text unread"])
     assert len(reader.images) == 3
+
+
+class SeriesReader(FakeReader):
+    """Give no Chinese name for the first conversions, then one name."""
+
+    def __init__(self, texts: dict[int, tuple[str, ...] | None], failures: int = 0) -> None:
+        super().__init__(texts)
+        self.failures = failures
+        self.converted: list[tuple[str, ...]] = []
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        self.converted.append(lines)
+        return None if len(self.converted) <= self.failures else "機動戰士鋼彈0083"
+
+
+LOGO = ("機動戦士ガンダム", "0083")
+SECTION = np.full((100, 1200, 3), 190, np.uint8)
+COMBINATION = SurveyedCombination(
+    ModifierEffects(ModifierEffectState.PRESENT, SECTION),
+    (CombinationTag(441, 0, crop(1), True), CombinationTag(441, 1, crop(2), None)),
+    (CombinationTag(656, 0, crop(3), False),),
+    (CombinationSeries(867, 0, crop(4)),),
+    (),
+)
+
+
+def test_each_tag_and_logo_gets_its_text_its_mark_and_its_file(tmp_path: Path) -> None:
+    reader = SeriesReader({1: ("試作機",), 2: None, 3: ("軍人",), 4: LOGO})
+
+    found = unit_combinations({(3, 4): COMBINATION}, reader, tmp_path, Path("crops"))[(3, 4)]
+
+    assert found is not None
+    assert [(tag.text, tag.applied_bonus) for tag in found.mech_tags] == [
+        (("試作機",), True),
+        (None, None),
+    ]
+    assert [(tag.text, tag.applied_bonus) for tag in found.pilot_tags] == [(("軍人",), False)]
+    (series,) = found.mech_series
+    assert (series.logo, series.chinese) == (LOGO, "機動戰士鋼彈0083")
+    assert found.pilot_series == ()
+    assert found.modifier_effects.state is stage.ModifierEffectState.PRESENT
+    assert (reader.kinds.count(TextKind.LOGO), reader.converted) == (1, [LOGO])
+    crops = [
+        *found.modifier_effects.crops.values(),
+        *(path for tag in (*found.mech_tags, *found.pilot_tags) for path in tag.crops.values()),
+        *series.crops.values(),
+    ]
+    assert len(set(crops)) == 5
+    assert all((tmp_path / path).is_file() for path in crops)
+
+
+def test_a_failed_conversion_is_tried_again_and_keeps_the_logo_text() -> None:
+    texts = {1: ("試作機",), 2: ("單眼",), 3: ("軍人",), 4: LOGO}
+    second, never = SeriesReader(texts, failures=1), SeriesReader(texts, failures=9)
+
+    results = [
+        unit_combinations({(3, 4): COMBINATION}, reader, None, Path("crops"))[(3, 4)]
+        for reader in (second, never)
+    ]
+
+    series = [found.mech_series[0] for found in results if found is not None]
+    assert [(one.logo, one.chinese) for one in series] == [(LOGO, "機動戰士鋼彈0083"), (LOGO, None)]
+    assert (len(second.converted), len(never.converted)) == (2, 3)
+
+
+def test_a_logo_without_text_is_not_converted() -> None:
+    reader = SeriesReader({1: None, 2: None, 3: None, 4: None})
+
+    found = unit_combinations({(3, 4): COMBINATION}, reader, None, Path("crops"))[(3, 4)]
+
+    assert found is not None
+    assert (found.mech_series[0].logo, found.mech_series[0].chinese) == (None, None)
+    assert reader.converted == []
+
+
+def test_an_unread_combination_tab_stays_none() -> None:
+    assert unit_combinations({(3, 4): None}, None, None, Path("crops")) == {(3, 4): None}
+
+
+def test_the_names_come_from_the_last_summary_page(tmp_path: Path) -> None:
+    def page(names: UnitNames | None) -> UnitDetailReading:
+        return UnitDetailReading(None, None, None, None, None, unit_names=names)
+
+    details = {
+        (3, 4): (page(UnitNames(crop(8), crop(9))), page(UnitNames(crop(1), crop(2))), page(None)),
+        (5, 6): (page(None),),
+    }
+    reader = FakeReader({1: ("諾耶・吉爾 (EX)",), 2: ("阿納貝爾・卡多",)})
+
+    found = unit_names(details, reader, tmp_path, Path("crops"))
+
+    names = found[(3, 4)]
+    assert names is not None
+    assert (names.mech, names.pilot) == (("諾耶・吉爾 (EX)",), ("阿納貝爾・卡多",))
+    assert all((tmp_path / path).is_file() for path in names.crops.values())
+    assert len(names.crops) == 2
+    assert found[(5, 6)] is None
