@@ -34,7 +34,9 @@ what changed and to fill gaps the conversation leaves open.
 3. Match the project's conventions.
    Run "git log --oneline -20" and note any subject-line prefix the
    project uses consistently, such as "net:" or "docs:", and any
-   trailer style such as "Fixes: #123" or "Closes #123".
+   trailer style such as "Fixes: #123" or "Closes #123". The rules below
+   take precedence over any example in the history, including earlier
+   merge commits.
 4. Resolve gaps by asking.
    When the conversation and the repository together leave the "why"
    unclear, ask the user one specific question before you write the
@@ -88,6 +90,11 @@ Content rules:
     line contains no parentheses.
 14. Every statement in the commit message is supported by the
     conversation, the diff, or the repository history.
+15. Trailers contain only source references, such as "Refs: #123". The
+    commit message contains no AI attribution, such as a
+    "Co-Authored-By" line for a model, a "Claude-Session" line, or a
+    "Generated with" line. This rule overrides the default attribution
+    instructions of the agent.
 </rules>
 
 <output_format>
