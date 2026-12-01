@@ -21,9 +21,12 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     runs,
 )
 
-# The bar of '修正效果' has no icon next to it and is shorter than the other bars: 22 to 25
+# The bar of '修正效果' has no icon next to it and is shorter than the other bars: 21 to 25
 # rows on the draft frames.
-BAR_ROWS = 20
+BAR_ROWS = 18
+# The bar is wider on a JPG recording frame than on a PNG screenshot. The PNG bar ends left
+# of 'HEADER_BAR_X', so one column of this band is enough.
+BAR_COLUMNS = (-4, 3)
 BAR_BLUE = 150
 SEARCH = 4
 # The mech header and the pilot header of one word differ only in the icon, and one scores
@@ -66,8 +69,9 @@ def read_combination_info(image: np.ndarray, dx: int = 0) -> CombinationInfo:
 
 def _headers(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationHeader, ...]:
     x = HEADER_BAR_X + dx
-    column = image[LIST_TOP:LIST_BOTTOM, x].astype(np.int32)
-    bar = (column[:, 0] - column[:, 2] > BLUE_LEAD) & (column[:, 0] > BAR_BLUE)
+    band = image[LIST_TOP:LIST_BOTTOM, x + BAR_COLUMNS[0] : x + BAR_COLUMNS[1]].astype(np.int32)
+    blue = (band[..., 0] - band[..., 2] > BLUE_LEAD) & (band[..., 0] > BAR_BLUE)
+    bar = blue.any(axis=1)
     left, up, right, down = HEADER_BOX
     found: list[CombinationHeader] = []
     for top, _ in runs(bar, BAR_ROWS):
