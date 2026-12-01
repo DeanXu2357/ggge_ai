@@ -61,8 +61,17 @@ come from device runs in `data/runs/` and from device screenshots in
 - `added_at`: the time when the case was added to the dataset, in ISO 8601
   with the UTC offset. It is not the time of the frame. Some frames show
   the same page at another horizontal position, so use this time to
-  separate the cases. Each new case must have it. The key is missing on a
-  case that was added before the key existed (2026-12-01).
+  separate the cases. Each case must have it. For the 308 cases that were
+  added before the key existed (2026-12-01), it is the author time of the
+  first commit that has the case in this file.
+
+  The horizontal position was measured on 2026-12-01 from the top left
+  title and the title of the unit detail window, against their templates.
+  A frame without one of these titles has no measured position. The 111
+  measured frames that were added before 2026-11-27 have a shift of 0 px.
+  The 19 measured frames that were added from 2026-11-27 have a shift of
+  -17 px. The position of the other 179 frames is not known. 13 of them
+  were added from 2026-11-27.
 - `screen`: the screen name, as in `assets/ui_stages/stages.json`.
 - `transition`: `true` when the frame shows a transition.
 - `auto`: the AUTO mode: `full` (blue), `semi` (red) or `manual` (white).
