@@ -157,12 +157,13 @@ def read_units(
     # The panels have soft colored edges a few pixels past their rectangles.
     rings = ring_image(image, outside(image, rects, HUD_MARGIN))
     enemy = _enemy_selected(view, frame_cells - hud)
-    if enemy is not None:
+    tinted = enemy_move_range(view, frame_cells)
+    if tinted:
         # The move range of the selected enemy has the colors of the red rings, so a red
-        # ring inside it cannot be told from the tint.
+        # ring inside it cannot be told from the tint. Clear it even when a 2x2 or occluded
+        # selected enemy is not matched by the 1x1 red-circle detector.
         # Warning: other enemy units inside the range are not found by their rings.
-        tint = _cells_region(image.shape[:2], lattice, enemy_move_range(view, frame_cells))
-        rings = clear_red(rings, tint)
+        rings = clear_red(rings, _cells_region(image.shape[:2], lattice, tinted))
     lines = grid_lines(image)
     found = [
         ring

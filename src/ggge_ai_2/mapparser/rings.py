@@ -26,9 +26,11 @@ RED = ((0, 8), (170, 179))
 # The dark blue of the space background has a hue below the blue range.
 # The ring of an enemy is light red, and a deep red glow surrounds it. The two are
 # separate colors, so that the glow next to the ring does not count against the ring.
+# The yellow ring hue stays at 12..28; hues 30..35 match green-yellow grass medians
+# on ground stages (UC HARD 2).
 RING_COLORS = (
     RingColor(((107, 118),), (110, 255), 70),
-    RingColor(((12, 35),), (120, 255), 40),
+    RingColor(((12, 29),), (120, 255), 40),
     RingColor(RED, (171, 255), 40),
     RingColor(RED, (90, 170), 40),
 )
@@ -77,6 +79,11 @@ ARC_VISIBLE_MIN = 0.75
 EDGE_FRONT_WEIGHT = 0.65
 FULL_POS_MIN = 0.60
 FULL_END_MIN = 0.45
+FULL_CONTRAST_MIN = 0.30
+# A real unit standing inside a matching-color move-range tint loses band contrast,
+# yet keeps sharp directional edges on both sides of its HP bar (map20261112-2).
+TINTED_FRONT_EDGE_MIN = 0.92
+TINTED_BACK_EDGE_MIN = 0.85
 FULL_FRONT_EDGE_MIN = 0.72
 FULL_WEIGHTED_EDGE_MIN = 0.71
 HIDDEN_POS_MIN = 0.48
@@ -231,9 +238,15 @@ def _matches_arc_template(view: TopView, ring: Ring) -> bool:
             and score.front_edge >= HIDDEN_FRONT_EDGE_MIN
             and weighted_edge >= HIDDEN_WEIGHTED_EDGE_MIN
         )
+    has_contrast = (
+        ring.damaged
+        or score.contrast >= FULL_CONTRAST_MIN
+        or (score.front_edge >= TINTED_FRONT_EDGE_MIN and score.back_edge >= TINTED_BACK_EDGE_MIN)
+    )
     return (
         score.pos >= FULL_POS_MIN
         and score.min_end >= FULL_END_MIN
+        and has_contrast
         and score.front_edge >= FULL_FRONT_EDGE_MIN
         and weighted_edge >= FULL_WEIGHTED_EDGE_MIN
     )
