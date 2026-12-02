@@ -60,10 +60,6 @@ class MapSyncPlan:
         return self.planner.details
 
     @property
-    def controlled(self) -> Mapping[MapCell, UnitDetailReading | None]:
-        return self.planner.controlled
-
-    @property
     def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
         return self.planner.terrain_boxes
 

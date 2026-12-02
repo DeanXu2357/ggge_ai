@@ -19,15 +19,10 @@ from ggge_ai_2.planner.map_moves import Move, view_centre
 log = logging.getLogger(__name__)
 
 
-def unit_frames(
-    details: Mapping[MapCell, Sequence[UnitDetailReading]],
-    controlled: Mapping[MapCell, UnitDetailReading | None],
-) -> dict[MapCell, Terrain]:
+def unit_frames(details: Mapping[MapCell, Sequence[UnitDetailReading]]) -> dict[MapCell, Terrain]:
     """Return the last terrain in the blue frame of each unit, by the anchor of the unit."""
-    pages: dict[MapCell, Sequence[UnitDetailReading]] = dict(details)
-    pages.update((anchor, (page,)) for anchor, page in controlled.items() if page is not None)
     found: dict[MapCell, Terrain] = {}
-    for anchor, readings in pages.items():
+    for anchor, readings in details.items():
         for reading in readings:
             panel = reading.terrain_adaptability
             if panel is not None and panel.current is not None:
@@ -39,7 +34,7 @@ def unit_frames(
 class TerrainSurvey:
     """Keep the terrain boxes of the finished map, and the tries of the cells without one.
 
-    The planner chooses each action. A unit is in 'unread' and in the tries by its anchor.
+    The planner chooses each action.
     """
 
     MAX_TRIES: ClassVar[int] = 2
@@ -72,7 +67,6 @@ class TerrainSurvey:
         default_factory=lambda: dict[MapCell, Move](), init=False
     )
     _approaches: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
-    _locks: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
     _idle_swipes: int = field(default=0, init=False)
 
     def empty_cells(self) -> set[MapCell]:
@@ -119,33 +113,20 @@ class TerrainSurvey:
         if self._tries[cell] >= self.MAX_TRIES:
             self.give_up((cell,), reason)
 
-    def fail_unit(self, anchor: MapCell) -> None:
-        self._tries[anchor] += 1
-        if self._tries[anchor] >= self.MAX_TRIES:
-            self.give_up((anchor,), "no blue frame on the summary page")
-
-    def try_lock(self, anchor: MapCell) -> bool:
-        """Count a tap that must lock the unit. Return False when no tap is left."""
-        self._locks[anchor] += 1
-        if self._locks[anchor] <= self.MAX_TRIES:
-            return True
-        self.give_up((anchor,), "the tap did not lock the unit")
-        return False
-
     def give_up(self, cells: Iterable[MapCell], reason: str) -> None:
         for cell in sorted(cells):
             self.unread[cell] = reason
             log.warning("terrain unread", extra={"cell": cell, "reason": reason})
 
-    def target(self, current: frozenset[MapCell], units: Iterable[MapCell]) -> MapCell | None:
-        """Return the cell or the unit of 'units' nearest to the middle of the view.
+    def target(self, current: frozenset[MapCell]) -> MapCell | None:
+        """Return the empty cell nearest to the middle of the view.
 
         A target in view that cannot be tapped needs another camera place. A camera at the
         edge of its range does not move, so the approaches have a limit.
         """
         x, y = view_centre(current)
         targets = sorted(
-            self.empty_cells() | set(units),
+            self.empty_cells(),
             key=lambda cell: (abs(cell[0] - x) + abs(cell[1] - y), cell),
         )
         for target in targets:

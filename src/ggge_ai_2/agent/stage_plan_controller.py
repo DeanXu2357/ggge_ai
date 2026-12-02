@@ -248,7 +248,7 @@ class StagePlanController:
     def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> SurveyResult:
         judgment = survey.judgment
         assert judgment is not None, "a finished survey has a judgment"
-        check_factions(judgment, survey.details, survey.controlled)
+        check_factions(judgment, survey.details)
         terrain = cell_terrain(judgment, survey.terrain_boxes, survey.unit_terrain)
         log.info(
             "terrain survey",

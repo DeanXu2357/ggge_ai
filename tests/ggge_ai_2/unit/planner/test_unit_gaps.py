@@ -129,6 +129,13 @@ def test_a_gap_holds_its_reason_and_the_last_frame_of_the_visit() -> None:
             replace(SUMMARY, terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, None)),
             "terrain_adaptability.atmospheric",
         ),
+        (
+            replace(
+                SUMMARY,
+                terrain_adaptability=TerrainAdaptability({terrain: 3 for terrain in Terrain}, None),
+            ),
+            "terrain_adaptability.current",
+        ),
     ],
 )
 def test_an_unread_value_of_the_summary_is_a_gap(summary: UnitDetailReading, gap: str) -> None:

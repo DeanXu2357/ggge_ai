@@ -13,6 +13,7 @@ from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen
 Move = tuple[int, int]
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
+MENU = UiScreen.SELECT_ACTION_IN_BATTLE
 
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
 # Every tab shows the same left column. The '武裝、技能' tab also holds the list.

@@ -44,12 +44,11 @@ from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import (
     CELL_PIXELS,
     SwipeMap,
-    TapAlly,
     TapEmpty,
     TapEnemy,
-    UiAction,
 )
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner, SurveyDone
+from ggge_ai_2.planner.unit_survey import UnitSurvey
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -127,13 +126,29 @@ def page(current: Terrain | None, label: FactionLabel = FactionLabel.ENEMY) -> U
     )
 
 
-def survey(missing: set[MapCell], frames: dict[MapCell, Terrain] | None = None) -> MapSyncPlanner:
-    """A planner that visited both units. Only the cells in 'missing' have no terrain box, and
-    only the units in 'frames' have a terrain. The first sense finishes the map."""
+def visited_unit(
+    anchor: MapCell, controllable: bool, terrain: Terrain | None, label: FactionLabel
+) -> UnitSurvey:
+    unit = UnitSurvey(anchor, controllable, visited=True, revisits=MapSyncPlanner.MAX_REVISITS)
+    unit.observe(
+        Sensed(StillWindow(0.0, 0.5, 1), UiScreen.UNIT_DETAIL_SUMMARY, detail=page(terrain, label))
+    )
+    return unit
+
+
+def survey(
+    missing: set[MapCell],
+    frames: dict[MapCell, Terrain] | None = None,
+    unvisited: set[MapCell] = set(),
+) -> MapSyncPlanner:
+    """A planner whose units are visited unless in 'unvisited'. Only the cells in 'missing'
+    have no terrain box. The first sense finishes the map."""
     frames = {ENEMY: AIR, ALLY: SPACE} if frames is None else frames
     plan = MapSyncPlanner("stage", 0, FinishedGeometry(), SIM, BfsUiSearch(SIM), Random(0))
-    plan._details[ENEMY] = (page(frames.get(ENEMY)),)
-    plan._controlled[ALLY] = page(frames.get(ALLY), FactionLabel.PLAYER)
+    if ENEMY not in unvisited:
+        plan._units[ENEMY] = visited_unit(ENEMY, False, frames.get(ENEMY), FactionLabel.ENEMY)
+    if ALLY not in unvisited:
+        plan._units[ALLY] = visited_unit(ALLY, True, frames.get(ALLY), FactionLabel.PLAYER)
     known = sorted(EVERY - missing - {ENEMY, ALLY})
     plan._boxes.update((-index, (cell, frozenset({SPACE}))) for index, cell in enumerate(known, 1))
     return plan
@@ -391,41 +406,8 @@ def test_swipes_without_a_new_terrain_end_the_survey_with_the_reasons() -> None:
     assert plan.finished()
 
 
-def test_a_unit_that_the_player_controls_gets_a_visit_from_its_menu() -> None:
-    plan = survey(set(), {ENEMY: AIR})
-
-    assert first_tap(plan, reading()) == TapAlly(ALLY)
-
-
-def test_another_unit_is_locked_then_its_panel_is_pressed() -> None:
-    plan = survey(set(), {ALLY: SPACE})
-
-    assert first_tap(plan, reading()) == TapEnemy(ENEMY)
-    press = plan.decide(belief(sensed(1, reading()), sensed(2, reading(locked=True))))
-
-    assert isinstance(press, UiAction)
-    assert press.operation.name == "player_phase_overview__enemy_panel_tap"
-
-
-def test_the_blue_frame_of_a_visit_gives_the_terrain_of_the_unit() -> None:
-    plan = survey(set(), {ALLY: SPACE})
-    first_tap(plan, reading())
-    senses = [sensed(1, reading()), sensed(2, reading(locked=True))]
-    plan.decide(belief(*senses))
-    found = page(AIR)
-    senses.append(Sensed(StillWindow(2.5, 3.0, 3), UiScreen.UNIT_DETAIL_SUMMARY, detail=found))
-    close = plan.decide(belief(*senses))
-    senses.append(sensed(4, reading()))
-    done = plan.decide(belief(*senses))
-
-    assert isinstance(close, UiAction) and close.operation.name == "unit_detail_summary__close"
-    assert isinstance(done, SurveyDone)
-    assert plan.unit_terrain[ENEMY] is AIR
-    assert plan.details[ENEMY][-1] is found
-
-
 def test_after_a_tap_on_a_unit_the_place_of_the_view_is_found_again() -> None:
-    plan = survey({(3, 0)}, {ALLY: SPACE})
+    plan = survey({(3, 0)}, unvisited={ENEMY})
     assert first_tap(plan, reading()) == TapEnemy(ENEMY)
 
     # The camera moved by one whole column, so the cells are on the same places of the frame.
@@ -460,60 +442,3 @@ def test_a_view_of_the_fixed_map_updates_only_the_current_range() -> None:
     assert before is not None and plan.judgment is not None
     assert plan.judgment.current == frozenset(cell for cell in EVERY if cell[0] >= 1)
     assert replace(plan.judgment, current=None) == replace(before, current=None)
-
-
-def test_a_unit_that_the_first_visit_missed_gets_two_more_visits() -> None:
-    plan = survey(set(), {ENEMY: AIR})
-    senses: list[Sensed] = []
-    taps = 0
-    for at in range(1, 40):
-        # The senses are 5 s apart, so each tap that opens nothing misses its deadline.
-        window = StillWindow(at * 5 - 0.5, at * 5.0, at)
-        senses.append(Sensed(window, OVERVIEW, map=reading()))
-        taps += isinstance(plan.decide(belief(*senses)), TapAlly)
-        if plan.finished():
-            break
-
-    assert taps == 2
-    assert plan.terrain_unread == {ALLY: "no blue frame on the summary page"}
-
-
-def visit_our_unit_again(
-    plan: MapSyncPlanner, found: UnitDetailReading | None
-) -> UnitDetailReading:
-    """Let the terrain step visit our unit, whose full first visit read no blue frame. The
-    visit opens the summary page 'found', or no page. Return the page of the first visit."""
-    first = page(None, FactionLabel.PLAYER)
-    plan._details[ALLY] = (first,)
-    plan._controlled[ALLY] = first
-    senses = [sensed(1, reading())]
-    assert isinstance(plan.decide(belief(*senses)), TapAlly)
-    menu, summary = UiScreen.SELECT_ACTION_IN_BATTLE, UiScreen.UNIT_DETAIL_SUMMARY
-    steps = [(menu, None), (summary, found), (menu, None)] if found else [(menu, None)] * 3
-    for at, (screen, detail) in enumerate(steps, 2):
-        # The menu senses are 30 s apart, so each press that opens nothing misses its deadline.
-        window = StillWindow(at * 30 - 0.5, at * 30.0, at)
-        senses.append(Sensed(window, screen, detail=detail))
-        plan.decide(belief(*senses))
-    senses.append(Sensed(StillWindow(199.5, 200.0, 9), OVERVIEW, map=reading()))
-    plan.decide(belief(*senses))
-    return first
-
-
-def test_a_terrain_visit_that_reads_nothing_keeps_the_first_visit_of_our_unit() -> None:
-    plan = survey(set(), {ENEMY: AIR})
-
-    first = visit_our_unit_again(plan, None)
-
-    assert plan.details[ALLY] == (first,)
-    assert plan.controlled[ALLY] is first
-    assert ALLY not in plan.unit_terrain
-
-
-def test_a_terrain_visit_gives_the_terrain_of_our_unit_and_keeps_its_first_pages() -> None:
-    plan = survey(set(), {ENEMY: AIR})
-
-    first = visit_our_unit_again(plan, page(SPACE, FactionLabel.PLAYER))
-
-    assert plan.unit_terrain[ALLY] is SPACE
-    assert plan.details[ALLY] == (first,)

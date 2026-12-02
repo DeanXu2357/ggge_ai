@@ -133,6 +133,8 @@ def _summary(details: Sequence[UnitDetailReading]) -> Iterator[str]:
     for terrain in Terrain:
         if all(seen is None or seen.grades.get(terrain) is None for seen in grades):
             yield f"terrain_adaptability.{terrain.value}"
+    if all(seen is None or seen.current is None for seen in grades):
+        yield "terrain_adaptability.current"
     for name in ("faction_label", "unit_names"):
         if all(getattr(page, name) is None for page in details):
             yield name

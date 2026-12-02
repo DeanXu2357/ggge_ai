@@ -83,7 +83,7 @@ from ggge_ai_2.planner.map_sync import (
     view_of,
 )
 from ggge_ai_2.planner.unit_gaps import Part
-from ggge_ai_2.planner.unit_visit import UnitVisit
+from ggge_ai_2.planner.unit_survey import UnitSurvey
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import Unreachable
@@ -876,7 +876,7 @@ def test_on_the_tab_the_planner_taps_a_whole_weapon_card_in_its_middle():
 
     assert isinstance(action, UiAction)
     assert action.operation.name == "unit_detail_action__weapon_card"
-    assert action.point == (UnitVisit.CARD_TAP_X, (CARD.top + CARD.bottom) // 2)
+    assert action.point == (UnitSurvey.CARD_TAP_X, (CARD.top + CARD.bottom) // 2)
 
 
 def test_on_the_weapon_info_the_planner_reads_it_and_goes_back_to_the_tab():
@@ -1141,7 +1141,7 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     assert names[-2:] == ["unit_detail_state__close", "select_action_in_battle__back"]
     assert isinstance(action, SurveyDone)
     assert action.judgment is plan.judgment
-    assert plan.controlled == {(2, 0): page}
+    assert plan.unit_terrain == {(1, 1): Terrain.SPACE, (2, 0): Terrain.SPACE}
     assert plan.details[(2, 0)] == tuple(detail for _, detail in pages)
     assert plan.panels == {(2, 0): in_menu.panel}
     for lists in (plan.lists, plan.abilities, plan.combinations, plan.mech_properties):
@@ -1157,20 +1157,52 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     assert plan.finished()
 
 
-def test_a_controlled_unit_whose_menu_does_not_open_is_given_up_after_two_taps():
+def test_a_controlled_unit_whose_menu_does_not_open_is_tapped_again():
     plan = planner()
     alone = full_map((unit((2, 0), True),), None)
-    readings = [(1.0, alone)]
-    taps = 0
-    for at in range(1, 60):
-        readings.append((float(at + 1), alone))
-        action = plan.decide(given(on(OVERVIEW, readings[-1][0]), history(*readings)))
-        taps += isinstance(action, TapAlly)
-        if plan.finished():
-            break
+    first = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, alone))))
+    waiting = plan.decide(given(on(OVERVIEW, 3.0), history((1.0, alone), (3.0, alone))))
+    retry = plan.decide(given(on(OVERVIEW, 7.0), history((1.0, alone), (3.0, alone), (7.0, alone))))
 
-    assert taps == 2
-    assert plan.controlled == {(2, 0): None}
+    assert first == TapAlly((2, 0))
+    assert waiting == Wait()
+    assert retry == TapAlly((2, 0))
+    assert not plan.finished()
+
+
+def test_a_controlled_unit_nearest_the_centre_is_visited_before_an_unlocked_enemy():
+    # On a 4x3 map the centre is (1, 1), so the controlled unit there is closer than (3, 2).
+    ally_near = full_map((unit((3, 2)), unit((1, 1), True)), None)
+    locked_before = full_map((unit((3, 2), enemy_selected=True), unit((1, 1), True)), panel(5))
+
+    action = planner().decide(
+        given(on(OVERVIEW, 2.0), history((1.0, locked_before), (2.0, ally_near)))
+    )
+
+    assert action == TapAlly((1, 1))
+
+
+def test_in_the_menu_the_planner_presses_twice_then_returns_to_overview_and_retries():
+    plan = planner()
+    alone = full_map((unit((2, 0), True),), None)
+    in_menu = replace(alone, panel=panel(9))
+    senses = (Sensed(still(1.0), OVERVIEW, map=alone),)
+    assert plan.decide(replace(on(OVERVIEW, 1.0), history=senses)) == TapAlly((2, 0))
+
+    steps: list[str] = []
+    for at in (2.0, 30.0, 60.0):
+        senses = (*senses, Sensed(still(at), MENU, map=in_menu))
+        action = plan.decide(replace(on(MENU, at), history=senses))
+        assert isinstance(action, UiAction)
+        steps.append(action.operation.name)
+
+    assert steps == [
+        "select_action_in_battle__ally_panel_tap",
+        "select_action_in_battle__ally_panel_tap",
+        "select_action_in_battle__back",
+    ]
+    senses = (*senses, Sensed(still(90.0), OVERVIEW, map=alone))
+    assert plan.decide(replace(on(OVERVIEW, 90.0), history=senses)) == TapAlly((2, 0))
 
 
 def test_the_terrain_boxes_of_the_survey_move_to_the_map_cells():
@@ -1251,11 +1283,10 @@ def test_a_visit_with_a_gap_is_repeated_only_on_the_unread_tab() -> None:
         (ABILITY_PAGE, BROKEN_ABILITIES),
         *COMBINATION_PAGES,
     )
-    first = run.plan.lists
 
     assert pressed_again(run.see(OVERVIEW))
     assert run.plan.abilities[(1, 1)] is None
-    kept = (first[(1, 1)], run.plan.combinations[(1, 1)])
+    kept = (run.plan.lists[(1, 1)], run.plan.combinations[(1, 1)])
     names = run.visit(
         (SUMMARY, summary_page()), (ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, ABILITIES)
     )

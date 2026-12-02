@@ -633,10 +633,10 @@ def test_after_the_terrain_the_texts_are_read_once_and_the_data_is_saved_once():
 def test_a_controlled_unit_without_our_label_logs_an_error_and_is_not_stored(
     label: read.FactionLabel | None, caplog: pytest.LogCaptureFixture
 ):
-    details = {(1, 1): (SUMMARY_PAGE,)}
+    details = {(1, 1): (SUMMARY_PAGE,), (2, 0): (replace(SORTIE_PAGE, faction_label=label),)}
 
     with caplog.at_level(logging.WARNING):
-        check_factions(board(), details, {(2, 0): replace(SORTIE_PAGE, faction_label=label)})
+        check_factions(board(), details)
 
     (record,) = caplog.records
     assert (record.getMessage(), record.levelno) == (
@@ -649,10 +649,10 @@ def test_a_controlled_unit_without_our_label_logs_an_error_and_is_not_stored(
 
 
 def test_a_label_that_differs_keeps_the_classification(caplog: pytest.LogCaptureFixture):
-    details = {(1, 1): (SORTIE_PAGE,)}
+    details = {(1, 1): (SORTIE_PAGE,), (2, 0): (SORTIE_PAGE,)}
 
     with caplog.at_level(logging.WARNING):
-        check_factions(board(), details, {(2, 0): SORTIE_PAGE})
+        check_factions(board(), details)
 
     assert [record.getMessage() for record in caplog.records] == ["faction label differs"]
     (unit,) = stage_data(board(), STAGE, "1", "a", UnitData(details=details)).units
