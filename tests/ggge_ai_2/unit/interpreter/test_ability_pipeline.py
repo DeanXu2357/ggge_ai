@@ -12,7 +12,7 @@ from ggge_ai_2.belief.contract import AbilityList, AbilitySection, UnitDetailRea
 from ggge_ai_2.interpreter.contract import Screen
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
-from ggge_ai_2.planner.weapon_skill_survey import list_shift
+from ggge_ai_2.planner.list_scroll import list_shift
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions

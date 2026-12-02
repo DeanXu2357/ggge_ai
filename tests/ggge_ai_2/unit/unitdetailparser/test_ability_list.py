@@ -7,7 +7,7 @@ import numpy as np
 
 import pytest
 
-from ggge_ai_2.planner.weapon_skill_survey import list_shift
+from ggge_ai_2.planner.list_scroll import list_shift
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.ability_list import (
     _chip,  # pyright: ignore[reportPrivateUsage]

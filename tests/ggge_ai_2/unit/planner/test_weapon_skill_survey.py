@@ -13,13 +13,8 @@ from ggge_ai_2.belief.contract import (
     WeaponInfo,
     WeaponSkillList,
 )
-from ggge_ai_2.planner.weapon_skill_survey import (
-    ListDone,
-    ListSurvey,
-    Scroll,
-    TapCard,
-    list_shift,
-)
+from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, Scroll, ScrollUp, list_shift
+from ggge_ai_2.planner.weapon_skill_survey import ListSurvey, TapCard
 
 HEIGHT = 688
 RNG = np.random.default_rng(7)
@@ -116,7 +111,7 @@ def test_a_list_that_still_moves_at_the_scroll_limit_stays_unread() -> None:
     survey = ListSurvey()
     survey.observe(listing(0, headers=(ListHeader(ListSection.WEAPONS, 243),)), 0)
 
-    for index in range(1, ListSurvey.MAX_SCROLLS + 1):
+    for index in range(1, ListScroll.MAX_SCROLLS + 1):
         assert survey.next() == Scroll()
         survey.observe(listing(index * 10), index)
 
@@ -200,13 +195,26 @@ def test_a_tap_that_opens_no_info_is_not_tapped_again() -> None:
     assert survey.next() == Scroll()
 
 
-def test_a_first_frame_without_the_weapons_header_leaves_the_list_unread() -> None:
+def test_a_first_frame_without_the_weapons_header_scrolls_up_to_the_top() -> None:
     survey = ListSurvey()
+    weapons = ListHeader(ListSection.WEAPONS, 243)
+    card = WeaponCard(293, 518, "MAP", 4200, 54)
 
     survey.observe(listing(293, (), (WeaponCard(400, 625, "3-5", 4800, 28),)), 1)
+    assert survey.next() == ScrollUp()
+    survey.observe(listing(0, (weapons,), (card,)), 2)
+    assert survey.next() == ScrollUp()
+    survey.observe(listing(0, (weapons,), (card,)), 3)
 
+    assert survey.next() == TapCard((293 + 518) // 2)
+    survey.observe_info(info(4200, 54, "MAP"))
+    survey.observe(listing(0, (weapons,), (card,)), 4)
+    assert survey.next() == Scroll()
+    survey.observe(listing(0, (weapons,), (card,)), 5)
     assert survey.next() == ListDone()
-    assert survey.result() is None
+    result = survey.result()
+    assert result is not None
+    assert [item.card.range for item in result.weapons] == ["MAP"]
 
 
 def test_a_frame_that_registers_with_no_shift_leaves_the_list_unread() -> None:
@@ -261,15 +269,18 @@ def test_a_card_with_an_unread_value_takes_the_value_of_another_frame() -> None:
 
 
 def test_an_unread_list_tells_why() -> None:
-    no_header = ListSurvey()
-    no_header.observe(listing(293), 1)
     no_shift = ListSurvey()
     no_shift.observe(listing(0, (ListHeader(ListSection.WEAPONS, 243),)), 1)
     no_shift.next()
     no_shift.observe(
         WeaponSkillList((), (), (), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8)), 2
     )
+    conflict = ListSurvey()
+    weapons = ListHeader(ListSection.WEAPONS, 243)
+    conflict.observe(listing(0, (weapons,), (), (skill(293, 1, 5),)), 1)
+    conflict.next()
+    conflict.observe(listing(0, (weapons,), (), (skill(293, 4, 5),)), 2)
 
-    assert no_header.failure == "the first frame shows no weapons header"
     assert no_shift.failure == "a frame does not register with the frame before"
+    assert conflict.failure == "one card reads in two ways"
     assert ListSurvey().failure is None

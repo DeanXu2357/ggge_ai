@@ -18,7 +18,7 @@ from ggge_ai_2.belief.contract import (
 from ggge_ai_2.mapgeom.contract import MapCell
 from ggge_ai_2.planner.ability_survey import AbilitySurvey, SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
-from ggge_ai_2.planner.list_scroll import ScrollUp
+from ggge_ai_2.planner.list_scroll import ListDone, Scroll, ScrollUp
 from ggge_ai_2.planner.map_moves import (
     ABILITY_TAB,
     COMBINATION_TAB,
@@ -38,9 +38,7 @@ from ggge_ai_2.planner.unit_gaps import (
     weapon_gaps,
 )
 from ggge_ai_2.planner.weapon_skill_survey import (
-    ListDone,
     ListSurvey,
-    Scroll,
     SurveyedList,
     TapCard,
 )
@@ -267,6 +265,8 @@ class UnitSurvey:
                     )
                 case Scroll():
                     return PageAction(UiOperation.UNIT_DETAIL_ACTION_SCROLL)
+                case ScrollUp():
+                    return PageAction(UiOperation.UNIT_DETAIL_ACTION_SCROLL, reverse=True)
                 case ListDone():
                     pass
         if screen is ABILITY_TAB and latest.ability_list is not None:

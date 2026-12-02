@@ -5,7 +5,10 @@ from typing import ClassVar
 
 import numpy as np
 
-from ggge_ai_2.planner.weapon_skill_survey import ListDone, Scroll, list_shift
+
+@dataclass(frozen=True)
+class Scroll:
+    pass
 
 
 @dataclass(frozen=True)
@@ -13,7 +16,56 @@ class ScrollUp:
     pass
 
 
+@dataclass(frozen=True)
+class ListDone:
+    pass
+
+
 ScrollAction = Scroll | ScrollUp | ListDone
+
+# Two views must share this many rows to give a shift.
+LEAST_OVERLAP = 150
+# The views downscale by this factor for the coarse search of the shift.
+COARSE = 4
+# The mean gray difference of the shared rows of two views of one list. A swipe that is
+# still in motion gave up to 4.9 on the test phone.
+MAX_RESIDUAL = 8.0
+# A close of '武裝詳情' can leave the list a few rows off.
+BACK_ROWS = 12
+
+
+def list_shift(previous: np.ndarray, current: np.ndarray) -> int | None:
+    """Return how many rows the content moved up from the previous view to the current
+    view, or None when the two views share no rows of one list."""
+    height = previous.shape[0]
+    if current.shape != previous.shape:
+        return None
+    small_previous = _small(previous)
+    small_current = _small(current)
+    coarse = range(-BACK_ROWS // COARSE, (height - LEAST_OVERLAP) // COARSE)
+    best = min(coarse, key=lambda shift: _residual(small_previous, small_current, shift))
+    fine = range(best * COARSE - COARSE, best * COARSE + COARSE + 1)
+    shift = min(fine, key=lambda rows: _residual(previous, current, rows))
+    if _residual(previous, current, shift) > MAX_RESIDUAL:
+        return None
+    return shift
+
+
+def _small(view: np.ndarray) -> np.ndarray:
+    rows, columns = view.shape[0] // COARSE, view.shape[1] // COARSE
+    cut = view[: rows * COARSE, : columns * COARSE].astype(np.float32)
+    return cut.reshape(rows, COARSE, columns, COARSE).mean(axis=(1, 3))
+
+
+def _residual(previous: np.ndarray, current: np.ndarray, shift: int) -> float:
+    height = previous.shape[0]
+    if shift >= 0:
+        upper, lower = previous[shift:], current[: height - shift]
+    else:
+        upper, lower = previous[: height + shift], current[-shift:]
+    if upper.shape[0] == 0:
+        return float("inf")
+    return float(np.abs(upper.astype(np.float32) - lower.astype(np.float32)).mean())
 
 
 @dataclass
@@ -38,6 +90,24 @@ class ListScroll:
     @property
     def finished(self) -> bool:
         return self.done or self.failure is not None
+
+    @property
+    def rising(self) -> bool:
+        return self._rising
+
+    @property
+    def at_end(self) -> bool:
+        return (
+            not self._rising
+            and self._scrolled
+            and self._moved is not None
+            and abs(self._moved) <= self.STILL_ROWS
+        )
+
+    def stay(self) -> None:
+        """Mark that the caller took an action without scrolling, so a zero shift next frame
+        does not end the list."""
+        self._scrolled = False
 
     def observe(self, view: np.ndarray, at_top: bool, frame_seq: int) -> bool:
         """Return True when the caller must keep the elements of this frame at 'offset'.
@@ -84,7 +154,7 @@ class ListScroll:
                 return ListDone()
             self._scrolls += 1
             return ScrollUp()
-        if self._scrolled and self._moved is not None and abs(self._moved) <= self.STILL_ROWS:
+        if self.at_end:
             self.done = True
             return ListDone()
         if self._scrolls >= self.MAX_SCROLLS:

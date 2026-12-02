@@ -11,8 +11,7 @@ from ggge_ai_2.belief.contract import (
     CombinationTag,
     ModifierEffects,
 )
-from ggge_ai_2.planner.list_scroll import ListScroll, ScrollAction
-from ggge_ai_2.planner.weapon_skill_survey import ListDone
+from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, ScrollAction
 
 TAG_SECTIONS = (CombinationSection.MECH_TAGS, CombinationSection.PILOT_TAGS)
 SERIES_SECTIONS = (CombinationSection.MECH_SERIES, CombinationSection.PILOT_SERIES)

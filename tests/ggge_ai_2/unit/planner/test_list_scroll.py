@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ggge_ai_2.planner.list_scroll import ListScroll
-from ggge_ai_2.planner.weapon_skill_survey import ListDone, Scroll
+from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, Scroll
 
 HEIGHT = 688
 CONTENT = (np.random.default_rng(7).random((1500, 300)) * 255).astype(np.uint8)

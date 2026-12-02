@@ -14,8 +14,7 @@ from ggge_ai_2.belief.contract import (
     TextCrop,
 )
 from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
-from ggge_ai_2.planner.list_scroll import ScrollUp
-from ggge_ai_2.planner.weapon_skill_survey import ListDone, Scroll
+from ggge_ai_2.planner.list_scroll import ListDone, Scroll, ScrollUp
 
 HEIGHT = 688
 TOP = 222

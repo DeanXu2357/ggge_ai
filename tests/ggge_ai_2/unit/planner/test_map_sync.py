@@ -1086,6 +1086,18 @@ def test_after_the_weapon_list_the_planner_opens_the_ability_tab():
     assert {outcome.then.screen for outcome in action.operation.outcomes} == {ABILITY_PAGE}
 
 
+def test_a_weapon_list_without_its_top_scrolls_up():
+    plan = pressed()
+    middle = WeaponSkillList((), (), (), LIST_VIEW)
+    details = ((2.0, replace(tab_page(ParameterKind.TOTAL), weapon_skill_list=middle)),)
+
+    action = plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "unit_detail_action__scroll"
+    assert action.reverse
+
+
 def test_an_ability_list_without_its_top_scrolls_up():
     plan = pressed()
     details = weapons_done(plan)

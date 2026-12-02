@@ -14,8 +14,7 @@ from ggge_ai_2.belief.contract import (
     AbilitySection,
     AbilityTitle,
 )
-from ggge_ai_2.planner.list_scroll import ListScroll, ScrollAction
-from ggge_ai_2.planner.weapon_skill_survey import ListDone
+from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, ScrollAction
 
 
 # The rows of each card are list rows: the frame row plus the scroll of the list.
