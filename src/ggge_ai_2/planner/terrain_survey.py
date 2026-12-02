@@ -118,6 +118,13 @@ class TerrainSurvey:
             self.unread[cell] = reason
             log.warning("terrain unread", extra={"cell": cell, "reason": reason})
 
+    def approach_ready(self, cell: MapCell, current: frozenset[MapCell]) -> bool:
+        """Return True when an empty cell can still be approached, or give it up."""
+        if cell not in current or self._approaches[cell] < self.MAX_TRIES:
+            return True
+        self.give_up((cell,), "no camera place allows a tap")
+        return False
+
     def target(self, current: frozenset[MapCell]) -> MapCell | None:
         """Return the empty cell nearest to the middle of the view.
 
@@ -130,9 +137,8 @@ class TerrainSurvey:
             key=lambda cell: (abs(cell[0] - x) + abs(cell[1] - y), cell),
         )
         for target in targets:
-            if target not in current or self._approaches[target] < self.MAX_TRIES:
+            if self.approach_ready(target, current):
                 return target
-            self.give_up((target,), "no camera place allows a tap")
         return None
 
     def move_up_first(self, target: MapCell, current: frozenset[MapCell]) -> bool:
