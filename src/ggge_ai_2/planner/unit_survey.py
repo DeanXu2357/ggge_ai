@@ -59,8 +59,8 @@ class WaitIntent:
 
 
 @dataclass(frozen=True)
-class GoToScreen:
-    screen: UiScreen
+class GoToScreens:
+    screens: tuple[UiScreen, ...]
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ class PageAction:
     reverse: bool = False
 
 
-UnitIntent = WaitIntent | GoToScreen | PageAction
+UnitIntent = WaitIntent | GoToScreens | PageAction
 
 
 @dataclass
@@ -253,12 +253,11 @@ class UnitSurvey:
                 return WaitIntent()
             self._properties = None if listing.cut else listing.rows
             self._properties_read = True
-            return GoToScreen(SUMMARY)
         if screen is WEAPON_INFO:
             if latest.weapon_info is None:
                 return WaitIntent()
             self._weapons.observe_info(latest.weapon_info)
-            return GoToScreen(DETAIL_TAB)
+            return GoToScreens((DETAIL_TAB,))
         if screen is DETAIL_TAB and latest.weapon_skill_list is not None:
             self._weapons.observe(latest.weapon_skill_list, frame_seq)
             match self._weapons.next():
@@ -311,40 +310,36 @@ class UnitSurvey:
                 or since - tabs[0].still.since >= self.TAB_WAIT
             )
         )
-        weapons_read = tab_read and (Part.WEAPONS not in self._needs or self._weapons.finished)
+        weapons_read = Part.WEAPONS not in self._needs or self._weapons.finished
         abilities_read = Part.ABILITIES not in self._needs or self._abilities.finished
         combination_read = Part.COMBINATION not in self._needs or self._combination.finished
         properties_read = Part.PROPERTIES not in self._needs or self._properties_read
-        if screen is SUMMARY and summary_read and not properties_read:
-            slot = next(
-                (
-                    item.mech_property_slot
-                    for item in reversed(summaries)
-                    if item.mech_property_slot is not None
-                ),
-                None,
-            )
-            if slot:
-                return GoToScreen(MECH_PROPERTY)
+        slot = next(
+            (
+                item.mech_property_slot
+                for item in reversed(self.details())
+                if item.mech_property_slot is not None
+            ),
+            None,
+        )
+        if screen is SUMMARY and summary_read and not properties_read and not slot:
             self._properties = () if slot is False else None
             self._properties_read = True
             properties_read = True
-        tabs_read = weapons_read and abilities_read and combination_read
-        if summary_read and properties_read and tabs_read:
-            return GoToScreen(OVERVIEW)
-        if not weapons_read:
-            tab_goal = DETAIL_TAB
-        elif not abilities_read:
-            tab_goal = ABILITY_TAB
-        else:
-            tab_goal = COMBINATION_TAB
-        if screen is SUMMARY and summary_read and properties_read:
-            return GoToScreen(tab_goal)
-        if screen is not SUMMARY and tabs_read:
-            return GoToScreen(SUMMARY)
-        if screen is not tab_goal and screen is not SUMMARY:
-            return GoToScreen(tab_goal)
-        return WaitIntent()
+        targets = self._needed_screens(
+            summary_read=summary_read,
+            properties_read=properties_read,
+            property_slot=slot,
+            weapons_read=weapons_read,
+            abilities_read=abilities_read,
+            combination_read=combination_read,
+            tab_read=tab_read,
+        )
+        if not targets:
+            return GoToScreens((OVERVIEW,))
+        if screen in targets:
+            return WaitIntent()
+        return GoToScreens(targets)
 
     def log(self) -> None:
         _log_list(self.anchor, self.surveyed_list(), self._weapons.failure)
@@ -363,8 +358,59 @@ class UnitSurvey:
             if (self.panel is None or not _whole_panel(self.panel)) and not waited:
                 return WaitIntent()
         if not self.needs_detail:
-            return GoToScreen(OVERVIEW)
-        return GoToScreen(SUMMARY)
+            return GoToScreens((OVERVIEW,))
+        return GoToScreens(self.detail_targets())
+
+    def detail_targets(self) -> tuple[UiScreen, ...]:
+        """Return the detail pages still needed before entering the detail group."""
+        slot = next(
+            (
+                item.mech_property_slot
+                for item in reversed(self.details())
+                if item.mech_property_slot is not None
+            ),
+            None,
+        )
+        return self._needed_screens(
+            summary_read=Part.SUMMARY not in self._needs,
+            properties_read=Part.PROPERTIES not in self._needs or self._properties_read,
+            property_slot=slot,
+            weapons_read=Part.WEAPONS not in self._needs or self._weapons.finished,
+            abilities_read=Part.ABILITIES not in self._needs or self._abilities.finished,
+            combination_read=Part.COMBINATION not in self._needs or self._combination.finished,
+            tab_read=Part.PARAMETERS not in self._needs,
+        )
+
+    def _needed_screens(
+        self,
+        *,
+        summary_read: bool,
+        properties_read: bool,
+        property_slot: bool | None,
+        weapons_read: bool,
+        abilities_read: bool,
+        combination_read: bool,
+        tab_read: bool,
+    ) -> tuple[UiScreen, ...]:
+        # Order breaks ties when 'uisearch' finds equal shortest paths: stay on 'SUMMARY'
+        # for its leaf 'MECH_PROPERTY', and finish the three-tab clique before returning to
+        # 'SUMMARY'.
+        targets: list[UiScreen] = []
+        if summary_read and not properties_read and property_slot:
+            targets.append(MECH_PROPERTY)
+        if not weapons_read:
+            targets.append(DETAIL_TAB)
+        if not abilities_read:
+            targets.append(ABILITY_TAB)
+        if not combination_read:
+            targets.append(COMBINATION_TAB)
+        if not tab_read and not any(
+            tab in targets for tab in (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB)
+        ):
+            targets.extend((DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB))
+        if not summary_read or (not properties_read and not property_slot):
+            targets.append(SUMMARY)
+        return tuple(targets)
 
     def _summary_read(self, summaries: Sequence[UnitDetailReading], waited: bool) -> bool:
         need_summary = Part.SUMMARY in self._needs

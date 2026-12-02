@@ -845,27 +845,72 @@ def test_after_a_previous_visit_to_another_tab_the_search_still_opens_and_switch
     assert switched.operation.name == "unit_detail_summary__detail"
 
 
-def test_the_planner_waits_on_a_tab_for_the_bonus_of_a_raised_total():
-    plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
-    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
+def test_after_a_previous_visit_to_combination_tab_the_search_uses_recalled_tab():
+    plan = planner()
+    prior_tab = Sensed(still(0.5), STATE_PAGE)
+    first = given(on(OVERVIEW, 1.0), (prior_tab, *history((1.0, LOCKED))))
 
-    action = plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details)))
+    opened = plan.decide(first)
+
+    assert isinstance(opened, UiAction)
+    assert opened.operation.name == "player_phase_overview__enemy_panel_tap"
+    switched = plan.decide(
+        given(
+            on(SUMMARY, 2.0),
+            (prior_tab, *history((1.0, LOCKED), details=((2.0, summary_page()),))),
+        )
+    )
+    assert isinstance(switched, UiAction)
+    assert switched.operation.name == "unit_detail_summary__detail"
+    assert [outcome.then.screen for outcome in switched.operation.outcomes] == [STATE_PAGE]
+
+
+def test_the_planner_waits_on_the_last_tab_for_the_bonus_of_a_raised_total():
+    plan = pressed()
+    details: tuple[tuple[float, UnitDetailReading], ...] = (
+        (2.0, summary_page()),
+        (3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),
+        (4.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),
+    )
+    plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details[:1])))
+    plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details[:2])))
+    # With other tabs still unread, the planner reads them instead of idling on the first tab.
+    next_tab = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
+    assert isinstance(next_tab, UiAction)
+    assert next_tab.operation.name == "unit_detail_action__tab_ability_op"
+
+    details += ((5.0, ABILITIES), (6.0, ABILITIES), (7.0, COMBINATION), (8.0, COMBINATION))
+    plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details[:4])))
+    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details[:5])))
+    plan.decide(given(on(STATE_PAGE, 7.0), history((1.0, LOCKED), details=details[:6])))
+
+    action = plan.decide(given(on(STATE_PAGE, 8.0), history((1.0, LOCKED), details=details)))
 
     assert action == Wait()
 
 
 def test_after_the_tab_wait_the_planner_goes_on_without_the_bonus():
     plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
-    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((13.0, listed(tab_page(ParameterKind.TOTAL))),)
+    details: tuple[tuple[float, UnitDetailReading], ...] = (
+        (2.0, summary_page()),
+        (3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),
+        (4.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),
+        (5.0, ABILITIES),
+        (6.0, ABILITIES),
+        (7.0, COMBINATION),
+        (14.0, COMBINATION),
+    )
+    plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details[:1])))
+    plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details[:2])))
+    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details[:3])))
+    plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details[:4])))
+    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details[:5])))
+    plan.decide(given(on(STATE_PAGE, 7.0), history((1.0, LOCKED), details=details[:6])))
 
-    action = plan.decide(given(on(TAB, 13.0), history((1.0, LOCKED), details=details)))
+    action = plan.decide(given(on(STATE_PAGE, 14.0), history((1.0, LOCKED), details=details)))
 
     assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_action__tab_ability_op"
+    assert action.operation.name == "unit_detail_state__close"
 
 
 def test_on_the_tab_the_planner_taps_a_whole_weapon_card_in_its_middle():

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from random import Random
 from typing import ClassVar
@@ -59,9 +59,9 @@ from ggge_ai_2.planner.map_moves import (
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
 from ggge_ai_2.planner.unit_gaps import Gap, Part
-from ggge_ai_2.planner.unit_survey import GoToScreen, PageAction, UnitSurvey, WaitIntent
+from ggge_ai_2.planner.unit_survey import GoToScreens, PageAction, UnitSurvey, WaitIntent
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
-from ggge_ai_2.uisearch.contract import Allowed, AlreadyAtGoal, UiMove, UiSearch, Unreachable
+from ggge_ai_2.uisearch.contract import Allowed, UiPath, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import (
     Operation,
     UiOperation,
@@ -455,7 +455,7 @@ class MapSyncPlanner:
                 assert self._judgment is not None, "a finished survey has a judgment"
                 return SurveyDone(self._judgment)
         if belief.ui.screen is not OVERVIEW:
-            return self._navigate(belief, OVERVIEW, way_back)
+            return self._navigate(belief, (OVERVIEW,), way_back)
         # The survey reads nothing from the unit cards, and the closed list covers
         # fewer cells.
         if belief.ui.unit_list is UiUnitList.OPEN:
@@ -516,10 +516,10 @@ class MapSyncPlanner:
                 case PageAction(name, point, reverse):
                     operation = self._operation(belief, name)
                     return UiAction(operation, point, reverse) if operation is not None else Wait()
-                case GoToScreen(goal) if goal is OVERVIEW:
-                    return self._navigate(belief, OVERVIEW, way_back)
-                case GoToScreen(goal):
-                    return self._navigate(belief, goal, in_detail)
+                case GoToScreens((goal,)) if goal is OVERVIEW:
+                    return self._navigate(belief, (OVERVIEW,), way_back)
+                case GoToScreens(goals):
+                    return self._navigate(belief, goals, in_detail)
         # Warning: the command menu can move the unit and end its action. In the menu the survey
         # uses only the brief panel and '返回'. Do not add another operation there.
         if screen is MENU and not active.survey.opened_detail:
@@ -529,28 +529,36 @@ class MapSyncPlanner:
                 case PageAction(name, point, reverse):
                     operation = self._operation(belief, name)
                     return UiAction(operation, point, reverse) if operation is not None else Wait()
-                case GoToScreen(goal) if goal is OVERVIEW:
-                    return self._navigate(belief, OVERVIEW, way_back)
-                case GoToScreen(goal):
+                case GoToScreens((goal,)) if goal is OVERVIEW:
+                    return self._navigate(belief, (OVERVIEW,), way_back)
+                case GoToScreens(goals):
                     if active.presses and still.since <= active.press_deadline:
                         return Wait()
                     if active.presses < self.MAX_PRESSES:
                         press = open_detail(UiOperation.SELECT_ACTION_ALLY_PANEL_TAP)
-                        action = self._navigate(belief, goal, press)
+                        action = self._navigate(belief, goals, press)
                         if isinstance(action, UiAction):
                             active.presses += 1
                             active.press_deadline = still.until + action.operation.deadline
                         return action
                     log.warning("unit detail did not open", extra={"anchor": active.survey.anchor})
-        return self._navigate(belief, OVERVIEW, way_back)
+        return self._navigate(belief, (OVERVIEW,), way_back)
 
-    def _navigate(self, belief: Belief, goal: UiScreen, allowed: Allowed) -> UiAction | Unreachable:
-        assert belief.ui is not None
-        match self.search.first_move(belief.ui, screen_history(belief), goal, allowed):
-            case UiMove(operation):
-                return UiAction(operation)
-            case Unreachable() | AlreadyAtGoal():
-                return Unreachable(goal)
+    def _navigate(
+        self, belief: Belief, goals: Sequence[UiScreen], allowed: Allowed
+    ) -> UiAction | Unreachable:
+        assert belief.ui is not None and goals
+        history = screen_history(belief)
+        best: UiPath | None = None
+        for goal in goals:
+            match self.search.shortest_moves(belief.ui, history, goal, allowed):
+                case UiPath(moves) if best is None or len(moves) < len(best.moves):
+                    best = UiPath(moves)
+                case _:
+                    pass
+        if best is not None:
+            return UiAction(best.moves[0].operation)
+        return Unreachable(goals[0])
 
     def _operation(self, belief: Belief, name: UiOperation) -> Operation | None:
         assert belief.ui is not None
@@ -628,7 +636,7 @@ class MapSyncPlanner:
             press = _panel_press(unit, latest)
             if press is None:
                 continue
-            action = self._navigate(belief, SUMMARY, open_detail(press))
+            action = self._navigate(belief, (SUMMARY,), open_detail(press))
             if isinstance(action, UiAction):
                 self._start_active(anchor, False, current, action.operation.deadline)
             return action

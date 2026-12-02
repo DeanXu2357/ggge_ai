@@ -48,7 +48,7 @@ from ggge_ai_2.planner.map_moves import (
     SUMMARY,
 )
 from ggge_ai_2.planner.unit_gaps import Part
-from ggge_ai_2.planner.unit_survey import GoToScreen, PageAction, UnitSurvey, WaitIntent
+from ggge_ai_2.planner.unit_survey import GoToScreens, PageAction, UnitSurvey, WaitIntent
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import UiOperation, UiScreen
 
@@ -159,30 +159,36 @@ def complete_detail(
     start_at: float,
     summary: UnitDetailReading,
 ) -> None:
-    assert see(survey, start_at, SUMMARY, detail=summary) == GoToScreen(DETAIL_TAB)
+    assert see(survey, start_at, SUMMARY, detail=summary) == GoToScreens(
+        (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB)
+    )
     assert see(survey, start_at + 1.0, DETAIL_TAB, detail=tab_page()) == PageAction(
         UiOperation.UNIT_DETAIL_ACTION_SCROLL
     )
-    assert see(survey, start_at + 2.0, DETAIL_TAB, detail=tab_page()) == GoToScreen(ABILITY_TAB)
+    assert see(survey, start_at + 2.0, DETAIL_TAB, detail=tab_page()) == GoToScreens(
+        (ABILITY_TAB, COMBINATION_TAB)
+    )
     assert see(survey, start_at + 3.0, ABILITY_TAB, detail=ABILITY_PAGE) == PageAction(
         UiOperation.UNIT_DETAIL_ABILITY_SCROLL
     )
-    assert see(survey, start_at + 4.0, ABILITY_TAB, detail=ABILITY_PAGE) == GoToScreen(
-        COMBINATION_TAB
+    assert see(survey, start_at + 4.0, ABILITY_TAB, detail=ABILITY_PAGE) == GoToScreens(
+        (COMBINATION_TAB,)
     )
     assert see(survey, start_at + 5.0, COMBINATION_TAB, detail=COMBINATION_PAGE) == PageAction(
         UiOperation.UNIT_DETAIL_STATE_SCROLL
     )
-    assert see(survey, start_at + 6.0, COMBINATION_TAB, detail=COMBINATION_PAGE) == GoToScreen(
-        OVERVIEW
+    assert see(survey, start_at + 6.0, COMBINATION_TAB, detail=COMBINATION_PAGE) == GoToScreens(
+        (OVERVIEW,)
     )
 
 
-def test_with_a_whole_panel_on_the_menu_the_survey_asks_for_the_summary() -> None:
+def test_with_a_whole_panel_on_the_menu_the_survey_asks_for_the_needed_detail_pages() -> None:
     survey = UnitSurvey((2, 3), controllable=True)
     survey.begin_visit(start=10)
 
-    assert see(survey, 2.0, MENU, shown=panel()) == GoToScreen(SUMMARY)
+    assert see(survey, 2.0, MENU, shown=panel()) == GoToScreens(
+        (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB, SUMMARY)
+    )
     assert survey.panel is not None and survey.panel.mech.icon is PanelIcon.RED
 
 
@@ -191,7 +197,9 @@ def test_the_survey_waits_for_a_whole_panel_and_keeps_it() -> None:
     survey.begin_visit(start=10)
 
     assert see(survey, 2.0, MENU, shown=panel(icon=None)) == WaitIntent()
-    assert see(survey, 3.0, MENU, shown=panel()) == GoToScreen(SUMMARY)
+    assert see(survey, 3.0, MENU, shown=panel()) == GoToScreens(
+        (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB, SUMMARY)
+    )
     survey.observe(
         Sensed(
             still(4.0), MENU, map=MapReading({}, frozenset(), (), {}, {}, panel(icon=None), None)
@@ -207,7 +215,7 @@ def test_without_a_whole_panel_the_survey_moves_on_after_the_panel_wait() -> Non
 
     assert see(survey, 2.0, MENU, shown=panel(icon=None)) == WaitIntent()
     assert see(survey, 2.0 + UnitSurvey.PANEL_WAIT + 1.0, MENU, shown=panel(icon=None)) == (
-        GoToScreen(SUMMARY)
+        GoToScreens((DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB, SUMMARY))
     )
     assert survey.panel is not None and survey.panel.mech.icon is None
 
@@ -220,7 +228,7 @@ def test_on_the_summary_the_survey_waits_for_the_blue_frame_up_to_the_limit() ->
     assert see(survey, 2.0, SUMMARY, detail=without_frame) == WaitIntent()
     assert see(survey, 3.0, SUMMARY, detail=without_frame) == WaitIntent()
     assert see(survey, 2.0 + UnitSurvey.SUMMARY_WAIT + 1.0, SUMMARY, detail=without_frame) == (
-        GoToScreen(DETAIL_TAB)
+        GoToScreens((DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB))
     )
 
 
@@ -228,7 +236,9 @@ def test_a_revisit_that_only_needs_the_panel_leaves_from_the_menu() -> None:
     survey = UnitSurvey((2, 3), controllable=True)
     survey.begin_visit(start=10)
     see(survey, 2.0, MENU, shown=panel(icon=None))
-    assert see(survey, 6.0, MENU, shown=panel(icon=None)) == GoToScreen(SUMMARY)
+    assert see(survey, 6.0, MENU, shown=panel(icon=None)) == GoToScreens(
+        (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB, SUMMARY)
+    )
     complete_detail(survey, 7.0, summary_page())
     survey.finish_visit(left_overview=True)
 
@@ -237,7 +247,7 @@ def test_a_revisit_that_only_needs_the_panel_leaves_from_the_menu() -> None:
 
     survey.begin_visit(start=150)
     assert not survey.needs_detail
-    assert see(survey, 16.0, MENU, shown=panel()) == GoToScreen(OVERVIEW)
+    assert see(survey, 16.0, MENU, shown=panel()) == GoToScreens((OVERVIEW,))
     survey.finish_visit(left_overview=True)
 
     assert survey.gaps() == ()
@@ -261,17 +271,54 @@ def test_a_missing_blue_frame_triggers_a_revisit_of_only_the_summary() -> None:
     with_frame = replace(
         without_frame, terrain_adaptability=TerrainAdaptability(GRADES, Terrain.SPACE)
     )
-    assert see(survey, 16.0, SUMMARY, detail=with_frame) == GoToScreen(OVERVIEW)
+    assert see(survey, 16.0, SUMMARY, detail=with_frame) == GoToScreens((OVERVIEW,))
     survey.finish_visit(left_overview=True)
 
     assert survey.gaps() == ()
     assert survey.revisits == 1
 
 
+def test_a_parameter_only_gap_accepts_any_tab_without_extra_switches() -> None:
+    survey = UnitSurvey((1, 1), controllable=False)
+    survey.begin_visit(start=10)
+    raised = Parameter(21000, ParameterKind.RAISED_TOTAL)
+    tab_raised = replace(
+        tab_page(),
+        mech_parameters=MechParameters(10, raised, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
+    )
+    assert see(
+        survey, 2.0, SUMMARY, detail=summary_page(faction=FactionLabel.ENEMY)
+    ) == GoToScreens((DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB))
+    assert see(survey, 3.0, DETAIL_TAB, detail=tab_raised) == PageAction(
+        UiOperation.UNIT_DETAIL_ACTION_SCROLL
+    )
+    assert see(survey, 4.0, DETAIL_TAB, detail=tab_raised) == GoToScreens(
+        (ABILITY_TAB, COMBINATION_TAB)
+    )
+    assert see(survey, 5.0, ABILITY_TAB, detail=ABILITY_PAGE) == PageAction(
+        UiOperation.UNIT_DETAIL_ABILITY_SCROLL
+    )
+    assert see(survey, 6.0, ABILITY_TAB, detail=ABILITY_PAGE) == GoToScreens((COMBINATION_TAB,))
+    assert see(survey, 7.0, COMBINATION_TAB, detail=COMBINATION_PAGE) == PageAction(
+        UiOperation.UNIT_DETAIL_STATE_SCROLL
+    )
+    assert see(survey, 8.0, COMBINATION_TAB, detail=COMBINATION_PAGE) == WaitIntent()
+    bonus = Parameter(775, ParameterKind.BONUS)
+    tab_bonus = replace(
+        COMBINATION_PAGE,
+        total_power=91016,
+        mech_parameters=MechParameters(10, bonus, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
+        pilot_parameters=PilotParameters(9, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
+    )
+    assert see(survey, 9.0, COMBINATION_TAB, detail=tab_bonus) == GoToScreens((OVERVIEW,))
+
+
 def test_an_unopened_first_visit_stays_unvisited_and_keeps_the_menu_panel() -> None:
     survey = UnitSurvey((2, 3), controllable=True)
     survey.begin_visit(start=10)
-    assert see(survey, 2.0, MENU, shown=panel()) == GoToScreen(SUMMARY)
+    assert see(survey, 2.0, MENU, shown=panel()) == GoToScreens(
+        (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB, SUMMARY)
+    )
     survey.finish_visit(left_overview=True)
 
     assert not survey.visited
