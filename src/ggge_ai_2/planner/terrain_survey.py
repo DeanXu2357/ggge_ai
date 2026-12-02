@@ -113,6 +113,9 @@ class TerrainSurvey:
         if self._tries[cell] >= self.MAX_TRIES:
             self.give_up((cell,), reason)
 
+    def give_up_remaining(self) -> None:
+        self.give_up(self.empty_cells(), f"no new terrain after {self.MAX_IDLE_SWIPES} swipes")
+
     def give_up(self, cells: Iterable[MapCell], reason: str) -> None:
         for cell in sorted(cells):
             self.unread[cell] = reason

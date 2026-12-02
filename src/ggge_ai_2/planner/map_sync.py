@@ -198,16 +198,13 @@ class MapSyncPlanner:
         if self._judgment is None:
             return {}
         anchors = unit_anchors(self._judgment)
+        unopened = (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
         return {
-            anchors[unit_id]: self._unit_gap_list(anchors[unit_id])
+            anchors[unit_id]: (
+                unopened if (survey := self._units.get(anchors[unit_id])) is None else survey.gaps()
+            )
             for unit_id in self._judgment.units
         }
-
-    def _unit_gap_list(self, anchor: MapCell) -> tuple[Gap, ...]:
-        survey = self._units.get(anchor)
-        if survey is None:
-            return (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
-        return survey.gaps()
 
     @property
     def panels(self) -> Mapping[MapCell, UnitPanel | None]:
@@ -301,17 +298,10 @@ class MapSyncPlanner:
                 pending[unit_id] = (anchor, unit.controllable)
         return pending
 
-    def _unit_survey(self, anchor: MapCell, controllable: bool) -> UnitSurvey:
-        survey = self._units.get(anchor)
-        if survey is None:
-            survey = UnitSurvey(anchor, controllable)
-            self._units[anchor] = survey
-        return survey
-
     def _start_active(
         self, anchor: MapCell, controllable: bool, current: Sensed, deadline: float
     ) -> None:
-        survey = self._unit_survey(anchor, controllable)
+        survey = self._units.setdefault(anchor, UnitSurvey(anchor, controllable))
         survey.begin_visit(current.still.frame_seq)
         self._active = _ActiveUnit(survey, current.still.frame_seq, current.still.until + deadline)
 
@@ -470,8 +460,8 @@ class MapSyncPlanner:
             return Wait()
         latest = current.map
         if judgment.current is None:
-            if self._terrain_exhausted():
-                self._give_up_terrain()
+            if self._terrain is not None and self._terrain.exhausted():
+                self._terrain.give_up_remaining()
                 if self.finished():
                     return SurveyDone(judgment)
             if self._last_drag is None and self._terrain is None:
@@ -488,7 +478,8 @@ class MapSyncPlanner:
             return self._harvest_step(judgment, latest, shift, belief, current)
         target = _tap_target(judgment, latest, shift)
         if target is not None:
-            return self._tap_unit(target)
+            self._clear_map_state()
+            return TapEnemy(target)
         move = move_toward(judgment.current, _targets(judgment, view_centre(judgment.current)))
         if move is None:
             return Wait()
@@ -509,7 +500,7 @@ class MapSyncPlanner:
                 return None
             return Wait()
         active.left_overview = True
-        if screen in DETAIL_PAGES:
+        if screen in DETAIL_PAGES or (screen is MENU and not active.survey.opened_detail):
             match active.survey.next_intent(screen, still.since, still.frame_seq):
                 case WaitIntent():
                     return Wait()
@@ -518,20 +509,12 @@ class MapSyncPlanner:
                     return UiAction(operation, point, reverse) if operation is not None else Wait()
                 case GoToScreens((goal,)) if goal is OVERVIEW:
                     return self._navigate(belief, (OVERVIEW,), way_back)
-                case GoToScreens(goals):
+                case GoToScreens(goals) if screen in DETAIL_PAGES:
                     return self._navigate(belief, goals, in_detail)
-        # Warning: the command menu can move the unit and end its action. In the menu the survey
-        # uses only the brief panel and '返回'. Do not add another operation there.
-        if screen is MENU and not active.survey.opened_detail:
-            match active.survey.next_intent(MENU, still.since, still.frame_seq):
-                case WaitIntent():
-                    return Wait()
-                case PageAction(name, point, reverse):
-                    operation = self._operation(belief, name)
-                    return UiAction(operation, point, reverse) if operation is not None else Wait()
-                case GoToScreens((goal,)) if goal is OVERVIEW:
-                    return self._navigate(belief, (OVERVIEW,), way_back)
                 case GoToScreens(goals):
+                    # Warning: the command menu can move the unit and end its action. In the menu
+                    # the survey uses only the brief panel and '返回'. Do not add another
+                    # operation there.
                     if active.presses and still.since <= active.press_deadline:
                         return Wait()
                     if active.presses < self.MAX_PRESSES:
@@ -571,18 +554,11 @@ class MapSyncPlanner:
             None,
         )
 
-    def _tap_unit(self, target: ViewCell) -> TapEnemy:
-        # A tap on a unit removes the tap mark. It can also move the camera by whole cells, so
-        # the next view must find its place again.
+    def _clear_map_state(self) -> None:
+        # A tap on a unit clears the tap mark and can shift the camera by whole cells or cover
+        # the map, so the next overview sense must locate itself again.
         self._pending_tap, self._live_tap, self._marked = None, None, None
         self._places = {}
-        return TapEnemy(target)
-
-    def _tap_ally(self, unit: UnitReading) -> TapAlly:
-        # The command menu covers the map, so the tap mark is gone after it.
-        self._pending_tap, self._live_tap, self._marked = None, None, None
-        self._places = {}
-        return TapAlly(unit.pos)
 
     def _tap_empty(self, cell: ViewCell, frame_seq: int, for_terrain: bool) -> TapEmpty:
         self._taps += 1
@@ -654,12 +630,13 @@ class MapSyncPlanner:
                     item[1],
                 ),
             )
+            self._clear_map_state()
             if controllable:
                 self._start_active(anchor, True, current, self.ALLY_TAP_DEADLINE)
-                return self._tap_ally(unit)
-            return self._tap_unit(unit.pos)
+                return TapAlly(unit.pos)
+            return TapEnemy(unit.pos)
         if terrain.exhausted():
-            self._give_up_terrain()
+            terrain.give_up_remaining()
             if self.finished():
                 return SurveyDone(judgment)
         unit_targets = {anchor for anchor, _ in pending.values()}
@@ -693,16 +670,6 @@ class MapSyncPlanner:
         if isinstance(travel, SwipeMap) and target in judgment.current:
             terrain.approached(target)
         return travel
-
-    def _terrain_exhausted(self) -> bool:
-        return self._terrain is not None and self._terrain.exhausted()
-
-    def _give_up_terrain(self) -> None:
-        terrain = self._terrain
-        assert terrain is not None, "the map is finished"
-        terrain.give_up(
-            terrain.empty_cells(), f"no new terrain after {terrain.MAX_IDLE_SWIPES} swipes"
-        )
 
     def _swipe(
         self, latest: MapReading, drag: tuple[int, int], for_terrain: bool = False
