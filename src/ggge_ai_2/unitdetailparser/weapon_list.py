@@ -58,12 +58,15 @@ HEADER_BAR_ROWS = 25
 HEADER_BOX = (-3, -4, 117, 33)
 HEADER_SCORE = 0.8
 # The table of a weapon card: a dark band with the white column names, and under it a row
-# with one value centered under each name.
+# with one value centered under each name. Closing short white column dividers across the
+# dark band recovers its actual horizontal bounds; a header piece is wider than the ~120 px
+# weapon icon on the left.
 TABLE_BAND = (1117, 1917)
 TABLE_DARK = 200
 TABLE_SHARE = 0.6
 TABLE_BAND_ROWS = 20
-TABLE_NAMES = (917, 2007)
+TABLE_CLOSE_WIDTH = 15
+TABLE_PIECE_MIN_WIDTH = 250
 NAME_WHITE = 225
 NAME_GAP = 14
 VALUE_ROWS = (3, 37)
@@ -73,10 +76,13 @@ VIEW_COLUMNS = (817, 1997)
 # The gap of the dash between the two ranges, in glyph heights. Two digits of one number
 # stand closer.
 RANGE_GAP = 0.6
-# A skill card: the title line from its left end, the SP cost on the lower rim of the icon,
-# and the description under the title. The rows are offsets from the top of the card.
+# A skill card: the title line from its left end, the skill icon on the left whose lower rim
+# holds the SP cost, and the description under the title.
 TITLE = (947, 15, 1700, 52)
-SP = (834, 146, 892, 178)
+ICON_SLICE_WIDTH = 165
+ICON_MIN_SIZE = 60
+SP_RIM_SHARE = 0.28
+SP_RIM_INSET = 4
 # The SP text is white on the dark rim of the icon. The panel next to the rim is a light
 # gray with a low red channel, so only a higher floor keeps the panel out.
 SP_WHITE = 233
@@ -195,27 +201,45 @@ def table_columns(image: np.ndarray, top: int, bottom: int, dx: int) -> dict[str
     """Return the value box of each column of the card table, or None when the card shows
     no table with a known count of columns."""
     band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
-    dark = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
-    bands = runs(dark, TABLE_BAND_ROWS, top)
-    if not bands:
-        return None
-    first, last = bands[0]
-    names = image[first:last, TABLE_NAMES[0] + dx : TABLE_NAMES[1] + dx]
-    centers = column_centers((names.min(axis=2) > NAME_WHITE), TABLE_NAMES[0] + dx)
-    if len(centers) == len(COLUMNS_WITH_AMMO):
-        keys = COLUMNS_WITH_AMMO
-    elif len(centers) == len(COLUMNS):
-        keys = COLUMNS
-    else:
-        return None
-    edges = [TABLE_NAMES[0] + dx]
-    edges += [(a + b) // 2 for a, b in zip(centers, centers[1:])]
-    edges.append(TABLE_NAMES[1] + dx)
-    up, down = VALUE_ROWS
-    return {
-        key: (edges[index], last + up, edges[index + 1], last + down)
-        for index, key in enumerate(keys)
-    }
+    dark_rows = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
+    left = max(0, CARD_COLUMNS[0] + dx)
+    right = min(image.shape[1], CARD_COLUMNS[1] + dx)
+    kernel = np.ones((1, TABLE_CLOSE_WIDTH), np.uint8)
+    for first, last in runs(dark_rows, TABLE_BAND_ROWS, top):
+        strip = image[first : last + 1, left:right]
+        dark = (strip.max(axis=2) < TABLE_DARK).astype(np.uint8)
+        closed = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, kernel)
+        count, _, stats, _ = cv2.connectedComponentsWithStats(closed, connectivity=8)
+        pieces = [
+            (
+                left + int(stats[index, cv2.CC_STAT_LEFT]),
+                left + int(stats[index, cv2.CC_STAT_LEFT] + stats[index, cv2.CC_STAT_WIDTH]),
+            )
+            for index in range(1, count)
+            if int(stats[index, cv2.CC_STAT_WIDTH]) >= TABLE_PIECE_MIN_WIDTH
+            and int(stats[index, cv2.CC_STAT_HEIGHT]) >= TABLE_BAND_ROWS
+        ]
+        if not pieces:
+            continue
+        bar_left = min(piece[0] for piece in pieces)
+        bar_right = max(piece[1] for piece in pieces)
+        names = image[first : last + 1, bar_left:bar_right]
+        centers = column_centers((names.min(axis=2) > NAME_WHITE), bar_left)
+        if len(centers) == len(COLUMNS_WITH_AMMO):
+            keys = COLUMNS_WITH_AMMO
+        elif len(centers) == len(COLUMNS):
+            keys = COLUMNS
+        else:
+            continue
+        edges = [bar_left]
+        edges += [(a + b) // 2 for a, b in zip(centers, centers[1:])]
+        edges.append(bar_right)
+        up, down = VALUE_ROWS
+        return {
+            key: (edges[index], last + up, edges[index + 1], last + down)
+            for index, key in enumerate(keys)
+        }
+    return None
 
 
 def column_centers(mask: np.ndarray, x0: int) -> list[int]:
@@ -292,7 +316,7 @@ def _skill(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[st
         top,
         bottom,
         level,
-        _sp(image, top, dx, unmatched),
+        _sp(image, top, bottom, dx, unmatched),
         TextImage(name.copy()),
         TextImage(description.copy()),
     )
@@ -333,14 +357,44 @@ def _label(glyph: np.ndarray, font: str) -> str | None:
     return best_label(glyph, templates(font))
 
 
-def _sp(image: np.ndarray, top: int, dx: int, unmatched: list[str]) -> int | None:
-    """Read 'SP' and the digits after it. A card without the two letters has no SP cost.
+def _skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
+    """Return the bounding box of the skill icon on the left of the card, or None."""
+    left = max(0, CARD_COLUMNS[0] + dx)
+    right = min(image.shape[1], left + ICON_SLICE_WIDTH)
+    area = image[top:bottom, left:right].astype(np.int32)
+    not_card = (np.abs(area - np.array(CARD)).sum(axis=2) > CARD_TOLERANCE).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(not_card, connectivity=8)
+    icons = [
+        (
+            left + int(stats[index, cv2.CC_STAT_LEFT]),
+            top + int(stats[index, cv2.CC_STAT_TOP]),
+            left + int(stats[index, cv2.CC_STAT_LEFT] + stats[index, cv2.CC_STAT_WIDTH]),
+            top + int(stats[index, cv2.CC_STAT_TOP] + stats[index, cv2.CC_STAT_HEIGHT]),
+        )
+        for index in range(1, count)
+        if int(stats[index, cv2.CC_STAT_WIDTH]) >= ICON_MIN_SIZE
+        and int(stats[index, cv2.CC_STAT_HEIGHT]) >= ICON_MIN_SIZE
+    ]
+    if not icons:
+        return None
+    return max(icons, key=lambda box: (box[2] - box[0]) * (box[3] - box[1]))
+
+
+def _sp(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> int | None:
+    """Read 'SP' and the digits on the lower rim of the skill icon.
 
     The digit 5 of this font is close to the letter S, so the glyphs after 'SP' are read only
     against the digits.
     """
-    left, up, right, down = SP
-    area = crop(image, (left + dx, top + up, right + dx, top + down))
+    icon = _skill_icon(image, top, bottom, dx)
+    if icon is None:
+        return None
+    ix0, iy0, ix1, iy1 = icon
+    rim_top = iy1 - round((iy1 - iy0) * SP_RIM_SHARE)
+    rim_left, rim_right = ix0 + SP_RIM_INSET, ix1 - SP_RIM_INSET
+    if rim_left >= rim_right or rim_top >= iy1:
+        return None
+    area = crop(image, (rim_left, rim_top, rim_right, iy1))
     mask = ((area.min(axis=2) >= SP_WHITE) * 255).astype(np.uint8)
     glyphs = glyph_boxes(mask)
     font = templates("sp")

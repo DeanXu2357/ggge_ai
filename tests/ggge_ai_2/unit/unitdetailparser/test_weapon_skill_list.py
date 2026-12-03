@@ -2,19 +2,23 @@ from __future__ import annotations
 
 from typing import Any
 
+import cv2
 import numpy as np
 import pytest
 
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock, WeaponSkillList
+from ggge_ai_2.unitdetailparser.glyphs import templates
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.unitdetailparser.weapon_list import (
     CARD,
+    COLUMNS,
     DESCRIPTION,
     LIST_TOP,
     PANEL,
     SHADOW,
     read_weapon_skill_list,
+    table_columns,
 )
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
@@ -131,3 +135,52 @@ def test_a_narrow_bright_tail_below_a_card_does_not_extend_its_bottom() -> None:
     listing = read_weapon_skill_list(image, [])
 
     assert [(card.top, card.bottom) for card in listing.skills] == [(372, 528)]
+
+
+def test_white_pixels_from_the_weapon_icon_do_not_shift_table_columns() -> None:
+    image = _synthetic_list_frame()
+    top, bottom = 300, 600
+    image[top : bottom + 1, 788:2025] = CARD
+    band_top, band_bottom = 370, 405
+    # Dark table header bar starts at 945; white badge on the left weapon icon extends to 926.
+    image[band_top:band_bottom, 945:1997] = (80, 80, 80)
+    image[band_top - 10 : band_bottom + 10, 810:926] = (90, 90, 90)
+    image[band_top + 4 : band_bottom - 4, 900:926] = (245, 245, 245)
+    for center in (1028, 1198, 1385, 1555, 1709, 1896):
+        image[band_top + 8 : band_bottom - 8, center - 15 : center + 15] = (245, 245, 245)
+
+    found = table_columns(image, top, bottom, dx=0)
+
+    assert found is not None
+    assert tuple(found.keys()) == COLUMNS
+    assert found["level"][0] == 945
+    assert found["critical"][2] == 1997
+
+
+def _paste_glyph(image: np.ndarray, glyph: np.ndarray, x: int, y: int, w: int, h: int) -> None:
+    cols = np.nonzero(glyph.any(axis=0))[0]
+    rows = np.nonzero(glyph.any(axis=1))[0]
+    tight = glyph[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+    scaled = cv2.resize(tight, (w, h), interpolation=cv2.INTER_NEAREST)
+    image[y : y + h, x : x + w][scaled > 127] = (250, 250, 250)
+
+
+def test_reads_two_digit_sp_cost_on_a_shifted_skill_icon() -> None:
+    image = _synthetic_list_frame()
+    top, bottom = 500, 718
+    _draw_skill_card(image, top, bottom)
+    # Shift the 120x130 skill icon slightly inside the left slice so SP follows the icon box.
+    icon_x, icon_y = 808, top + 56
+    image[icon_y : icon_y + 130, icon_x : icon_x + 120] = (40, 40, 40)
+    rim_y = icon_y + 130 - 30
+    font = templates("sp")
+    _paste_glyph(image, font["S"], icon_x + 28, rim_y + 3, 10, 21)
+    _paste_glyph(image, font["P"], icon_x + 42, rim_y + 3, 11, 21)
+    _paste_glyph(image, font["1"], icon_x + 65, rim_y, 7, 26)
+    _paste_glyph(image, font["0"], icon_x + 77, rim_y, 14, 26)
+
+    unmatched: list[str] = []
+    listing = read_weapon_skill_list(image, unmatched)
+
+    assert [card.sp for card in listing.skills] == [10]
+    assert unmatched == []
