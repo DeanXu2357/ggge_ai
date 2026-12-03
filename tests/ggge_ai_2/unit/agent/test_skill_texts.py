@@ -413,3 +413,25 @@ def test_the_names_come_from_the_last_summary_page(tmp_path: Path) -> None:
     assert all((tmp_path / path).is_file() for path in names.crops.values())
     assert len(names.crops) == 2
     assert found[(5, 6)] is None
+
+
+def test_an_empty_crop_stays_unread_and_does_not_raise(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    empty = TextCrop(np.zeros((0, 1070, 3), np.uint8))
+    skill = SurveyedSkill(420, SkillCard(420, 429, None, None, crop(4), empty))
+    reader = FakeReader({4: ("單位技能",)})
+
+    with caplog.at_level("WARNING"):
+        found = unit_lists(
+            {(15, 10): SurveyedList((), (skill,), ())}, reader, tmp_path, Path("crops")
+        )
+
+    lists = found[(15, 10)]
+    assert lists is not None
+    (mech,) = lists[1]
+    assert mech.name == ("單位技能",)
+    assert mech.description is None
+    assert set(mech.crops) == {"name"}
+    assert reader.kinds == [TextKind.NAME]
+    assert any(record.message == "empty crop" for record in caplog.records)

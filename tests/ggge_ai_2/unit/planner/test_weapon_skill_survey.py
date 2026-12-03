@@ -231,11 +231,11 @@ def test_a_frame_that_registers_with_no_shift_leaves_the_list_unread() -> None:
 
 def test_a_card_that_two_frames_read_in_two_ways_leaves_the_list_unread() -> None:
     survey = ListSurvey()
-    weapons = ListHeader(ListSection.WEAPONS, 243)
-    survey.observe(listing(0, (weapons,), (), (skill(293, 1, 5),)), 1)
+    headers = (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.PILOT_SKILLS, 270))
+    survey.observe(listing(0, headers, (), (skill(293, 1, 5),)), 1)
     survey.next()
 
-    survey.observe(listing(0, (weapons,), (), (skill(293, 4, 5),)), 2)
+    survey.observe(listing(0, headers, (), (skill(293, 4, 5),)), 2)
 
     assert survey.next() == ListDone()
     assert survey.result() is None
@@ -243,7 +243,8 @@ def test_a_card_that_two_frames_read_in_two_ways_leaves_the_list_unread() -> Non
 
 def test_one_frame_is_observed_once() -> None:
     survey = ListSurvey()
-    first = listing(0, (ListHeader(ListSection.WEAPONS, 243),), (), (skill(300),))
+    headers = (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.PILOT_SKILLS, 270))
+    first = listing(0, headers, (), (skill(300),))
 
     survey.observe(first, 1)
     survey.observe(first, 1)
@@ -276,11 +277,87 @@ def test_an_unread_list_tells_why() -> None:
         WeaponSkillList((), (), (), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8)), 2
     )
     conflict = ListSurvey()
-    weapons = ListHeader(ListSection.WEAPONS, 243)
-    conflict.observe(listing(0, (weapons,), (), (skill(293, 1, 5),)), 1)
+    headers = (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.PILOT_SKILLS, 270))
+    conflict.observe(listing(0, headers, (), (skill(293, 1, 5),)), 1)
     conflict.next()
-    conflict.observe(listing(0, (weapons,), (), (skill(293, 4, 5),)), 2)
+    conflict.observe(listing(0, headers, (), (skill(293, 4, 5),)), 2)
 
     assert no_shift.failure == "a frame does not register with the frame before"
     assert conflict.failure == "one card reads in two ways"
     assert ListSurvey().failure is None
+
+
+def _finish(survey: ListSurvey, frame: WeaponSkillList) -> None:
+    survey.observe(frame, 1)
+    while isinstance(survey.next(), TapCard):
+        survey.observe(frame, 2)
+    survey.observe(frame, 3)
+    assert survey.next() == ListDone()
+
+
+def test_out_of_order_section_headers_leave_the_list_unread() -> None:
+    survey = ListSurvey()
+    headers = (
+        ListHeader(ListSection.WEAPONS, 243),
+        ListHeader(ListSection.PILOT_SKILLS, 300),
+        ListHeader(ListSection.MECH_SKILLS, 400),
+    )
+
+    _finish(survey, listing(0, headers))
+
+    assert survey.failure == "section headers are out of order"
+    assert survey.result() is None
+
+
+def test_a_card_above_all_headers_leaves_the_list_unread() -> None:
+    survey = ListSurvey()
+    frame = listing(
+        0,
+        (ListHeader(ListSection.WEAPONS, 400),),
+        (),
+        (skill(230),),
+    )
+
+    _finish(survey, frame)
+
+    assert survey.failure == "a card shows no header above it"
+    assert survey.result() is None
+
+
+def test_a_weapon_card_outside_the_weapons_section_leaves_the_list_unread() -> None:
+    survey = ListSurvey()
+    headers = (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.MECH_SKILLS, 300))
+    frame = listing(0, headers, (WeaponCard(340, 560, "1-2", 4000, 20),))
+
+    _finish(survey, frame)
+
+    assert survey.failure == "a weapon card is outside the weapons section"
+    assert survey.result() is None
+
+
+def test_a_skill_card_in_the_weapons_section_leaves_the_list_unread() -> None:
+    survey = ListSurvey()
+    frame = listing(0, (ListHeader(ListSection.WEAPONS, 243),), (), (skill(300),))
+
+    _finish(survey, frame)
+
+    assert survey.failure == "a skill card is in the weapons section"
+    assert survey.result() is None
+
+
+def test_one_header_read_in_two_ways_leaves_the_list_unread() -> None:
+    survey = ListSurvey()
+    first = listing(
+        0, (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.MECH_SKILLS, 350))
+    )
+    second = listing(
+        0, (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.PILOT_SKILLS, 350))
+    )
+
+    survey.observe(first, 1)
+    survey.next()
+    survey.observe(second, 2)
+
+    assert survey.next() == ListDone()
+    assert survey.failure == "one header reads in two ways"
+    assert survey.result() is None

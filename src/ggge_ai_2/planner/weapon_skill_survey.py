@@ -44,6 +44,12 @@ class TapCard:
 
 ListAction = TapCard | ScrollAction
 
+SECTION_ORDER: tuple[ListSection, ...] = (
+    ListSection.WEAPONS,
+    ListSection.MECH_SKILLS,
+    ListSection.PILOT_SKILLS,
+)
+
 
 @dataclass
 class ListSurvey:
@@ -77,7 +83,10 @@ class ListSurvey:
     @property
     def failure(self) -> str | None:
         """Why the list is unread, or None while the list is not unread."""
-        return self._conflict or self._scroll.failure
+        failure = self._conflict or self._scroll.failure
+        if failure is None and self._scroll.done:
+            return self._section_failure()
+        return failure
 
     def observe(self, listing: WeaponSkillList, frame_seq: int) -> None:
         if self.finished:
@@ -91,7 +100,12 @@ class ListSurvey:
         self._current = listing
         offset = self._scroll.offset
         for header in listing.headers:
-            self._headers[self._find(self._headers, offset + header.top)] = header.section
+            position = self._find(self._headers, offset + header.top)
+            known_header = self._headers.get(position)
+            if known_header is not None and known_header is not header.section:
+                self._conflict = "one header reads in two ways"
+                return
+            self._headers[position] = header.section
         for card in (*listing.weapons, *listing.skills):
             position = self._find(self._cards, offset + card.top)
             known = self._cards.get(position)
@@ -124,7 +138,7 @@ class ListSurvey:
         return self._scroll.next()
 
     def result(self) -> SurveyedList | None:
-        if self.failure is not None:
+        if self.failure is not None or self._section_failure() is not None:
             return None
         headers = sorted(self._headers.items())
         weapons: list[SurveyedWeapon] = []
@@ -132,7 +146,7 @@ class ListSurvey:
         pilot: list[SurveyedSkill] = []
         for position, card in sorted(self._cards.items()):
             above = [section for top, section in headers if top < position]
-            section = above[-1] if above else None
+            section = above[-1]
             if isinstance(card, WeaponCard):
                 info = self._infos.get(position)
                 matches = info is not None and (card.range, card.power, card.en) == (
@@ -146,6 +160,22 @@ class ListSurvey:
             elif section is ListSection.PILOT_SKILLS:
                 pilot.append(SurveyedSkill(position, card))
         return SurveyedList(tuple(weapons), tuple(mech), tuple(pilot))
+
+    def _section_failure(self) -> str | None:
+        headers = sorted(self._headers.items())
+        ranks = [SECTION_ORDER.index(section) for _, section in headers]
+        if ranks != sorted(ranks) or len(ranks) != len(set(ranks)):
+            return "section headers are out of order"
+        for position, card in sorted(self._cards.items()):
+            above = [section for top, section in headers if top < position]
+            if not above:
+                return "a card shows no header above it"
+            section = above[-1]
+            if isinstance(card, WeaponCard) and section is not ListSection.WEAPONS:
+                return "a weapon card is outside the weapons section"
+            if isinstance(card, SkillCard) and section is ListSection.WEAPONS:
+                return "a skill card is in the weapons section"
+        return None
 
     def _find(self, known: Mapping[int, object], position: int) -> int:
         """Return the known position within SAME_ROWS of the position, or the position."""

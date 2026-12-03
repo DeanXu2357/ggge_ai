@@ -204,7 +204,12 @@ class _ItemTexts:
         self.crops: dict[str, str] = {}
 
     def save(self, field: str, image: np.ndarray | None) -> None:
-        if self.texts.run_dir is None or image is None:
+        if image is None:
+            return
+        if image.size == 0:
+            log.warning("empty crop", extra={"item": self.name, "field": field})
+            return
+        if self.texts.run_dir is None:
             return
         path = Path(f"{self.texts.prefix}-{self.name}-{field}.png")
         cv2.imwrite(str(self.texts.run_dir / path), image)
@@ -214,7 +219,7 @@ class _ItemTexts:
         self.save(field, crop.image)
         if crop.none:
             return (NONE,)
-        if self.texts.reader is None:
+        if crop.image.size == 0 or self.texts.reader is None:
             return None
         for _ in range(TEXT_READS):
             lines = self.texts.reader.read(crop.image, kind)
