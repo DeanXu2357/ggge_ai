@@ -38,8 +38,6 @@ class TerrainSurvey:
     """
 
     MAX_TRIES: ClassVar[int] = 2
-    # The survey ends after this number of swipes in a row without a new terrain.
-    MAX_IDLE_SWIPES: ClassVar[int] = 5
     # The terrain box is 211 px wide for three icons, and its top is 92 px above the tip of
     # the triangle. The tip is 4 px above the top edge of the cell ('tap_mark.py'). The ruled
     # frame map20261112-25 has its top edge at row 99 and shows the whole box. The frames -13
@@ -67,7 +65,6 @@ class TerrainSurvey:
         default_factory=lambda: dict[MapCell, Move](), init=False
     )
     _approaches: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
-    _idle_swipes: int = field(default=0, init=False)
 
     def empty_cells(self) -> set[MapCell]:
         """Return the empty cells that still need a terrain box."""
@@ -83,16 +80,6 @@ class TerrainSurvey:
             return
         self.boxes[cell] = terrains
         self.unread.pop(cell, None)
-        self.progress()
-
-    def progress(self) -> None:
-        self._idle_swipes = 0
-
-    def swiped(self) -> None:
-        self._idle_swipes += 1
-
-    def exhausted(self) -> bool:
-        return self._idle_swipes >= self.MAX_IDLE_SWIPES
 
     def fail(self, cell: MapCell, reason: str, shift: Move | None, frame_seq: int) -> None:
         """Count a failed try of an empty cell with the view at 'shift'."""
@@ -112,9 +99,6 @@ class TerrainSurvey:
         )
         if self._tries[cell] >= self.MAX_TRIES:
             self.give_up((cell,), reason)
-
-    def give_up_remaining(self) -> None:
-        self.give_up(self.empty_cells(), f"no new terrain after {self.MAX_IDLE_SWIPES} swipes")
 
     def give_up(self, cells: Iterable[MapCell], reason: str) -> None:
         for cell in sorted(cells):

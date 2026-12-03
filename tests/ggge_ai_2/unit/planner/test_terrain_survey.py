@@ -393,18 +393,22 @@ def test_a_view_without_a_known_place_gets_no_tap() -> None:
     assert isinstance(first_tap(survey({(3, 0)}), lost), SwipeMap)
 
 
-def test_swipes_without_a_new_terrain_end_the_survey_with_the_reasons() -> None:
-    plan = survey({(0, 0), (3, 0)})
-    lost = replace(reading(borders=frozenset()), cells={(0, 0): CellReading.EMPTY})
+def test_swipes_without_a_new_terrain_keep_searching_for_remaining_cells() -> None:
+    plan = survey({(0, 0), (1, 0)})
+    view_right = reading(origin=(3, 0), borders=frozenset(Edge) - {Edge.LEFT})
     senses: list[Sensed] = []
-    actions: list[MapSyncAction] = []
-    for at in range(1, 7):
-        senses.append(sensed(at, lost))
-        actions.append(plan.decide(belief(*senses)))
+    swipes = 0
+    for at in range(1, 20):
+        senses.append(sensed(at, view_right))
+        action = plan.decide(belief(*senses))
+        if isinstance(action, SwipeMap):
+            swipes += 1
+        if swipes >= 6:
+            break
 
-    assert [type(action) for action in actions] == [SwipeMap] * 5 + [SurveyDone]
-    assert plan.terrain_unread.keys() == {(0, 0), (3, 0)}
-    assert plan.finished()
+    assert swipes >= 6
+    assert plan.terrain_unread == {}
+    assert not plan.finished()
 
 
 def test_after_a_tap_on_a_unit_the_place_of_the_view_is_found_again() -> None:
@@ -450,39 +454,6 @@ def test_with_nothing_tappable_in_view_the_planner_swipes_toward_the_nearest_gap
 
     assert isinstance(swipe, SwipeMap)
     assert swipe.end[0] > swipe.start[0]
-    assert plan._terrain is not None
-    assert plan._terrain._idle_swipes == 1
-
-
-def test_swiping_toward_a_nearer_unit_does_not_count_as_an_idle_terrain_swipe() -> None:
-    # From view x=3..5 (centre (4, 1)), ENEMY (1, 1) is distance 3 while empty (0, 3) is 6.
-    view_right = reading(origin=(3, 0), borders=frozenset(Edge) - {Edge.LEFT})
-    plan = survey({(0, 3)}, unvisited={ENEMY})
-    first = first_tap(plan, view_right)
-    assert isinstance(first, TapEmpty)
-    after = replace(view_right, tap_mark=box(first.cell))
-    swipe = plan.decide(belief(sensed(1, view_right), sensed(2, after)))
-
-    assert isinstance(swipe, SwipeMap)
-    assert plan._terrain is not None
-    assert plan._terrain._idle_swipes == 0
-
-
-def test_exhausted_terrain_swipes_give_up_empty_cells_but_keep_visiting_pending_units() -> None:
-    view_right = reading(origin=(3, 0), borders=frozenset(Edge) - {Edge.LEFT})
-    plan = survey({(2, 1)}, unvisited={ENEMY})
-    senses: list[Sensed] = []
-    actions: list[MapSyncAction] = []
-    for at in range(1, 20):
-        senses.append(sensed(at, view_right))
-        action = plan.decide(belief(*senses))
-        actions.append(action)
-        if plan.terrain_unread:
-            break
-
-    assert (2, 1) in plan.terrain_unread
-    assert not plan.finished()
-    assert not isinstance(actions[-1], SurveyDone)
 
 
 def test_after_the_map_is_finished_the_planner_joins_no_view() -> None:

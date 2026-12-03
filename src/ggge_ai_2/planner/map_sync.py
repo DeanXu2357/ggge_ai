@@ -460,10 +460,6 @@ class MapSyncPlanner:
             return Wait()
         latest = current.map
         if judgment.current is None:
-            if self._terrain is not None and self._terrain.exhausted():
-                self._terrain.give_up_remaining()
-                if self.finished():
-                    return SurveyDone(judgment)
             if self._last_drag is None and self._terrain is None:
                 return Wait()
             jitter = self.SWIPE_JITTER
@@ -472,7 +468,7 @@ class MapSyncPlanner:
                 -last[0] + self.rng.randint(-jitter, jitter),
                 -last[1] + self.rng.randint(-jitter, jitter),
             )
-            return self._swipe(latest, back, for_terrain=self._units_done())
+            return self._swipe(latest, back)
         shift = shift_to_map(judgment.current, latest.cells)
         if _map_finished(judgment):
             return self._harvest_step(judgment, latest, shift, belief, current)
@@ -566,9 +562,7 @@ class MapSyncPlanner:
         self._pending_tap = _Tap(cell, self._taps, frame_seq, map_cell, for_terrain)
         return TapEmpty(cell)
 
-    def _travel(
-        self, latest: MapReading, move: Move, frame_seq: int, for_terrain: bool = False
-    ) -> TapEmpty | SwipeMap:
+    def _travel(self, latest: MapReading, move: Move, frame_seq: int) -> TapEmpty | SwipeMap | Wait:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
         mark = None if self._live_tap is None else latest.tap_mark
@@ -582,7 +576,7 @@ class MapSyncPlanner:
                 return self._tap_empty(cell, frame_seq, False)
         self._tapped_before_swipe = False
         drag = (-move[0] * CELL_PIXELS, -move[1] * CELL_PIXELS)
-        return self._swipe(latest, drag, for_terrain=for_terrain)
+        return self._swipe(latest, drag)
 
     def _harvest_step(
         self,
@@ -635,10 +629,6 @@ class MapSyncPlanner:
                 self._start_active(anchor, True, current, self.ALLY_TAP_DEADLINE)
                 return TapAlly(unit.pos)
             return TapEnemy(unit.pos)
-        if terrain.exhausted():
-            terrain.give_up_remaining()
-            if self.finished():
-                return SurveyDone(judgment)
         unit_targets = {anchor for anchor, _ in pending.values()}
         candidates = sorted(
             unit_targets | terrain.empty_cells(),
@@ -666,19 +656,18 @@ class MapSyncPlanner:
             move = (0, -1)
         else:
             move = move_toward(judgment.current, [target]) or (self.rng.choice((-2, 2)), 0)
-        travel = self._travel(latest, move, current.still.frame_seq, for_terrain=True)
-        if isinstance(travel, SwipeMap) and target in judgment.current:
+        travel = self._travel(latest, move, current.still.frame_seq)
+        if not isinstance(travel, TapEmpty) and target in judgment.current:
             terrain.approached(target)
         return travel
 
-    def _swipe(
-        self, latest: MapReading, drag: tuple[int, int], for_terrain: bool = False
-    ) -> SwipeMap:
+    def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap | Wait:
         swipe = swipe_map(latest, drag)
+        if swipe is None:
+            log.warning("no valid map swipe", extra={"drag": drag})
+            return Wait()
         self._last_drag = (swipe.end[0] - swipe.start[0], swipe.end[1] - swipe.start[1])
         self._places = {}
-        if self._terrain is not None and for_terrain:
-            self._terrain.swiped()
         return swipe
 
 
