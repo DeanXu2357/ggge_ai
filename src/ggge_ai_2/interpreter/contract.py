@@ -483,6 +483,8 @@ class SeenCombinationInfo:
     modifier_effects: SeenModifierEffects | None
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
+    # True when the frame reading is unreliable and should not be adopted.
+    low_confidence: bool = False
 
 
 @dataclass(frozen=True)

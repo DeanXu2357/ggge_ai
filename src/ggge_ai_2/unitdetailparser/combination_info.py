@@ -84,18 +84,25 @@ ICON_SHARE = 0.02
 ICON_ROWS = 50
 GREEN_HUE = (40, 85)
 GREEN_SATURATION = 90
+TAG_SECTIONS = frozenset({CombinationSection.MECH_TAGS, CombinationSection.PILOT_TAGS})
+ITEM_SECTIONS = TAG_SECTIONS | frozenset(
+    {CombinationSection.MECH_SERIES, CombinationSection.PILOT_SERIES}
+)
 
 
 def read_combination_info(image: np.ndarray, dx: int = 0) -> CombinationInfo:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     view = gray[LIST_TOP:LIST_BOTTOM, VIEW_COLUMNS[0] + dx : VIEW_COLUMNS[1] + dx]
     headers = _headers(image, gray, dx)
+    tags = _tags(image, gray, dx)
+    series = _series(image, dx)
     return CombinationInfo(
         headers,
-        _tags(image, gray, dx),
-        _series(image, dx),
+        tags,
+        series,
         _modifier_effects(image, headers, dx),
         np.ascontiguousarray(view),
+        _low_confidence(image, headers, tags, series, dx),
     )
 
 
@@ -228,3 +235,28 @@ def _modifier_effects(
     if runs(ink.mean(axis=1) > ICON_SHARE, ICON_ROWS):
         return ModifierEffects(ModifierEffectState.PRESENT, section)
     return None
+
+
+def _low_confidence(
+    image: np.ndarray,
+    headers: tuple[CombinationHeader, ...],
+    tags: tuple[CombinationTag, ...],
+    series: tuple[CombinationSeries, ...],
+    dx: int,
+) -> bool:
+    """Return True when a section framed by two headers shows neither items nor '無', or both."""
+    ordered = sorted(headers, key=lambda header: header.top)
+    for index in range(len(ordered) - 1):
+        header, following = ordered[index], ordered[index + 1]
+        if header.section not in ITEM_SECTIONS:
+            continue
+        start = header.top + MODIFIER_ROWS[0]
+        end = following.top + MODIFIER_ROWS[1]
+        if end <= start:
+            continue
+        items = tags if header.section in TAG_SECTIONS else series
+        has_items = any(header.top < item.top < following.top for item in items)
+        has_none = shows_none(image[start:end, NONE_COLUMNS[0] + dx : NONE_COLUMNS[1] + dx])
+        if has_items == has_none:
+            return True
+    return False

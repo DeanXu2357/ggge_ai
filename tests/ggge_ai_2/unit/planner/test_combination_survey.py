@@ -43,6 +43,7 @@ def frame(
     series: tuple[tuple[int, int], ...] = SERIES,
     mark: bool | None = False,
     effects: ModifierEffects | None = NO_EFFECT,
+    low_confidence: bool = False,
 ) -> CombinationInfo:
     """Return what a frame shows of the whole list at this scroll."""
 
@@ -55,6 +56,7 @@ def frame(
         tuple(CombinationSeries(t - offset, c, crop()) for t, c in series if shown(t, 158)),
         effects if offset == 0 else None,
         CONTENT[offset : offset + HEIGHT].copy(),
+        low_confidence,
     )
 
 
@@ -150,11 +152,40 @@ def test_a_short_row_above_another_row_leaves_the_tab_unread() -> None:
     assert survey.failure == "mech_tags misses an item"
 
 
-def test_an_empty_section_is_not_read_as_no_series() -> None:
-    survey = run(*(frame(offset, series=SERIES[:2]) for offset in (0, 290, 400)))
+def test_a_confident_empty_section_returns_empty_tuple() -> None:
+    survey = run(*(frame(offset, tags=TAGS[:4]) for offset in (0, 290, 400)))
 
+    found = result(survey)
+    assert found.pilot_tags == ()
+    assert [(tag.top, tag.column) for tag in found.mech_tags] == list(TAGS[:4])
+
+
+def test_a_low_confidence_frame_is_ignored_and_collection_continues() -> None:
+    # Frame at offset 290 has low_confidence and a conflicting mark; it must not be adopted.
+    survey = run(
+        frame(0),
+        frame(290, mark=True, low_confidence=True),
+        frame(290),
+        frame(400),
+    )
+
+    found = result(survey)
+    assert [(tag.top, tag.column) for tag in found.mech_tags] == list(TAGS[:4])
+    assert all(tag.applied_bonus is False for tag in found.mech_tags)
+
+
+def test_repeated_low_confidence_frames_end_the_survey_unread() -> None:
+    survey = CombinationSurvey()
+    for seq in range(1, CombinationSurvey.MAX_LOW_CONFIDENCE):
+        survey.observe(frame(0, low_confidence=True), seq)
+        assert not survey.finished
+        assert survey.next() == Scroll()
+
+    survey.observe(frame(0, low_confidence=True), CombinationSurvey.MAX_LOW_CONFIDENCE)
+    assert survey.finished
+    assert survey.next() == ListDone()
     assert survey.result() is None
-    assert survey.failure == "pilot_series misses an item"
+    assert survey.failure == "low confidence combination info"
 
 
 def test_an_unread_modifier_effect_section_leaves_the_tab_unread() -> None:

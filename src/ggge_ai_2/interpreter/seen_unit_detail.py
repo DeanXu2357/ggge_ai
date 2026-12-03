@@ -290,6 +290,7 @@ def _combination_info(
         if effects is None
         else SeenModifierEffects(SeenModifierEffectState(effects.state.value), effects.image),
         view=info.view,
+        low_confidence=info.low_confidence,
     )
 
 

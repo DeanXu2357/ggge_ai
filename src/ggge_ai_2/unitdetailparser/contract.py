@@ -380,6 +380,8 @@ class CombinationInfo:
     modifier_effects: ModifierEffects | None
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
+    # True when a completely visible section shows neither items nor '無', or both.
+    low_confidence: bool = False
 
 
 @dataclass(frozen=True)
