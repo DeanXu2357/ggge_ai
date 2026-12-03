@@ -2,11 +2,20 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pytest
 
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock, WeaponSkillList
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
+from ggge_ai_2.unitdetailparser.weapon_list import (
+    CARD,
+    DESCRIPTION,
+    LIST_TOP,
+    PANEL,
+    SHADOW,
+    read_weapon_skill_list,
+)
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
 RULED = [case for case in cases() if case.weapon_skill_list is not None]
@@ -87,3 +96,38 @@ def test_the_view_of_two_frames_gives_the_scroll_between_them() -> None:
 
     assert first.view.shape == second.view.shape
     assert first.view.ndim == 2
+
+
+def _synthetic_list_frame() -> np.ndarray:
+    image = np.full((1080, 2340, 3), PANEL, dtype=np.uint8)
+    return image
+
+
+def _draw_skill_card(image: np.ndarray, top: int, bottom: int) -> None:
+    top_clip = max(LIST_TOP, top)
+    image[top_clip : bottom + 1, 788:2025] = CARD
+    desc_top = max(LIST_TOP, top + DESCRIPTION[1])
+    if desc_top < bottom + DESCRIPTION[3]:
+        image[desc_top : bottom + DESCRIPTION[3], DESCRIPTION[0] : DESCRIPTION[2]] = PANEL
+    image[bottom + 1 : bottom + 6, 788:2025] = SHADOW
+
+
+def test_a_cut_skill_card_at_the_list_top_is_not_read_as_a_whole_card() -> None:
+    image = _synthetic_list_frame()
+    _draw_skill_card(image, top=81, bottom=428)
+    _draw_skill_card(image, top=500, bottom=718)
+
+    listing = read_weapon_skill_list(image, [])
+
+    assert [(card.top, card.bottom) for card in listing.skills] == [(500, 718)]
+    assert listing.skills[0].description.image.shape[0] > 0
+
+
+def test_a_narrow_bright_tail_below_a_card_does_not_extend_its_bottom() -> None:
+    image = _synthetic_list_frame()
+    _draw_skill_card(image, top=372, bottom=528)
+    image[529:542, 1428:1444] = CARD
+
+    listing = read_weapon_skill_list(image, [])
+
+    assert [(card.top, card.bottom) for card in listing.skills] == [(372, 528)]

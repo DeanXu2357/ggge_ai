@@ -33,14 +33,20 @@ BAND = (817, 1997)
 PANEL = (214, 199, 193)
 CARD = (233, 225, 220)
 SHADOW = (181, 165, 158)
-# A row is a panel row, a card row or a shadow row when this share of the band has the color.
-PANEL_SHARE = 0.85
+# A row is a card row or a shadow row when this share of the band has the color.
 CARD_SHARE = 0.5
 SHADOW_SHARE = 0.7
 PANEL_TOLERANCE = 18
 CARD_TOLERANCE = 20
 SHADOW_TOLERANCE = 30
-SHADOW_ROWS = 3
+# The outer card frame is brighter than both the list background and the card shadow, so
+# thresholding isolates each card as one 2D component even across a skill description box.
+CARD_COLUMNS = (780, 2035)
+CARD_BRIGHT = 215
+CARD_MIN_WIDTH = 1000
+CARD_MIN_HEIGHT = 100
+CARD_EDGE_SHARE = 0.5
+BORDER_ROWS = 2
 # The blue bar at the left of a header, and the blue bar at the right of a weapon card.
 HEADER_BAR_X = 790
 WEAPON_BAR = (2012, 2020)
@@ -80,17 +86,16 @@ LEVEL_GAP = 12
 
 
 def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> WeaponSkillList:
-    rows = _Rows(image, dx)
     headers = _headers(image, dx)
     weapons: list[WeaponCard] = []
     skills: list[SkillCard] = []
-    for top, bottom in _whole_cards(rows, headers):
+    for top, bottom in _whole_cards(image, dx):
         if _is_weapon(image, top, bottom, dx):
             weapons.append(_weapon(image, top, bottom, dx, unmatched))
         else:
             skills.append(_skill(image, top, bottom, dx, unmatched))
     return WeaponSkillList(
-        headers=tuple(header for header, _ in headers),
+        headers=tuple(headers),
         weapons=tuple(weapons),
         skills=tuple(skills),
         view=_view(image, dx),
@@ -99,14 +104,6 @@ def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0)
 
 def share(band: np.ndarray, color: tuple[int, int, int], tolerance: int) -> np.ndarray:
     return (np.abs(band - np.array(color)).sum(axis=2) <= tolerance).mean(axis=1)
-
-
-class _Rows:
-    def __init__(self, image: np.ndarray, dx: int) -> None:
-        band = image[LIST_TOP:LIST_BOTTOM, BAND[0] + dx : BAND[1] + dx].astype(np.int32)
-        self.panel = share(band, PANEL, PANEL_TOLERANCE) > PANEL_SHARE
-        self.card = share(band, CARD, CARD_TOLERANCE) > CARD_SHARE
-        self.shadow = share(band, SHADOW, SHADOW_TOLERANCE) > SHADOW_SHARE
 
 
 def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[int, int]]:
@@ -123,13 +120,13 @@ def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[
     return found
 
 
-def _headers(image: np.ndarray, dx: int) -> list[tuple[ListHeader, int]]:
-    """Return each whole header with the last row of its bar."""
+def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
+    """Return each whole header in the list area."""
     column = image[LIST_TOP:LIST_BOTTOM, HEADER_BAR_X + dx].astype(np.int32)
     bar = (column[:, 0] - column[:, 2] > BLUE_LEAD) & (column[:, 0] > 150)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    found: list[tuple[ListHeader, int]] = []
-    for top, last in runs(bar, HEADER_BAR_ROWS):
+    found: list[ListHeader] = []
+    for top, _ in runs(bar, HEADER_BAR_ROWS):
         left, up, right, down = HEADER_BOX
         x = HEADER_BAR_X + dx
         patch = gray[top + up : top + down, x + left : x + right]
@@ -141,42 +138,38 @@ def _headers(image: np.ndarray, dx: int) -> list[tuple[ListHeader, int]]:
             key=lambda item: item[1],
         )
         if score >= HEADER_SCORE:
-            found.append((ListHeader(section, top), last))
+            found.append(ListHeader(section, top))
     return found
 
 
-def _whole_cards(rows: _Rows, headers: Sequence[tuple[ListHeader, int]]) -> list[tuple[int, int]]:
-    """Return the first and the last row of each card that the frame shows whole.
-
-    The bottom of a card is the row above its shadow. Its top is the first card row after
-    the shadow of the card above, after a header, or after panel rows at the list top.
-    """
-    bounds = sorted(
-        [(first, last, True) for first, last in runs(rows.shadow, SHADOW_ROWS)]
-        + [(header.top, last, False) for header, last in headers]
-    )
+def _whole_cards(image: np.ndarray, dx: int) -> list[tuple[int, int]]:
+    """Return the first and the last row of each card that the frame shows whole."""
+    left = max(0, CARD_COLUMNS[0] + dx)
+    right = min(image.shape[1], CARD_COLUMNS[1] + dx)
+    gray = cv2.cvtColor(image[LIST_TOP:LIST_BOTTOM, left:right], cv2.COLOR_BGR2GRAY)
+    bright = (gray >= CARD_BRIGHT).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(bright, connectivity=8)
     cards: list[tuple[int, int]] = []
-    start = LIST_TOP
-    # The top of the first card shows when panel rows stand between the list top and it.
-    seen = False
-    for first, last, is_shadow in bounds:
-        if is_shadow:
-            top = _first_card_row(rows, start, first)
-            if top is not None and (seen or _panel_above(rows, top)):
-                cards.append((top, first - 1))
-        start, seen = last + 1, True
-    return cards
-
-
-def _first_card_row(rows: _Rows, start: int, stop: int) -> int | None:
-    for row in range(start, stop):
-        if rows.card[row - LIST_TOP]:
-            return row
-    return None
-
-
-def _panel_above(rows: _Rows, top: int) -> bool:
-    return bool(rows.panel[: top - LIST_TOP].sum() >= SHADOW_ROWS)
+    height = gray.shape[0]
+    for label in range(1, count):
+        x = int(stats[label, cv2.CC_STAT_LEFT])
+        y = int(stats[label, cv2.CC_STAT_TOP])
+        w = int(stats[label, cv2.CC_STAT_WIDTH])
+        h = int(stats[label, cv2.CC_STAT_HEIGHT])
+        if w < CARD_MIN_WIDTH or h < CARD_MIN_HEIGHT:
+            continue
+        if y <= BORDER_ROWS or y + h >= height - BORDER_ROWS:
+            continue
+        # A tap effect can leave a narrow bright tail past the card edge.
+        component = labels[y : y + h, x : x + w] == label
+        edge_rows = np.nonzero(component.mean(axis=1) >= CARD_EDGE_SHARE)[0]
+        if edge_rows.size == 0:
+            continue
+        top = LIST_TOP + y + int(edge_rows[0])
+        bottom = LIST_TOP + y + int(edge_rows[-1])
+        if bottom - top + 1 >= CARD_MIN_HEIGHT:
+            cards.append((top, bottom))
+    return sorted(cards)
 
 
 def _is_weapon(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
