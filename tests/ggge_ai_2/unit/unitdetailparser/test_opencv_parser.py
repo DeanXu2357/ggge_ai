@@ -7,6 +7,8 @@ from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser import glyphs
 from ggge_ai_2.unitdetailparser.contract import BlocksNotShown, ReadingBlock
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
+from ggge_ai_2.unitdetailparser.shown import block_shifts
+from ggge_ai_2.unitdetailparser.tabs import MECH_LEVEL
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
 RULED = [case for case in cases() if case.unit_detail is not None]
@@ -91,3 +93,31 @@ def test_the_frames_of_other_pages_show_no_block() -> None:
         with pytest.raises(BlocksNotShown) as raised:
             OpenCvUnitDetailParser().parse(_frame(case), blocks)
         assert raised.value.blocks == blocks, case.id
+
+
+def test_card_level_ignores_white_portrait_highlight_at_left_edge() -> None:
+    tab = next(
+        case
+        for case in RULED
+        if case.unit_detail is not None
+        and isinstance(mech := case.unit_detail.get("mech_parameters"), dict)
+        and isinstance(mech.get("level"), int)
+    )
+    assert tab.unit_detail is not None
+    mech = tab.unit_detail["mech_parameters"]
+    assert isinstance(mech, dict)
+    expected_level = mech["level"]
+    image = load_image(tab).copy()
+    shifts, _ = block_shifts(image, frozenset({ReadingBlock.MECH_PARAMETERS}))
+    dx = shifts[ReadingBlock.MECH_PARAMETERS]
+    left, top, _, bottom = MECH_LEVEL
+    # Simulate a bright white mech armor highlight leaking into the left edge of MECH_LEVEL.
+    image[top + 8 : bottom - 2, left + dx : left + dx + 17] = (255, 255, 255)
+
+    reading = OpenCvUnitDetailParser().parse(
+        Frame(image, captured_at=0.0, seq=0), frozenset({ReadingBlock.MECH_PARAMETERS})
+    )
+
+    assert reading.unmatched == ()
+    assert reading.mech_parameters is not None
+    assert reading.mech_parameters.level == expected_level
