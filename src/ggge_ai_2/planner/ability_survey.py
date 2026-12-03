@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable
+from collections.abc import Hashable
 from dataclasses import dataclass, field, replace
-from typing import ClassVar, TypeVar
+from typing import ClassVar
 
-from ggge_ai_2.planner.ability_cards import ability_cards
 from ggge_ai_2.belief.contract import (
     AbilityCard,
     AbilityHeader,
@@ -14,7 +13,12 @@ from ggge_ai_2.belief.contract import (
     AbilitySection,
     AbilityTitle,
 )
-from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, ScrollAction
+from ggge_ai_2.planner.ability_cards import ability_cards
+from ggge_ai_2.planner.list_scroll import ScrollAction, SectionedScroll
+from ggge_ai_2.screenmodel.contract import ModelScreen
+from ggge_ai_2.screenmodel.screens import scroll_structure
+
+AbilityElement = AbilityTitle | AbilityPanel | AbilityIcon
 
 
 # The rows of each card are list rows: the frame row plus the scroll of the list.
@@ -25,7 +29,14 @@ class SurveyedAbilities:
     optional_parts: tuple[AbilityCard, ...]
 
 
-_Element = TypeVar("_Element", AbilityHeader, AbilityTitle, AbilityPanel, AbilityIcon)
+def _new_scroll() -> SectionedScroll[AbilitySection, AbilityElement]:
+    return SectionedScroll(
+        structure=scroll_structure(ModelScreen.UNIT_DETAIL_ABILITY),
+        section_type=AbilitySection,
+        same_rows=AbilitySurvey.SAME_ROWS,
+        header_conflict="one element reads in two ways",
+        item_conflict="one element reads in two ways",
+    )
 
 
 @dataclass
@@ -37,43 +48,37 @@ class AbilitySurvey:
 
     SAME_ROWS: ClassVar[int] = 6
 
-    _scroll: ListScroll = field(default_factory=ListScroll, init=False)
-    _failure: str | None = field(default=None, init=False)
-    _headers: dict[int, AbilityHeader] = field(
-        default_factory=lambda: dict[int, AbilityHeader](), init=False
-    )
-    _titles: dict[int, AbilityTitle] = field(
-        default_factory=lambda: dict[int, AbilityTitle](), init=False
-    )
-    _panels: dict[int, AbilityPanel] = field(
-        default_factory=lambda: dict[int, AbilityPanel](), init=False
-    )
-    _icons: dict[int, AbilityIcon] = field(
-        default_factory=lambda: dict[int, AbilityIcon](), init=False
+    _scroll: SectionedScroll[AbilitySection, AbilityElement] = field(
+        default_factory=_new_scroll, init=False
     )
     _none: set[AbilitySection] = field(default_factory=lambda: set[AbilitySection](), init=False)
 
     @property
     def finished(self) -> bool:
-        return self._scroll.finished or self._failure is not None
+        return self._scroll.finished
 
     @property
     def failure(self) -> str | None:
         """Why the list is unread, or None while the list is not unread."""
-        failure = self._failure or self._scroll.failure
+        failure = self._scroll.failure
         if failure is None and self._scroll.done and None in self._cards():
             return "a card shows no header above it"
         return failure
 
     def observe(self, listing: AbilityList, frame_seq: int) -> None:
-        if self._failure is not None:
-            return
-        at_top = any(h.section is AbilitySection.MECH_ABILITIES for h in listing.headers)
-        if self._scroll.observe(listing.view, at_top, frame_seq):
-            self._keep(listing)
+        if self._scroll.observe(
+            listing.slices,
+            listing.view,
+            frame_seq,
+            top_of=lambda element: element.top,
+            key_of=type,
+            shift_by=_shifted,
+            resolve=_merge_element,
+        ):
+            self._none.update(listing.none)
 
     def next(self) -> ScrollAction:
-        return ListDone() if self._failure is not None else self._scroll.next()
+        return self._scroll.next()
 
     def result(self) -> SurveyedAbilities | None:
         if self.failure is not None:
@@ -86,52 +91,28 @@ class AbilitySurvey:
         )
 
     def _cards(self) -> dict[AbilitySection | None, tuple[AbilityCard, ...]]:
-        def rows[T](known: dict[int, T]) -> list[T]:
-            return [element for _, element in sorted(known.items())]
-
-        return ability_cards(
-            rows(self._headers),
-            sorted(self._none),
-            rows(self._titles),
-            rows(self._panels),
-            rows(self._icons),
-        )
-
-    def _keep(self, listing: AbilityList) -> None:
-        self._none.update(listing.none)
-        kept = (
-            self._merge(self._headers, listing.headers, _same(lambda header: header.section))
-            and self._merge(self._titles, listing.titles, _merged_title)
-            and self._merge(self._panels, listing.panels, _same(_chip_kind))
-            and self._merge(self._icons, listing.icons, _same(lambda icon: None))
-        )
-        if not kept:
-            self._failure = "one element reads in two ways"
-
-    def _merge(
-        self,
-        known: dict[int, _Element],
-        seen: tuple[_Element, ...],
-        merged: Callable[[_Element, _Element], _Element | None],
-    ) -> bool:
-        """Keep each element by its list row. Return False when two readings disagree."""
-        for element in seen:
-            position = self._scroll.offset + element.top
-            match = next((top for top in known if abs(top - position) <= self.SAME_ROWS), None)
-            if match is None:
-                known[position] = _shifted(element, self._scroll.offset)
-                continue
-            both = merged(known[match], element)
-            if both is None:
-                return False
-            known[match] = both
-        return True
+        headers = [AbilityHeader(section, top) for top, section in self._scroll.headers()]
+        titles: list[AbilityTitle] = []
+        panels: list[AbilityPanel] = []
+        icons: list[AbilityIcon] = []
+        for _, _, element in self._scroll.records():
+            if isinstance(element, AbilityTitle):
+                titles.append(element)
+            elif isinstance(element, AbilityPanel):
+                panels.append(element)
+            else:
+                icons.append(element)
+        return ability_cards(headers, sorted(self._none), titles, panels, icons)
 
 
-def _same(
-    values: Callable[[_Element], Hashable],
-) -> Callable[[_Element, _Element], _Element | None]:
-    return lambda known, seen: known if values(known) == values(seen) else None
+def _merge_element(known: AbilityElement, seen: AbilityElement) -> AbilityElement | None:
+    if isinstance(known, AbilityTitle) and isinstance(seen, AbilityTitle):
+        return _merged_title(known, seen)
+    if isinstance(known, AbilityPanel) and isinstance(seen, AbilityPanel):
+        return known if _chip_kind(known) == _chip_kind(seen) else None
+    if isinstance(known, AbilityIcon) and isinstance(seen, AbilityIcon):
+        return known
+    return None
 
 
 def _merged_title(known: AbilityTitle, seen: AbilityTitle) -> AbilityTitle | None:
@@ -147,7 +128,5 @@ def _chip_kind(panel: AbilityPanel) -> Hashable:
     return None if panel.chip is None else (panel.chip.kind,)
 
 
-def _shifted(element: _Element, offset: int) -> _Element:
-    if isinstance(element, AbilityHeader):
-        return replace(element, top=element.top + offset)
+def _shifted(element: AbilityElement, offset: int) -> AbilityElement:
     return replace(element, top=element.top + offset, bottom=element.bottom + offset)

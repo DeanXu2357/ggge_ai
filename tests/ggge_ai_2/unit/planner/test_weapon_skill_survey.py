@@ -12,6 +12,7 @@ from ggge_ai_2.belief.contract import (
     WeaponCategory,
     WeaponInfo,
     WeaponSkillList,
+    slice_by_headers,
 )
 from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, Scroll, ScrollUp, list_shift
 from ggge_ai_2.planner.weapon_skill_survey import ListSurvey, TapCard
@@ -61,7 +62,12 @@ def listing(
     weapons: tuple[WeaponCard, ...] = (),
     skills: tuple[SkillCard, ...] = (),
 ) -> WeaponSkillList:
-    return WeaponSkillList(headers, weapons, skills, view(offset))
+    slices = slice_by_headers(
+        tuple((header.section, header.top) for header in headers),
+        (*weapons, *skills),
+        lambda card: card.top,
+    )
+    return WeaponSkillList(slices, view(offset))
 
 
 def test_the_shift_of_two_views_is_the_scroll_between_them() -> None:
@@ -221,7 +227,7 @@ def test_a_frame_that_registers_with_no_shift_leaves_the_list_unread() -> None:
     survey = ListSurvey()
     survey.observe(listing(0, (ListHeader(ListSection.WEAPONS, 243),)), 1)
     survey.next()
-    other = WeaponSkillList((), (), (), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8))
+    other = WeaponSkillList((), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8))
 
     survey.observe(other, 2)
 
@@ -273,9 +279,7 @@ def test_an_unread_list_tells_why() -> None:
     no_shift = ListSurvey()
     no_shift.observe(listing(0, (ListHeader(ListSection.WEAPONS, 243),)), 1)
     no_shift.next()
-    no_shift.observe(
-        WeaponSkillList((), (), (), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8)), 2
-    )
+    no_shift.observe(WeaponSkillList((), (RNG.random((HEIGHT, 300)) * 255).astype(np.uint8)), 2)
     conflict = ListSurvey()
     headers = (ListHeader(ListSection.WEAPONS, 243), ListHeader(ListSection.PILOT_SKILLS, 270))
     conflict.observe(listing(0, headers, (), (skill(293, 1, 5),)), 1)

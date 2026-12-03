@@ -3,10 +3,16 @@ from __future__ import annotations
 import numpy as np
 
 from ggge_ai_2.unitdetailparser.combination_info import (
+    ARROW,
+    ARROW_ROWS,
     NONE_COLUMNS,
     PANEL,
     SERIES_LEFT,
     SERIES_PITCH,
+    TAG_LEFT,
+    TAG_PATCH,
+    TAG_PITCH,
+    TAG_PLAIN,
     _low_confidence,
     read_combination_info,
 )
@@ -67,6 +73,43 @@ def _draw_none(image: np.ndarray, top: int) -> None:
     ink = none_template > 0
     patch = image[top : top + h, left : left + w]
     patch[ink] = (80, 80, 80)
+
+
+def _draw_tag_pill(image: np.ndarray, top: int, left: int, *, bonus: bool = False) -> None:
+    pill_color = (70, 200, 60) if bonus else TAG_PLAIN
+    image[top : top + 41, left : left + 408] = (140, 135, 130)
+    image[top + 2 : top + 39, left + 95 : left + 406] = pill_color
+    chip = templates("chip")["tag"]
+    ch, cw = chip.shape
+    patch_left = left + TAG_PATCH[0] + (TAG_PATCH[1] - TAG_PATCH[0] - cw) // 2
+    patch_top = top + (41 - ch) // 2
+    image[patch_top : patch_top + ch, patch_left : patch_left + cw] = np.repeat(
+        chip[..., None], 3, axis=2
+    )
+    if bonus:
+        # Draw a narrow green up-arrow bridging upward toward the tag above.
+        image[
+            top + ARROW_ROWS[0] : top,
+            left + ARROW[0] + 6 : left + ARROW[1] - 6,
+        ] = (50, 210, 50)
+
+
+def test_tags_adapt_to_horizontal_shift_and_separate_stacked_bonus_arrow() -> None:
+    image = _frame()
+    shift = 12
+    _draw_tag_pill(image, top=440, left=TAG_LEFT + shift, bonus=False)
+    # Stacked 13 px below so the 14 px green up-arrow touches the bottom of the upper tag.
+    _draw_tag_pill(image, top=493, left=TAG_LEFT + shift, bonus=True)
+    _draw_tag_pill(image, top=440, left=TAG_LEFT + TAG_PITCH + shift, bonus=False)
+
+    info = read_combination_info(image)
+
+    assert [(tag.column, tag.applied_bonus) for tag in info.tags] == [
+        (0, False),
+        (1, False),
+        (0, True),
+    ]
+    assert [tag.top for tag in info.tags] == [440, 440, 493]
 
 
 def test_low_confidence_accepts_explicit_none_and_flags_blank_or_conflict() -> None:

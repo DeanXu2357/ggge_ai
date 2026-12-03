@@ -12,6 +12,7 @@ from ggge_ai_2.unitdetailparser.contract import (
     ModifierEffects,
     ModifierEffectState,
     TextImage,
+    slice_by_headers,
 )
 from ggge_ai_2.unitdetailparser.glyphs import similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_info import shows_none
@@ -37,13 +38,16 @@ SEARCH = 4
 # The mech header and the pilot header of one word differ only in the icon, and one scores
 # up to 0.81 on the template of the other. The right template scores at least 0.97.
 HEADER_SCORE = 0.9
-# The left edge of each tag. The other places of a tag are offsets from its left edge or from
-# its top row.
-TAG_COLUMNS = (790, 1210, 1628)
-TAG_LABEL = (35, 94)
+# Each tag pill is a ~408 x 41 box standing on the list background. A horizontal opening
+# wider than the green up-arrow (~33 px) separates stacked tags when a bonus arrow touches
+# the tag above it, while preserving the full pill body.
+TAG_LEFT = 788
+TAG_PITCH = 418
+TAG_COLUMNS = 3
 TAG_ROWS = 34
-TAG_LABEL_SATURATION = 60
-TAG_LABEL_SHARE = 0.3
+TAG_WIDTH_RANGE = (380, 435)
+TAG_HEIGHT_RANGE = (34, 48)
+TAG_OPEN_WIDTH = 50
 TAG_PATCH = (20, 110)
 TAG_PATCH_ROWS = 8
 # A whole tag scores at least 0.91. A tag that a tap effect covers scores at most 0.60.
@@ -65,13 +69,13 @@ ARROW_PIXELS = 80
 # Each series card is a ~260 x 158 logo box standing on the list background. Thresholding
 # pixels that differ from the background isolates each card as one 2D component even when
 # light artwork near the inner edge matches the background color.
-SERIES_BAND = (780, 2035)
+CONTENT_BAND = (780, 2035)
 SERIES_LEFT = 787
 SERIES_PITCH = 276
 SERIES_COLUMNS = 4
 SERIES_WIDTH_RANGE = (235, 290)
 SERIES_HEIGHT_RANGE = (145, 172)
-SERIES_BORDER_ROWS = 2
+BORDER_ROWS = 2
 PANEL_DISTANCE = 30
 # The section of '修正效果' is from under its header to above the header of the mech tags.
 MODIFIER_ROWS = (30, -6)
@@ -94,16 +98,28 @@ def read_combination_info(image: np.ndarray, dx: int = 0) -> CombinationInfo:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     view = gray[LIST_TOP:LIST_BOTTOM, VIEW_COLUMNS[0] + dx : VIEW_COLUMNS[1] + dx]
     headers = _headers(image, gray, dx)
-    tags = _tags(image, gray, dx)
-    series = _series(image, dx)
+    band_left, mask = _foreground_mask(image, dx)
+    tags = _tags(image, gray, band_left, mask, dx)
+    series = _series(image, band_left, mask, dx)
+    items: tuple[CombinationTag | CombinationSeries, ...] = (*tags, *series)
     return CombinationInfo(
-        headers,
-        tags,
-        series,
+        slice_by_headers(
+            [(header.section, header.top) for header in headers],
+            items,
+            lambda item: item.top,
+        ),
         _modifier_effects(image, headers, dx),
         np.ascontiguousarray(view),
         _low_confidence(image, headers, tags, series, dx),
     )
+
+
+def _foreground_mask(image: np.ndarray, dx: int) -> tuple[int, np.ndarray]:
+    left = max(0, CONTENT_BAND[0] + dx)
+    right = min(image.shape[1], CONTENT_BAND[1] + dx)
+    area = image[LIST_TOP:LIST_BOTTOM, left:right].astype(np.int32)
+    mask = (np.abs(area - np.array(PANEL)).sum(axis=2) > PANEL_DISTANCE).astype(np.uint8)
+    return left, mask
 
 
 def _headers(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationHeader, ...]:
@@ -132,22 +148,39 @@ def _headers(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationH
     return tuple(found)
 
 
-def _tags(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationTag, ...]:
+def _tags(
+    image: np.ndarray, gray: np.ndarray, band_left: int, mask: np.ndarray, dx: int
+) -> tuple[CombinationTag, ...]:
+    opened = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((1, TAG_OPEN_WIDTH), np.uint8))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(opened, connectivity=8)
+    height = mask.shape[0]
     found: list[CombinationTag] = []
-    for column, start in enumerate(TAG_COLUMNS):
-        left = start + dx
-        label = image[LIST_TOP:LIST_BOTTOM, left + TAG_LABEL[0] : left + TAG_LABEL[1]]
-        saturation = label.max(axis=2).astype(np.int32) - label.min(axis=2)
-        rows = (saturation > TAG_LABEL_SATURATION).mean(axis=1) > TAG_LABEL_SHARE
-        for top, bottom in runs(rows, TAG_ROWS):
-            if not _is_tag(gray, left, top, bottom):
-                continue
-            text = image[top : bottom + 1, left + TAG_TEXT[0] : left + TAG_TEXT[1]]
-            found.append(
-                CombinationTag(
-                    top, column, TextImage(text.copy()), _applied_bonus(image, left, top, bottom)
-                )
+    for index in range(1, count):
+        x = int(stats[index, cv2.CC_STAT_LEFT])
+        y = int(stats[index, cv2.CC_STAT_TOP])
+        w = int(stats[index, cv2.CC_STAT_WIDTH])
+        h = int(stats[index, cv2.CC_STAT_HEIGHT])
+        if y <= BORDER_ROWS or y + h >= height - BORDER_ROWS:
+            continue
+        if not (
+            TAG_WIDTH_RANGE[0] <= w <= TAG_WIDTH_RANGE[1]
+            and TAG_HEIGHT_RANGE[0] <= h <= TAG_HEIGHT_RANGE[1]
+        ):
+            continue
+        left = band_left + x
+        column = round((left - (TAG_LEFT + dx)) / TAG_PITCH)
+        if not 0 <= column < TAG_COLUMNS:
+            continue
+        top = LIST_TOP + y
+        bottom = top + h - 1
+        if not _is_tag(gray, left, top, bottom):
+            continue
+        text = image[top : bottom + 1, left + TAG_TEXT[0] : left + TAG_TEXT[1]]
+        found.append(
+            CombinationTag(
+                top, column, TextImage(text.copy()), _applied_bonus(image, left, top, bottom)
             )
+        )
     return tuple(_reading_order(found))
 
 
@@ -188,27 +221,25 @@ def _green(area: np.ndarray) -> np.ndarray:
     return hue & (hsv[..., 1] > GREEN_SATURATION)
 
 
-def _series(image: np.ndarray, dx: int) -> tuple[CombinationSeries, ...]:
-    left = max(0, SERIES_BAND[0] + dx)
-    right = min(image.shape[1], SERIES_BAND[1] + dx)
-    area = image[LIST_TOP:LIST_BOTTOM, left:right].astype(np.int32)
-    mask = (np.abs(area - np.array(PANEL)).sum(axis=2) > PANEL_DISTANCE).astype(np.uint8)
+def _series(
+    image: np.ndarray, band_left: int, mask: np.ndarray, dx: int
+) -> tuple[CombinationSeries, ...]:
     count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    height = area.shape[0]
+    height = mask.shape[0]
     found: list[CombinationSeries] = []
     for index in range(1, count):
         x = int(stats[index, cv2.CC_STAT_LEFT])
         y = int(stats[index, cv2.CC_STAT_TOP])
         w = int(stats[index, cv2.CC_STAT_WIDTH])
         h = int(stats[index, cv2.CC_STAT_HEIGHT])
-        if y <= SERIES_BORDER_ROWS or y + h >= height - SERIES_BORDER_ROWS:
+        if y <= BORDER_ROWS or y + h >= height - BORDER_ROWS:
             continue
         if not (
             SERIES_WIDTH_RANGE[0] <= w <= SERIES_WIDTH_RANGE[1]
             and SERIES_HEIGHT_RANGE[0] <= h <= SERIES_HEIGHT_RANGE[1]
         ):
             continue
-        card_left = left + x
+        card_left = band_left + x
         column = round((card_left - (SERIES_LEFT + dx)) / SERIES_PITCH)
         if not 0 <= column < SERIES_COLUMNS:
             continue

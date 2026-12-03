@@ -119,6 +119,15 @@ class MapRequest:
 
 
 @dataclass(frozen=True)
+class ScrollStructure:
+    """The ordered sections of a scrollable list on one screen."""
+
+    sections: tuple[str, ...]
+    # Sections whose header must appear on a complete survey of the list.
+    required: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ScreenJudgment:
     screen: ModelScreen | None
     matched: frozenset[ModelScreen]
@@ -129,6 +138,7 @@ class ScreenJudgment:
     occlusion: tuple[Rect, ...]
     map: MapRequest | None
     reading_blocks: frozenset[ModelReadingBlock]
+    scroll: ScrollStructure | None = None
 
 
 class ScreenModel(Protocol):

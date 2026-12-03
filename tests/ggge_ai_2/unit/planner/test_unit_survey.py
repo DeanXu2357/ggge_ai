@@ -5,16 +5,13 @@ from dataclasses import replace
 import numpy as np
 
 from ggge_ai_2.belief.contract import (
-    AbilityHeader,
     AbilityList,
     AbilitySection,
-    CombinationHeader,
     CombinationInfo,
     CombinationSection,
     CombinationSeries,
     CombinationTag,
     FactionLabel,
-    ListHeader,
     ListSection,
     MapReading,
     MechCondition,
@@ -30,6 +27,7 @@ from ggge_ai_2.belief.contract import (
     PilotPanel,
     PilotParameters,
     PilotState,
+    SectionSlice,
     Sensed,
     Terrain,
     TerrainAdaptability,
@@ -38,6 +36,7 @@ from ggge_ai_2.belief.contract import (
     UnitNames,
     UnitPanel,
     WeaponSkillList,
+    slice_by_headers,
 )
 from ggge_ai_2.planner.map_moves import (
     ABILITY_TAB,
@@ -88,7 +87,7 @@ def summary_page(
 
 
 def tab_page() -> UnitDetailReading:
-    weapons = WeaponSkillList((ListHeader(ListSection.WEAPONS, 243),), (), (), LIST_VIEW)
+    weapons = WeaponSkillList((SectionSlice(ListSection.WEAPONS, 243, ()),), LIST_VIEW)
     return UnitDetailReading(
         91016,
         None,
@@ -105,9 +104,7 @@ ABILITY_PAGE = UnitDetailReading(
     None,
     None,
     None,
-    ability_list=AbilityList(
-        (AbilityHeader(AbilitySection.MECH_ABILITIES, 10),), (), (), (), (), LIST_VIEW
-    ),
+    ability_list=AbilityList((SectionSlice(AbilitySection.MECH_ABILITIES, 10, ()),), (), LIST_VIEW),
 )
 
 COMBINATION_PAGE = UnitDetailReading(
@@ -117,23 +114,21 @@ COMBINATION_PAGE = UnitDetailReading(
     None,
     None,
     combination_info=CombinationInfo(
-        headers=tuple(
-            CombinationHeader(section, top)
-            for section, top in (
+        slices=slice_by_headers(
+            (
                 (CombinationSection.MODIFIER_EFFECTS, 230),
                 (CombinationSection.MECH_TAGS, 300),
                 (CombinationSection.PILOT_TAGS, 400),
                 (CombinationSection.MECH_SERIES, 500),
                 (CombinationSection.PILOT_SERIES, 700),
-            )
-        ),
-        tags=(
-            CombinationTag(340, 0, CROP, False),
-            CombinationTag(440, 0, CROP, True),
-        ),
-        series=(
-            CombinationSeries(540, 0, CROP),
-            CombinationSeries(740, 0, CROP),
+            ),
+            (
+                CombinationTag(340, 0, CROP, False),
+                CombinationTag(440, 0, CROP, True),
+                CombinationSeries(540, 0, CROP),
+                CombinationSeries(740, 0, CROP),
+            ),
+            lambda item: item.top,
         ),
         modifier_effects=ModifierEffects(ModifierEffectState.NONE, np.zeros((4, 4, 3), np.uint8)),
         view=LIST_VIEW,

@@ -104,7 +104,24 @@
         {"element": "unit_detail_tabs", "content": "state"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "combination_info"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "combination_info"],
+      "scroll": {
+        "sections": [
+          "modifier_effects",
+          "mech_tags",
+          "pilot_tags",
+          "mech_series",
+          "pilot_series",
+          "mech_properties"
+        ],
+        "required": [
+          "modifier_effects",
+          "mech_tags",
+          "pilot_tags",
+          "mech_series",
+          "pilot_series"
+        ]
+      }
     },
     {
       "screen": "unit_detail_action",
@@ -116,7 +133,10 @@
         {"element": "unit_detail_tabs", "content": "action"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "weapon_skill_list"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "weapon_skill_list"],
+      "scroll": {
+        "sections": ["weapons", "mech_skills", "pilot_skills"]
+      }
     },
     {
       "screen": "unit_detail_ability",
@@ -128,7 +148,10 @@
         {"element": "unit_detail_tabs", "content": "ability"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"],
+      "scroll": {
+        "sections": ["mech_abilities", "pilot_abilities", "optional_parts"]
+      }
     },
     {
       "screen": "unit_detail_state_roster",

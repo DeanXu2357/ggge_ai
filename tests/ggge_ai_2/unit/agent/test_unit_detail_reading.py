@@ -58,9 +58,14 @@ def _empty_reading(**blocks: object) -> parsed.UnitDetailReading:
 def test_the_weapon_skill_list_comes_back_whole_and_keeps_its_images() -> None:
     name, text, view = np.zeros((30, 80, 3)), np.zeros((60, 900, 3)), np.zeros((688, 1180))
     listing = parsed.WeaponSkillList(
-        headers=(parsed.ListHeader(parsed.ListSection.PILOT_SKILLS, 622),),
-        weapons=(parsed.WeaponCard(293, 518, "MAP", 4200, 54),),
-        skills=(parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),),
+        slices=parsed.slice_by_headers(
+            ((parsed.ListSection.PILOT_SKILLS, 622),),
+            (
+                parsed.WeaponCard(293, 518, "MAP", 4200, 54),
+                parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),
+            ),
+            lambda card: card.top,
+        ),
         view=view,
     )
 
@@ -134,18 +139,21 @@ def test_every_layer_has_every_grid_mark() -> None:
 def test_the_ability_list_comes_back_whole_and_keeps_its_images() -> None:
     name, lines, chip, icon, view = (np.zeros((30, 80, 3)) for _ in range(5))
     listing = parsed.AbilityList(
-        headers=(parsed.AbilityHeader(parsed.AbilitySection.MECH_ABILITIES, 243),),
-        none=(parsed.AbilitySection.OPTIONAL_PARTS,),
-        titles=(parsed.AbilityTitle(293, 349, 3, False, parsed.TextImage(name)),),
-        panels=(
-            parsed.AbilityPanel(
-                366,
-                520,
-                parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),
-                parsed.TextImage(lines),
+        slices=parsed.slice_by_headers(
+            ((parsed.AbilitySection.MECH_ABILITIES, 243),),
+            (
+                parsed.AbilityTitle(293, 349, 3, False, parsed.TextImage(name)),
+                parsed.AbilityPanel(
+                    366,
+                    520,
+                    parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),
+                    parsed.TextImage(lines),
+                ),
+                parsed.AbilityIcon(305, 405, icon),
             ),
+            lambda element: element.top,
         ),
-        icons=(parsed.AbilityIcon(305, 405, icon),),
+        none=(parsed.AbilitySection.OPTIONAL_PARTS,),
         view=view,
     )
 
@@ -209,15 +217,17 @@ def test_the_combination_info_comes_back_whole_and_keeps_its_images() -> None:
     images = [np.full((2, 2, 3), value, np.uint8) for value in range(3)]
     view = np.zeros((4, 4), np.uint8)
     info = parsed.CombinationInfo(
-        headers=tuple(
-            parsed.CombinationHeader(section, top)
-            for top, section in enumerate(parsed.CombinationSection)
+        slices=parsed.slice_by_headers(
+            tuple((section, top) for top, section in enumerate(parsed.CombinationSection)),
+            (
+                *(
+                    parsed.CombinationTag(10, column, parsed.TextImage(images[0]), mark)
+                    for column, mark in enumerate((True, False, None))
+                ),
+                parsed.CombinationSeries(20, 1, parsed.TextImage(images[1])),
+            ),
+            lambda item: item.top,
         ),
-        tags=tuple(
-            parsed.CombinationTag(10, column, parsed.TextImage(images[0]), mark)
-            for column, mark in enumerate((True, False, None))
-        ),
-        series=(parsed.CombinationSeries(20, 1, parsed.TextImage(images[1])),),
         modifier_effects=parsed.ModifierEffects(parsed.ModifierEffectState.PRESENT, images[2]),
         view=view,
     )

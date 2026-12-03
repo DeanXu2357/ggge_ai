@@ -9,13 +9,11 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.belief.contract import (
-    AbilityHeader,
     AbilityList,
     AbilitySection,
     Belief,
     CellPlace,
     CellReading,
-    CombinationHeader,
     CombinationInfo,
     CombinationSection,
     CombinationSeries,
@@ -41,6 +39,7 @@ from ggge_ai_2.belief.contract import (
     PilotCondition,
     PilotPanel,
     PilotParameters,
+    SectionSlice,
     Sensed,
     TapMarkReading,
     Terrain,
@@ -56,6 +55,7 @@ from ggge_ai_2.belief.contract import (
     WeaponCategory,
     WeaponInfo,
     WeaponSkillList,
+    slice_by_headers,
 )
 from ggge_ai_2.belief.contract import PilotState as DetailPilotState
 from ggge_ai_2.belief.contract import PilotState as PanelPilotState
@@ -722,9 +722,12 @@ def tab_page(kind: ParameterKind) -> UnitDetailReading:
 
 def listed(reading: UnitDetailReading, weapons: tuple[WeaponCard, ...] = ()) -> UnitDetailReading:
     """The reading with a list frame at the top of the list."""
-    return replace(
-        reading, weapon_skill_list=WeaponSkillList(WEAPONS_HEADER, weapons, (), LIST_VIEW)
+    slices = slice_by_headers(
+        tuple((header.section, header.top) for header in WEAPONS_HEADER),
+        weapons,
+        lambda card: card.top,
     )
+    return replace(reading, weapon_skill_list=WeaponSkillList(slices, LIST_VIEW))
 
 
 def weapon_info(card: WeaponCard) -> UnitDetailReading:
@@ -958,9 +961,7 @@ ABILITIES = UnitDetailReading(
     None,
     None,
     None,
-    ability_list=AbilityList(
-        (AbilityHeader(AbilitySection.MECH_ABILITIES, 10),), (), (), (), (), LIST_VIEW
-    ),
+    ability_list=AbilityList((SectionSlice(AbilitySection.MECH_ABILITIES, 10, ()),), (), LIST_VIEW),
 )
 
 
@@ -973,23 +974,21 @@ COMBINATION = UnitDetailReading(
     None,
     None,
     combination_info=CombinationInfo(
-        headers=tuple(
-            CombinationHeader(section, top)
-            for section, top in (
+        slices=slice_by_headers(
+            (
                 (CombinationSection.MODIFIER_EFFECTS, 230),
                 (CombinationSection.MECH_TAGS, 300),
                 (CombinationSection.PILOT_TAGS, 400),
                 (CombinationSection.MECH_SERIES, 500),
                 (CombinationSection.PILOT_SERIES, 700),
-            )
-        ),
-        tags=(
-            CombinationTag(340, 0, COMBINATION_CROP, False),
-            CombinationTag(440, 0, COMBINATION_CROP, True),
-        ),
-        series=(
-            CombinationSeries(540, 0, COMBINATION_CROP),
-            CombinationSeries(740, 0, COMBINATION_CROP),
+            ),
+            (
+                CombinationTag(340, 0, COMBINATION_CROP, False),
+                CombinationTag(440, 0, COMBINATION_CROP, True),
+                CombinationSeries(540, 0, COMBINATION_CROP),
+                CombinationSeries(740, 0, COMBINATION_CROP),
+            ),
+            lambda item: item.top,
         ),
         modifier_effects=ModifierEffects(ModifierEffectState.NONE, np.zeros((4, 4, 3), np.uint8)),
         view=LIST_VIEW,
@@ -1088,7 +1087,7 @@ def test_after_the_weapon_list_the_planner_opens_the_ability_tab():
 
 def test_a_weapon_list_without_its_top_scrolls_up():
     plan = pressed()
-    middle = WeaponSkillList((), (), (), LIST_VIEW)
+    middle = WeaponSkillList((), LIST_VIEW)
     details = ((2.0, replace(tab_page(ParameterKind.TOTAL), weapon_skill_list=middle)),)
 
     action = plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
@@ -1103,7 +1102,7 @@ def test_an_ability_list_without_its_top_scrolls_up():
     details = weapons_done(plan)
     plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
     assert ABILITIES.ability_list is not None
-    middle = replace(ABILITIES.ability_list, headers=())
+    middle = replace(ABILITIES.ability_list, slices=())
     details += ((5.0, replace(ABILITIES, ability_list=middle)),)
 
     action = plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details)))
@@ -1128,7 +1127,7 @@ def test_a_combination_tab_without_its_top_scrolls_up():
     details = abilities_done(plan)
     plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
     assert COMBINATION.combination_info is not None
-    middle = replace(COMBINATION.combination_info, headers=())
+    middle = replace(COMBINATION.combination_info, slices=())
     details += ((7.0, replace(COMBINATION, combination_info=middle)),)
 
     action = plan.decide(given(on(STATE_PAGE, 7.0), history((1.0, LOCKED), details=details)))

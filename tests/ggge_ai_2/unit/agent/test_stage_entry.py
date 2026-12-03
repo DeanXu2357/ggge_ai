@@ -273,14 +273,15 @@ IN_MENU = replace(
 
 
 def ability_page(view: np.ndarray) -> read.UnitDetailReading:
-    header = read.AbilityHeader(read.AbilitySection.MECH_ABILITIES, 10)
     return read.UnitDetailReading(
         None,
         None,
         None,
         None,
         None,
-        ability_list=read.AbilityList((header,), (), (), (), (), view),
+        ability_list=read.AbilityList(
+            (read.SectionSlice(read.AbilitySection.MECH_ABILITIES, 10, ()),), (), view
+        ),
     )
 
 
@@ -294,6 +295,10 @@ def combination_page(view: np.ndarray) -> read.UnitDetailReading:
         section.MECH_SERIES: 500,
         section.PILOT_SERIES: 700,
     }
+    items: tuple[read.CombinationTag | read.CombinationSeries, ...] = (
+        *(read.CombinationTag(top, 0, crop, False) for top in (340, 440)),
+        *(read.CombinationSeries(top, 0, crop) for top in (540, 740)),
+    )
     return read.UnitDetailReading(
         None,
         None,
@@ -301,9 +306,7 @@ def combination_page(view: np.ndarray) -> read.UnitDetailReading:
         None,
         None,
         combination_info=read.CombinationInfo(
-            tuple(read.CombinationHeader(name, top) for name, top in tops.items()),
-            tuple(read.CombinationTag(top, 0, crop, False) for top in (340, 440)),
-            tuple(read.CombinationSeries(top, 0, crop) for top in (540, 740)),
+            read.slice_by_headers(tuple(tops.items()), items, lambda item: item.top),
             read.ModifierEffects(read.ModifierEffectState.NONE, crop.image),
             view,
         ),
@@ -362,7 +365,7 @@ def surveyed_plan(
 ) -> tuple[StagePlan, Belief]:
     """Run the survey with each list of the enemy read to its end."""
     view = np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8)
-    weapons = read.WeaponSkillList((read.ListHeader(read.ListSection.WEAPONS, 243),), (), (), view)
+    weapons = read.WeaponSkillList((read.SectionSlice(read.ListSection.WEAPONS, 243, ()),), view)
     tab = (UiScreen.UNIT_DETAIL_ACTION, replace(TAB_PAGE, weapon_skill_list=weapons))
     ability = (UiScreen.UNIT_DETAIL_ABILITY, ability_page(view))
     combination = (UiScreen.UNIT_DETAIL_STATE, combination_page(view))
@@ -518,11 +521,9 @@ LISTED_TAB = replace(
     TAB_PAGE,
     weapon_skill_list=read.WeaponSkillList(
         (
-            read.ListHeader(read.ListSection.WEAPONS, 243),
-            read.ListHeader(read.ListSection.PILOT_SKILLS, 400),
+            read.SectionSlice(read.ListSection.WEAPONS, 243, ()),
+            read.SectionSlice(read.ListSection.PILOT_SKILLS, 400, (PILOT_SKILL,)),
         ),
-        (),
-        (PILOT_SKILL,),
         LIST_VIEW,
     ),
 )

@@ -12,6 +12,7 @@ from ggge_ai_2.unitdetailparser.contract import (
     TextImage,
     WeaponCard,
     WeaponSkillList,
+    slice_by_headers,
 )
 from ggge_ai_2.unitdetailparser.glyphs import (
     GLYPH_SCORE,
@@ -93,17 +94,18 @@ LEVEL_GAP = 12
 
 def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> WeaponSkillList:
     headers = _headers(image, dx)
-    weapons: list[WeaponCard] = []
-    skills: list[SkillCard] = []
+    cards: list[WeaponCard | SkillCard] = []
     for top, bottom in _whole_cards(image, dx):
         if _is_weapon(image, top, bottom, dx):
-            weapons.append(_weapon(image, top, bottom, dx, unmatched))
+            cards.append(_weapon(image, top, bottom, dx, unmatched))
         else:
-            skills.append(_skill(image, top, bottom, dx, unmatched))
+            cards.append(_skill(image, top, bottom, dx, unmatched))
     return WeaponSkillList(
-        headers=tuple(headers),
-        weapons=tuple(weapons),
-        skills=tuple(skills),
+        slices=slice_by_headers(
+            [(header.section, header.top) for header in headers],
+            cards,
+            lambda card: card.top,
+        ),
         view=_view(image, dx),
     )
 

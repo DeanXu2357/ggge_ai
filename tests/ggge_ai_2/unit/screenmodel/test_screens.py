@@ -4,7 +4,13 @@ from typing import Any
 
 import pytest
 
-from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelReadingBlock, ModelScreen
+from ggge_ai_2.screenmodel.contract import (
+    MapRequest,
+    ModelElement,
+    ModelReadingBlock,
+    ModelScreen,
+    ScrollStructure,
+)
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 from ggge_ai_2.screenmodel.screens import (
     SCREENS,
@@ -12,6 +18,7 @@ from ggge_ai_2.screenmodel.screens import (
     check_screens,
     definitions_from_screens,
     load_definitions,
+    scroll_structure,
 )
 
 OVERVIEW = ModelScreen.PLAYER_PHASE_OVERVIEW
@@ -136,3 +143,51 @@ def test_real_file_defines_every_model_screen() -> None:
     definitions = load_definitions(SCREENS)
 
     assert {definition.screen for definition in definitions} == set(ModelScreen)
+
+
+def test_real_file_declares_scroll_structures_for_the_three_unit_detail_tabs() -> None:
+    assert scroll_structure(ModelScreen.UNIT_DETAIL_ACTION) == ScrollStructure(
+        sections=("weapons", "mech_skills", "pilot_skills"),
+    )
+    assert scroll_structure(ModelScreen.UNIT_DETAIL_ABILITY) == ScrollStructure(
+        sections=("mech_abilities", "pilot_abilities", "optional_parts"),
+    )
+    assert scroll_structure(ModelScreen.UNIT_DETAIL_STATE) == ScrollStructure(
+        sections=(
+            "modifier_effects",
+            "mech_tags",
+            "pilot_tags",
+            "mech_series",
+            "pilot_series",
+            "mech_properties",
+        ),
+        required=(
+            "modifier_effects",
+            "mech_tags",
+            "pilot_tags",
+            "mech_series",
+            "pilot_series",
+        ),
+    )
+
+
+def test_check_rejects_malformed_scroll_declarations() -> None:
+    data = _every_screen(
+        _screen(
+            ModelScreen.UNIT_DETAIL_ACTION,
+            scroll={"sections": ["weapons", "weapons"], "required": ["missing"], "extra": 1},
+        ),
+        _screen(ModelScreen.UNIT_DETAIL_ABILITY, scroll={"sections": []}),
+        _screen(ModelScreen.UNIT_DETAIL_STATE, scroll="bad"),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "unit_detail_action: 'scroll' has unknown key 'extra'",
+        "unit_detail_action: 'scroll.sections' has duplicate sections",
+        "unit_detail_action: 'scroll.required' contains unknown section 'missing'",
+        "unit_detail_ability: 'scroll.sections' must be a non-empty list of strings",
+        "unit_detail_state: 'scroll' is not an object",
+    )

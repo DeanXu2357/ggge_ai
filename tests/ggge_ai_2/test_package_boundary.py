@@ -2,7 +2,7 @@ import ast
 from pathlib import Path
 
 NEW_ROOT = Path(__file__).resolve().parents[2] / "src" / "ggge_ai_2"
-PLANNER_ALLOWED = frozenset({"belief", "mapgeom", "planner", "uisearch", "uisim"})
+PLANNER_ALLOWED = frozenset({"belief", "mapgeom", "planner", "screenmodel", "uisearch", "uisim"})
 BELIEF_FORBIDDEN = frozenset(
     {"actuator", "agent", "interpreter", "mapparser", "planner", "unitdetailparser"}
 )

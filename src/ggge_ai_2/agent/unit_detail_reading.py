@@ -2,35 +2,33 @@ from __future__ import annotations
 
 from ggge_ai_2.belief.contract import (
     AbilityChip,
-    AbilityHeader,
     AbilityIcon,
     AbilityList,
     AbilityPanel,
     AbilitySection,
     AbilityTitle,
     ChipKind,
-    CombinationHeader,
     CombinationInfo,
     CombinationSection,
     CombinationSeries,
     CombinationTag,
-    ModifierEffects,
-    ModifierEffectState,
     DamageType,
     FactionLabel,
     GridMark,
-    ListHeader,
     ListSection,
     MechCondition,
     MechParameters,
     MechPropertyList,
     MechPropertyRow,
+    ModifierEffects,
+    ModifierEffectState,
     Parameter,
     ParameterKind,
     PilotCondition,
     PilotParameters,
     PilotState,
     RangeGrid,
+    SectionSlice,
     SkillCard,
     Terrain,
     TerrainAdaptability,
@@ -44,8 +42,13 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.interpreter.contract import (
     SeenAbilityChip,
+    SeenAbilityIcon,
     SeenAbilityList,
+    SeenAbilityPanel,
+    SeenAbilityTitle,
     SeenCombinationInfo,
+    SeenCombinationSeries,
+    SeenCombinationTag,
     SeenMechCondition,
     SeenMechParameters,
     SeenMechPropertyList,
@@ -53,10 +56,12 @@ from ggge_ai_2.interpreter.contract import (
     SeenPilotCondition,
     SeenPilotParameters,
     SeenRangeGrid,
+    SeenSkillCard,
     SeenTerrainAdaptability,
     SeenText,
     SeenUnitDetail,
     SeenUnitNames,
+    SeenWeaponCard,
     SeenWeaponInfo,
     SeenWeaponSkillList,
 )
@@ -153,25 +158,28 @@ def _weapon_skill_list(seen: SeenWeaponSkillList | None) -> WeaponSkillList | No
     if seen is None:
         return None
     return WeaponSkillList(
-        headers=tuple(
-            ListHeader(ListSection(header.section.value), header.top) for header in seen.headers
-        ),
-        weapons=tuple(
-            WeaponCard(card.top, card.bottom, card.range, card.power, card.en)
-            for card in seen.weapons
-        ),
-        skills=tuple(
-            SkillCard(
-                card.top,
-                card.bottom,
-                card.level,
-                card.sp,
-                _crop(card.name),
-                _crop(card.description),
+        slices=tuple(
+            SectionSlice(
+                None if s.section is None else ListSection(s.section.value),
+                s.header_top,
+                tuple(_card(item) for item in s.items),
             )
-            for card in seen.skills
+            for s in seen.slices
         ),
         view=seen.view,
+    )
+
+
+def _card(card: SeenWeaponCard | SeenSkillCard) -> WeaponCard | SkillCard:
+    if isinstance(card, SeenWeaponCard):
+        return WeaponCard(card.top, card.bottom, card.range, card.power, card.en)
+    return SkillCard(
+        card.top,
+        card.bottom,
+        card.level,
+        card.sp,
+        _crop(card.name),
+        _crop(card.description),
     )
 
 
@@ -223,22 +231,29 @@ def _ability_list(seen: SeenAbilityList | None) -> AbilityList | None:
     if seen is None:
         return None
     return AbilityList(
-        headers=tuple(
-            AbilityHeader(AbilitySection(header.section.value), header.top)
-            for header in seen.headers
+        slices=tuple(
+            SectionSlice(
+                None if s.section is None else AbilitySection(s.section.value),
+                s.header_top,
+                tuple(_ability_element(item) for item in s.items),
+            )
+            for s in seen.slices
         ),
         none=tuple(AbilitySection(section.value) for section in seen.none),
-        titles=tuple(
-            AbilityTitle(title.top, title.bottom, title.level, title.group, _crop(title.name))
-            for title in seen.titles
-        ),
-        panels=tuple(
-            AbilityPanel(panel.top, panel.bottom, _chip(panel.chip), _crop(panel.lines))
-            for panel in seen.panels
-        ),
-        icons=tuple(AbilityIcon(icon.top, icon.bottom, icon.image) for icon in seen.icons),
         view=seen.view,
     )
+
+
+def _ability_element(
+    element: SeenAbilityTitle | SeenAbilityPanel | SeenAbilityIcon,
+) -> AbilityTitle | AbilityPanel | AbilityIcon:
+    if isinstance(element, SeenAbilityTitle):
+        return AbilityTitle(
+            element.top, element.bottom, element.level, element.group, _crop(element.name)
+        )
+    if isinstance(element, SeenAbilityPanel):
+        return AbilityPanel(element.top, element.bottom, _chip(element.chip), _crop(element.lines))
+    return AbilityIcon(element.top, element.bottom, element.image)
 
 
 def _chip(seen: SeenAbilityChip | None) -> AbilityChip | None:
@@ -266,16 +281,13 @@ def _combination_info(
         return None
     effects = seen.modifier_effects
     return CombinationInfo(
-        headers=tuple(
-            CombinationHeader(CombinationSection(header.section.value), header.top)
-            for header in seen.headers
-        ),
-        tags=tuple(
-            CombinationTag(tag.top, tag.column, _crop(tag.text), tag.applied_bonus)
-            for tag in seen.tags
-        ),
-        series=tuple(
-            CombinationSeries(item.top, item.column, _crop(item.logo)) for item in seen.series
+        slices=tuple(
+            SectionSlice(
+                None if s.section is None else CombinationSection(s.section.value),
+                s.header_top,
+                tuple(_combination_item(item) for item in s.items),
+            )
+            for s in seen.slices
         ),
         modifier_effects=None
         if effects is None
@@ -283,6 +295,14 @@ def _combination_info(
         view=seen.view,
         low_confidence=seen.low_confidence,
     )
+
+
+def _combination_item(
+    item: SeenCombinationTag | SeenCombinationSeries,
+) -> CombinationTag | CombinationSeries:
+    if isinstance(item, SeenCombinationTag):
+        return CombinationTag(item.top, item.column, _crop(item.text), item.applied_bonus)
+    return CombinationSeries(item.top, item.column, _crop(item.logo))
 
 
 def _unit_names(names: SeenUnitNames | None) -> UnitNames | None:

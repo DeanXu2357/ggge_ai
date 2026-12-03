@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.belief.contract import (
-    CombinationHeader,
     CombinationInfo,
     CombinationSection,
     CombinationSeries,
@@ -12,6 +11,7 @@ from ggge_ai_2.belief.contract import (
     ModifierEffects,
     ModifierEffectState,
     TextCrop,
+    slice_by_headers,
 )
 from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
 from ggge_ai_2.planner.list_scroll import ListDone, Scroll, ScrollUp
@@ -50,10 +50,16 @@ def frame(
     def shown(top: int, rows: int) -> bool:
         return TOP <= top - offset and top - offset + rows <= TOP + HEIGHT
 
+    items: tuple[CombinationTag | CombinationSeries, ...] = (
+        *(CombinationTag(t - offset, c, crop(), mark) for t, c in tags if shown(t, 37)),
+        *(CombinationSeries(t - offset, c, crop()) for t, c in series if shown(t, 158)),
+    )
     return CombinationInfo(
-        tuple(CombinationHeader(s, top - offset) for s, top in headers.items() if shown(top, 33)),
-        tuple(CombinationTag(t - offset, c, crop(), mark) for t, c in tags if shown(t, 37)),
-        tuple(CombinationSeries(t - offset, c, crop()) for t, c in series if shown(t, 158)),
+        slice_by_headers(
+            tuple((s, top - offset) for s, top in headers.items() if shown(top, 33)),
+            items,
+            lambda item: item.top,
+        ),
         effects if offset == 0 else None,
         CONTENT[offset : offset + HEIGHT].copy(),
         low_confidence,

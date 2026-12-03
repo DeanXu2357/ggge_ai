@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
@@ -11,7 +10,9 @@ from ggge_ai_2.belief.contract import (
     WeaponInfo,
     WeaponSkillList,
 )
-from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, ScrollAction
+from ggge_ai_2.planner.list_scroll import ListDone, ScrollAction, SectionedScroll
+from ggge_ai_2.screenmodel.contract import ModelScreen
+from ggge_ai_2.screenmodel.screens import scroll_structure
 
 
 @dataclass(frozen=True)
@@ -44,11 +45,15 @@ class TapCard:
 
 ListAction = TapCard | ScrollAction
 
-SECTION_ORDER: tuple[ListSection, ...] = (
-    ListSection.WEAPONS,
-    ListSection.MECH_SKILLS,
-    ListSection.PILOT_SKILLS,
-)
+
+def _new_scroll() -> SectionedScroll[ListSection, WeaponCard | SkillCard]:
+    return SectionedScroll(
+        structure=scroll_structure(ModelScreen.UNIT_DETAIL_ACTION),
+        section_type=ListSection,
+        same_rows=ListSurvey.SAME_ROWS,
+        header_conflict="one header reads in two ways",
+        item_conflict="one card reads in two ways",
+    )
 
 
 @dataclass
@@ -62,28 +67,23 @@ class ListSurvey:
     # The rows of one card in two frames can differ by the shadow edge.
     SAME_ROWS: ClassVar[int] = 6
 
-    _scroll: ListScroll = field(default_factory=ListScroll, init=False)
-    _cards: dict[int, WeaponCard | SkillCard] = field(
-        default_factory=lambda: dict[int, WeaponCard | SkillCard](), init=False
-    )
-    _headers: dict[int, ListSection] = field(
-        default_factory=lambda: dict[int, ListSection](), init=False
+    _scroll: SectionedScroll[ListSection, WeaponCard | SkillCard] = field(
+        default_factory=_new_scroll, init=False
     )
     _infos: dict[int, WeaponInfo | None] = field(
         default_factory=lambda: dict[int, WeaponInfo | None](), init=False
     )
     _pending: int | None = field(default=None, init=False)
     _current: WeaponSkillList | None = field(default=None, init=False)
-    _conflict: str | None = field(default=None, init=False)
 
     @property
     def finished(self) -> bool:
-        return self._scroll.finished or self._conflict is not None
+        return self._scroll.finished
 
     @property
     def failure(self) -> str | None:
         """Why the list is unread, or None while the list is not unread."""
-        failure = self._conflict or self._scroll.failure
+        failure = self._scroll.failure
         if failure is None and self._scroll.done:
             return self._section_failure()
         return failure
@@ -91,29 +91,20 @@ class ListSurvey:
     def observe(self, listing: WeaponSkillList, frame_seq: int) -> None:
         if self.finished:
             return
-        at_top = any(header.section is ListSection.WEAPONS for header in listing.headers)
-        if not self._scroll.observe(listing.view, at_top, frame_seq):
+        if not self._scroll.observe(
+            listing.slices,
+            listing.view,
+            frame_seq,
+            top_of=lambda card: card.top,
+            key_of=lambda _card: None,
+            shift_by=lambda card, _offset: card,
+            resolve=_merged,
+        ):
             return
         if self._pending is not None:
             self._infos.setdefault(self._pending, None)
             self._pending = None
         self._current = listing
-        offset = self._scroll.offset
-        for header in listing.headers:
-            position = self._find(self._headers, offset + header.top)
-            known_header = self._headers.get(position)
-            if known_header is not None and known_header is not header.section:
-                self._conflict = "one header reads in two ways"
-                return
-            self._headers[position] = header.section
-        for card in (*listing.weapons, *listing.skills):
-            position = self._find(self._cards, offset + card.top)
-            known = self._cards.get(position)
-            merged = card if known is None else _merged(known, card)
-            if merged is None:
-                self._conflict = "one card reads in two ways"
-                return
-            self._cards[position] = merged
 
     def observe_info(self, info: WeaponInfo) -> None:
         """Keep the info for the tapped card. 'result' checks it against the card."""
@@ -130,7 +121,7 @@ class ListSurvey:
         current = self._current
         if current is not None:
             for card in current.weapons:
-                position = self._find(self._cards, self._scroll.offset + card.top)
+                position = self._scroll.find_position(None, card.top)
                 if position not in self._infos:
                     self._pending = position
                     self._scroll.stay()
@@ -140,13 +131,10 @@ class ListSurvey:
     def result(self) -> SurveyedList | None:
         if self.failure is not None or self._section_failure() is not None:
             return None
-        headers = sorted(self._headers.items())
         weapons: list[SurveyedWeapon] = []
         mech: list[SurveyedSkill] = []
         pilot: list[SurveyedSkill] = []
-        for position, card in sorted(self._cards.items()):
-            above = [section for top, section in headers if top < position]
-            section = above[-1]
+        for section, position, card in self._scroll.records():
             if isinstance(card, WeaponCard):
                 info = self._infos.get(position)
                 matches = info is not None and (card.range, card.power, card.en) == (
@@ -162,24 +150,17 @@ class ListSurvey:
         return SurveyedList(tuple(weapons), tuple(mech), tuple(pilot))
 
     def _section_failure(self) -> str | None:
-        headers = sorted(self._headers.items())
-        ranks = [SECTION_ORDER.index(section) for _, section in headers]
-        if ranks != sorted(ranks) or len(ranks) != len(set(ranks)):
-            return "section headers are out of order"
-        for position, card in sorted(self._cards.items()):
-            above = [section for top, section in headers if top < position]
-            if not above:
+        order_error = self._scroll.header_order_error()
+        if order_error is not None:
+            return order_error
+        for section, _, card in self._scroll.records():
+            if section is None:
                 return "a card shows no header above it"
-            section = above[-1]
             if isinstance(card, WeaponCard) and section is not ListSection.WEAPONS:
                 return "a weapon card is outside the weapons section"
             if isinstance(card, SkillCard) and section is ListSection.WEAPONS:
                 return "a skill card is in the weapons section"
         return None
-
-    def _find(self, known: Mapping[int, object], position: int) -> int:
-        """Return the known position within SAME_ROWS of the position, or the position."""
-        return next((seen for seen in known if abs(seen - position) <= self.SAME_ROWS), position)
 
 
 def _merged(

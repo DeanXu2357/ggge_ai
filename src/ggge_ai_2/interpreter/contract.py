@@ -294,14 +294,41 @@ class SeenSkillCard:
     description: SeenText
 
 
+# One section slice visible in a single scroll frame. 'section' and 'header_top' are None
+# for items sitting above the first visible header.
+@dataclass(frozen=True)
+class SeenSectionSlice[Section: StrEnum, Item]:
+    section: Section | None
+    header_top: int | None
+    items: tuple[Item, ...]
+
+
 # The list of the '武裝、技能' tab as one frame shows it. Equality is identity: the view is an
 # image.
 @dataclass(frozen=True, eq=False)
 class SeenWeaponSkillList:
-    headers: tuple[SeenListHeader, ...]
-    weapons: tuple[SeenWeaponCard, ...]
-    skills: tuple[SeenSkillCard, ...]
+    slices: tuple[SeenSectionSlice[SeenListSection, SeenWeaponCard | SeenSkillCard], ...]
     view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[SeenListHeader, ...]:
+        return tuple(
+            SeenListHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def weapons(self) -> tuple[SeenWeaponCard, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenWeaponCard)
+        )
+
+    @property
+    def skills(self) -> tuple[SeenSkillCard, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenSkillCard)
+        )
 
 
 class SeenWeaponCategory(StrEnum):
@@ -403,12 +430,38 @@ class SeenAbilityIcon:
 # image.
 @dataclass(frozen=True, eq=False)
 class SeenAbilityList:
-    headers: tuple[SeenAbilityHeader, ...]
+    slices: tuple[
+        SeenSectionSlice[SeenAbilitySection, SeenAbilityTitle | SeenAbilityPanel | SeenAbilityIcon],
+        ...,
+    ]
     none: tuple[SeenAbilitySection, ...]
-    titles: tuple[SeenAbilityTitle, ...]
-    panels: tuple[SeenAbilityPanel, ...]
-    icons: tuple[SeenAbilityIcon, ...]
     view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[SeenAbilityHeader, ...]:
+        return tuple(
+            SeenAbilityHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def titles(self) -> tuple[SeenAbilityTitle, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenAbilityTitle)
+        )
+
+    @property
+    def panels(self) -> tuple[SeenAbilityPanel, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenAbilityPanel)
+        )
+
+    @property
+    def icons(self) -> tuple[SeenAbilityIcon, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenAbilityIcon)
+        )
 
 
 # Equality is identity: the icon is an image.
@@ -474,17 +527,36 @@ class SeenModifierEffects:
 
 @dataclass(frozen=True)
 class SeenCombinationInfo:
-    # Only the elements that the frame shows whole. The tags and the series are in reading
-    # order.
-    headers: tuple[SeenCombinationHeader, ...]
-    tags: tuple[SeenCombinationTag, ...]
-    series: tuple[SeenCombinationSeries, ...]
+    # Only the elements that the frame shows whole, grouped by visible header.
+    slices: tuple[
+        SeenSectionSlice[SeenCombinationSection, SeenCombinationTag | SeenCombinationSeries], ...
+    ]
     # None when the section is unread.
     modifier_effects: SeenModifierEffects | None
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
     # True when the frame reading is unreliable and should not be adopted.
     low_confidence: bool = False
+
+    @property
+    def headers(self) -> tuple[SeenCombinationHeader, ...]:
+        return tuple(
+            SeenCombinationHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def tags(self) -> tuple[SeenCombinationTag, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenCombinationTag)
+        )
+
+    @property
+    def series(self) -> tuple[SeenCombinationSeries, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenCombinationSeries)
+        )
 
 
 @dataclass(frozen=True)
