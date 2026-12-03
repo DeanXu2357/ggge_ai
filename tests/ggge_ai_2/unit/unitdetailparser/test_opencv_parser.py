@@ -38,7 +38,13 @@ def test_reads_the_ruled_numbers(case: Case) -> None:
     assert read.pop("faction_label") is None
     assert read.pop("combination_info") is None
     assert read.pop("unit_names") is None
-    assert read == case.unit_detail
+    expected = json.loads(json.dumps(case.unit_detail))
+    if read["pilot_condition"] is not None:
+        assert read["pilot_condition"].pop("state") is None
+        assert read["pilot_condition"].pop("damage") is None
+        expected["pilot_condition"].pop("state", None)
+        expected["pilot_condition"].pop("damage", None)
+    assert read == expected
 
 
 def test_reads_only_the_given_blocks() -> None:

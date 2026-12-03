@@ -77,6 +77,8 @@ PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.n
 DETAIL_COLUMNS = (
     "total_power",
     *(f"mech_condition_{item.name}" for item in fields(MechCondition)),
+    # Includes pilot_condition_state and pilot_condition_damage for now to leave the PostgreSQL
+    # schema untouched; summary parsing writes None until a follow-up migration drops them.
     *(f"pilot_condition_{item.name}" for item in fields(PilotCondition)),
     "mech_parameters_level",
     *(f"mech_parameters_{name}_{part}" for name in MECH_PARAMETERS for part in ("total", "bonus")),

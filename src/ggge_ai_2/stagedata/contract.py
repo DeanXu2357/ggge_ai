@@ -98,6 +98,8 @@ class PilotCondition:
     sp: int | None
     mp: int | None
     mp_max: int | None
+    # Kept temporarily to avoid changing the PostgreSQL schema; summary parsing no longer reads
+    # state or damage because battle modeling derives them from mp (see issue-109-loop-plan.md).
     state: PilotState | None
     damage: int | None
     power: int | None

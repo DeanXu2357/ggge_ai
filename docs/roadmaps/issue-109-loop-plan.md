@@ -100,6 +100,10 @@
 - **`victory`、`events`、`rules`**：［確認］細節與資料來源未定。
 - **app 版本值來源**：待確認是否沿用目前 `adb dumpsys` 取法。
 - ［確認］先不做第三方陣營。
+- **`pilot_condition.state` 與 `pilot_condition.damage` schema 清理**（2026-12-03）：［確認］單位詳情摘要頁只需讀取數字
+  `mp` / `mp_max`，狀態文字與傷害補正交由 battle engine 依 MP 建模推算，已停止在 `unitdetailparser/summary.py`
+  解析 `state` 與 `damage`（固定回傳 `None`）。目前先保留 PostgreSQL 的 `pilot_condition_state` /
+  `pilot_condition_damage` 欄位與各層 `PilotCondition` 結構，後續再安排 migration 與契約清理。
 
 ### 2.5 驗收 1 的其餘畫面（確定性辨識）
 
