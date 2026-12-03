@@ -260,19 +260,49 @@ def column_centers(mask: np.ndarray, x0: int) -> list[int]:
     return centers
 
 
+# A horizontal dash ('-') in a weapon table cell (such as a supply weapon's POWER) is too
+# short to match digit templates, so read_table_value recognizes its single bar shape first.
+DASH_MIN_AREA = 6
+DASH_MIN_WIDTH = 5
+DASH_MAX_WIDTH = 18
+DASH_MIN_HEIGHT = 2
+DASH_MAX_HEIGHT = 6
+DASH_FILL = 0.7
+
+
 def read_table_value(
     image: np.ndarray, box: Box, name: str, unmatched: list[str], split: bool = True
 ) -> str | None:
-    """Read a weapon table value as text: digits, or digits and '%'. A '%' is wider than a
+    """Read a weapon table value as text: digits, '-', or digits and '%'. A '%' is wider than a
     digit, so a value with '%' is read with 'split' False."""
     mask = ink_mask(ink_score(crop(image, box)))
     if mask is None:
         return None
+    if _is_dash(mask):
+        return "-"
     labels = read_glyphs(mask, "weapon", split)
     if labels is None:
         unmatched.append(name)
         return None
     return "".join({"dash": "-", "percent": "%"}.get(label, label) for label in labels)
+
+
+def _is_dash(mask: np.ndarray) -> bool:
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    parts = [
+        (int(width), int(height), int(area))
+        for _, _, width, height, area in stats[1:count]
+        if area >= DASH_MIN_AREA
+    ]
+    if len(parts) != 1:
+        return False
+    width, height, area = parts[0]
+    return (
+        width >= 2 * height
+        and DASH_MIN_HEIGHT <= height <= DASH_MAX_HEIGHT
+        and DASH_MIN_WIDTH <= width <= DASH_MAX_WIDTH
+        and area / (width * height) >= DASH_FILL
+    )
 
 
 def read_range(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> str | None:
@@ -301,6 +331,9 @@ def read_range(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> 
 def table_int(text: str | None) -> int | None:
     if text is None:
         return None
+    # Non-attack supply weapons display '-' for power and carry power 0 in battle data.
+    if text == "-":
+        return 0
     digits = text.removesuffix("%")
     return int(digits) if digits.isdigit() else None
 
