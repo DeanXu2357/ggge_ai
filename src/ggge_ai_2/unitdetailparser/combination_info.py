@@ -62,19 +62,16 @@ TAG_PLAIN_SHARE = 0.15
 ARROW = (360, 402)
 ARROW_ROWS = (-14, -1)
 ARROW_PIXELS = 80
-# The series cards. The draft frames show only the first two columns. That the other two
-# have the same distance is a hypothesis.
+# Each series card is a ~260 x 158 logo box standing on the list background. Thresholding
+# pixels that differ from the background isolates each card as one 2D component even when
+# light artwork near the inner edge matches the background color.
+SERIES_BAND = (780, 2035)
 SERIES_LEFT = 787
-SERIES_WIDTH = 260
 SERIES_PITCH = 276
 SERIES_COLUMNS = 4
-# A whole card has 157 to 159 rows. A card that the list edge cuts has fewer.
-SERIES_ROWS = (150, 168)
-SERIES_EDGE = (3, 9)
-SERIES_EDGE_SHARE = 0.8
-# The panel color between two cards. A wide row, such as a mech property, has none.
-SERIES_GAP = (4, 12)
-SERIES_GAP_SHARE = 0.8
+SERIES_WIDTH_RANGE = (235, 290)
+SERIES_HEIGHT_RANGE = (145, 172)
+SERIES_BORDER_ROWS = 2
 PANEL_DISTANCE = 30
 # The section of '修正效果' is from under its header to above the header of the mech tags.
 MODIFIER_ROWS = (30, -6)
@@ -185,23 +182,32 @@ def _green(area: np.ndarray) -> np.ndarray:
 
 
 def _series(image: np.ndarray, dx: int) -> tuple[CombinationSeries, ...]:
-    area = image[LIST_TOP:LIST_BOTTOM].astype(np.int32)
-    ink = np.abs(area - np.array(PANEL)).sum(axis=2) > PANEL_DISTANCE
+    left = max(0, SERIES_BAND[0] + dx)
+    right = min(image.shape[1], SERIES_BAND[1] + dx)
+    area = image[LIST_TOP:LIST_BOTTOM, left:right].astype(np.int32)
+    mask = (np.abs(area - np.array(PANEL)).sum(axis=2) > PANEL_DISTANCE).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    height = area.shape[0]
     found: list[CombinationSeries] = []
-    for column in range(SERIES_COLUMNS):
-        left = SERIES_LEFT + SERIES_PITCH * column + dx
-        right = left + SERIES_WIDTH
-        near, far = SERIES_EDGE
-        edges = np.minimum(
-            ink[:, left + near : left + far].mean(axis=1),
-            ink[:, right - far : right - near].mean(axis=1),
-        )
-        gap = ink[:, right + SERIES_GAP[0] : right + SERIES_GAP[1]].mean(axis=1)
-        rows = (edges > SERIES_EDGE_SHARE) & (1 - gap > SERIES_GAP_SHARE)
-        for top, bottom in runs(rows, SERIES_ROWS[0]):
-            if bottom - top + 1 <= SERIES_ROWS[1]:
-                logo = image[top : bottom + 1, left:right]
-                found.append(CombinationSeries(top, column, TextImage(logo.copy())))
+    for index in range(1, count):
+        x = int(stats[index, cv2.CC_STAT_LEFT])
+        y = int(stats[index, cv2.CC_STAT_TOP])
+        w = int(stats[index, cv2.CC_STAT_WIDTH])
+        h = int(stats[index, cv2.CC_STAT_HEIGHT])
+        if y <= SERIES_BORDER_ROWS or y + h >= height - SERIES_BORDER_ROWS:
+            continue
+        if not (
+            SERIES_WIDTH_RANGE[0] <= w <= SERIES_WIDTH_RANGE[1]
+            and SERIES_HEIGHT_RANGE[0] <= h <= SERIES_HEIGHT_RANGE[1]
+        ):
+            continue
+        card_left = left + x
+        column = round((card_left - (SERIES_LEFT + dx)) / SERIES_PITCH)
+        if not 0 <= column < SERIES_COLUMNS:
+            continue
+        top = LIST_TOP + y
+        logo = image[top : top + h, card_left : card_left + w]
+        found.append(CombinationSeries(top, column, TextImage(logo.copy())))
     return tuple(_reading_order(found))
 
 
