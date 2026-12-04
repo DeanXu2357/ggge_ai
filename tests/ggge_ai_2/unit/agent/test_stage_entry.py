@@ -37,7 +37,9 @@ from ggge_ai_2.agent.stage_plan_controller import (
 from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
 from ggge_ai_2.mapgeom import contract as geo
+from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.map_sync_neo import MapSync
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
     Faction,
@@ -47,8 +49,9 @@ from ggge_ai_2.stagedata.contract import (
 )
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
+from ggge_ai_2.uisearch.contract import UiSearch
 from ggge_ai_2.textreader.contract import TextKind
-from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState
+from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiSim, UiState
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.stages import load_chart
 from tests.ggge_ai_2.fakes.domain import FakeDomain
@@ -409,7 +412,25 @@ def test_a_run_that_checked_auto_by_hand_starts_the_survey_on_the_overview():
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [])
 
     assert plan is not None and plan.survey is not None
+    assert isinstance(plan.survey.planner, MapSyncPlanner)
     assert plan.survey.planner.start == 3
+
+
+def test_the_survey_uses_the_map_sync_of_the_setup():
+    made: list[MapSync] = []
+
+    def map_sync(
+        stage: str, start: int, geometry: MapGeometry, uisim: UiSim, search: UiSearch, rng: Random
+    ) -> MapSync:
+        made.append(MapSyncPlanner(stage, start, geometry, uisim, search, rng))
+        return made[-1]
+
+    setup = replace(survey(MockStageStore()), auto_checked=True, map_sync=map_sync)
+
+    plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [])
+
+    assert plan is not None and plan.survey is not None
+    assert len(made) == 1 and plan.survey.planner is made[0]
 
 
 def test_a_plan_before_the_survey_decision_is_invalid_on_the_overview():
@@ -425,6 +446,7 @@ def test_a_stage_without_data_goes_to_the_survey():
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [previous])
 
     assert plan is not None and plan.survey is not None
+    assert isinstance(plan.survey.planner, MapSyncPlanner)
     assert plan.survey.planner.start == 3
     assert plan.next(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0))).name == "map_sync_wait"
 

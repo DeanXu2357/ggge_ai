@@ -31,6 +31,7 @@ from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.map_sync_neo import MapSyncFactory
 from ggge_ai_2.stagedata.contract import StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.textreader.contract import TextReader
@@ -88,6 +89,7 @@ class StageSurvey:
     text_reader: TextReader | None = None
     # The run directory that keeps the text crops. None keeps no crop.
     run_dir: Path | None = None
+    map_sync: MapSyncFactory = MapSyncPlanner
 
 
 @dataclass(frozen=True)
@@ -239,7 +241,7 @@ class StagePlanController:
                 return StageEntry.PASSED, None
             current = belief.current_still
             start = 0 if current is None else current.frame_seq
-            sync = MapSyncPlanner(
+            sync = setup.map_sync(
                 setup.stage, start, setup.geometry, self.uisim, self.search, setup.rng
             )
             return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)

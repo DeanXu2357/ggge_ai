@@ -20,9 +20,7 @@ from ggge_ai_2.belief.contract import (
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
-from ggge_ai_2.planner.map_sync import (
-    MapSyncPlanner,
-    SurveyDone,
+from ggge_ai_2.planner.map_moves import (
     SwipeMap,
     TapAlly,
     TapEmpty,
@@ -30,6 +28,7 @@ from ggge_ai_2.planner.map_sync import (
     UiAction,
     Wait,
 )
+from ggge_ai_2.planner.map_sync_neo import MapSync, SurveyDone
 from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Unreachable
@@ -47,7 +46,7 @@ class MapSyncPlan:
     TAP_DEADLINE: ClassVar[float] = 4.6
     SWIPE_DEADLINE: ClassVar[float] = 1.5
 
-    planner: MapSyncPlanner
+    planner: MapSync
     uisim: UiSim
     screen: tuple[int, int]
 

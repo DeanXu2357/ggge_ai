@@ -56,6 +56,7 @@ from ggge_ai_2.planner.map_moves import (
     view_centre,
     way_back,
 )
+from ggge_ai_2.planner.map_sync_neo import MapSyncAction, SurveyDone
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
 from ggge_ai_2.planner.unit_gaps import Gap, Part
@@ -71,16 +72,6 @@ from ggge_ai_2.uisim.contract import (
 )
 
 log = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class SurveyDone:
-    judgment: MapJudgment
-
-
-MapSyncAction = (
-    UiAction | TapAlly | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | Unreachable
-)
 
 
 @dataclass(frozen=True)
