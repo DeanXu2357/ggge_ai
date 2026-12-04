@@ -195,15 +195,16 @@ class MapSyncPlanner:
     def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
         """The required values of each unit that the survey did not read from the screen, by
         the anchor cell of the unit on the finished map."""
-        if self._judgment is None:
+        if self._terrain is None:
             return {}
-        anchors = unit_anchors(self._judgment)
+        judgment = self._terrain.judgment
+        anchors = unit_anchors(judgment)
         unopened = (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
         return {
             anchors[unit_id]: (
                 unopened if (survey := self._units.get(anchors[unit_id])) is None else survey.gaps()
             )
-            for unit_id in self._judgment.units
+            for unit_id in judgment.units
         }
 
     @property
@@ -274,17 +275,11 @@ class MapSyncPlanner:
 
     def finished(self) -> bool:
         return (
-            self._units_done()
+            self._terrain is not None
             and self._active is None
-            and self._terrain is not None
+            and not self._pending_units(self._terrain.judgment)
             and not self._terrain.empty_cells()
         )
-
-    def _units_done(self) -> bool:
-        judgment = self._judgment
-        if judgment is None or not _map_finished(judgment):
-            return False
-        return not self._pending_units(judgment)
 
     def _pending_units(self, judgment: MapJudgment) -> dict[UnitId, tuple[MapCell, bool]]:
         anchors = unit_anchors(judgment)
@@ -305,10 +300,12 @@ class MapSyncPlanner:
         survey.begin_visit(current.still.frame_seq)
         self._active = _ActiveUnit(survey, current.still.frame_seq, current.still.until + deadline)
 
-    def _judge(self, belief: Belief) -> None:
-        surveyed = len(self._views)
+    def _summarize_sensed(
+        self, history: Sequence[Sensed]
+    ) -> tuple[MapReading | None, MapJudgment | None]:
         last_map: MapReading | None = None
-        for sensed in belief.history:
+        located: MapJudgment | None = None
+        for sensed in history:
             seq = sensed.still.frame_seq
             if self._last_frame is not None and seq <= self._last_frame:
                 continue
@@ -316,7 +313,8 @@ class MapSyncPlanner:
             if self._active is not None:
                 self._active.survey.observe(sensed)
             if self._terrain is not None:
-                self._find_place(sensed, self._terrain)
+                current_cells = self._find_place(sensed, self._terrain)
+                located = replace(self._terrain.judgment, current=current_cells)
                 continue
             mark = None if sensed.map is None else sensed.map.tap_mark
             if self._pending_tap is not None and seq > self._pending_tap.frame_seq:
@@ -330,11 +328,7 @@ class MapSyncPlanner:
                 tap_id = None if mark is None else self._live_tap
                 self._views.append(view_of(sensed, self.stage, tap_id))
                 last_map = sensed.map
-        if last_map is None or len(self._views) == surveyed:
-            return
-        self._judgment = self.geometry.judge(self._views)
-        if self._judgment is not None and _map_finished(self._judgment):
-            self._fix_map(self._judgment, last_map)
+        return last_map, located
 
     def _fix_map(self, judgment: MapJudgment, latest: MapReading) -> None:
         self._terrain = TerrainSurvey(judgment, self._seen_boxes())
@@ -356,10 +350,9 @@ class MapSyncPlanner:
                 found.setdefault(_moved(cell, shift), set()).add(terrains)
         return {cell: next(iter(seen)) for cell, seen in found.items() if len(seen) == 1}
 
-    def _find_place(self, sensed: Sensed, terrain: TerrainSurvey) -> None:
+    def _find_place(self, sensed: Sensed, terrain: TerrainSurvey) -> frozenset[MapCell] | None:
         """Find the place of the sense on the finished map, and read its tap mark."""
-        judgment, reading, seq = self._judgment, sensed.map, sensed.still.frame_seq
-        assert judgment is not None, "the map is finished"
+        judgment, reading, seq = terrain.judgment, sensed.map, sensed.still.frame_seq
         tap = self._pending_tap
         if tap is not None and seq > tap.frame_seq:
             self._pending_tap = None
@@ -369,8 +362,7 @@ class MapSyncPlanner:
             self._fail_tap(terrain, tap, "the tap left the overview", seq)
             self._shift, self._places = None, {}
             self._live_tap, self._marked = None, None
-            self._judgment = replace(judgment, current=None)
-            return
+            return None
         carried = None if self._shift is None else self._carry(self._shift, reading)
         mark = reading.tap_mark
         if tap is not None:
@@ -396,10 +388,9 @@ class MapSyncPlanner:
             view = view_of(sensed, self.stage, number)
             carried = self.geometry.locate(judgment, view, self._marked)
         self._shift, self._places = carried, reading.places
-        current = (
+        return (
             None if carried is None else frozenset(_moved(cell, carried) for cell in reading.cells)
         )
-        self._judgment = replace(judgment, current=current)
 
     def _fail_tap(
         self, terrain: TerrainSurvey, tap: _Tap | None, reason: str, frame_seq: int
@@ -430,10 +421,18 @@ class MapSyncPlanner:
         return _moved(shift, delta)
 
     def decide(self, belief: Belief) -> MapSyncAction:
-        self._judge(belief)
-        if self.finished():
-            assert self._judgment is not None, "a finished survey has a judgment"
-            return SurveyDone(self._judgment)
+        last_map, located = self._summarize_sensed(belief.history)
+        judgment = self._judgment
+        if located is not None:
+            judgment = located
+        elif self._terrain is None and last_map is not None:
+            judgment = self.geometry.judge(self._views)
+            if judgment is not None and _map_finished(judgment):
+                self._fix_map(judgment, last_map)
+        self._judgment = judgment
+
+        if judgment is not None and self.finished():
+            return SurveyDone(judgment)
         if belief.ui is None:
             return Wait()
         if self._active is not None:
@@ -441,9 +440,8 @@ class MapSyncPlanner:
             if action is not None:
                 return action
             self._active = None
-            if self.finished():
-                assert self._judgment is not None, "a finished survey has a judgment"
-                return SurveyDone(self._judgment)
+            if judgment is not None and self.finished():
+                return SurveyDone(judgment)
         if belief.ui.screen is not OVERVIEW:
             return self._navigate(belief, (OVERVIEW,), way_back)
         # The survey reads nothing from the unit cards, and the closed list covers
@@ -455,7 +453,6 @@ class MapSyncPlanner:
         current = belief.history[-1] if belief.history else None
         if current is None or current.map is None or current.still.frame_seq <= self.start:
             return Wait()
-        judgment = self._judgment
         if judgment is None:
             return Wait()
         latest = current.map
