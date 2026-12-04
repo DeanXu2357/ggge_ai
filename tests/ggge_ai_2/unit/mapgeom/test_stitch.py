@@ -270,3 +270,38 @@ def test_an_unreadable_cell_stays_uncertain_until_another_view_reads_it():
     assert joined.cells == {
         cell: content for cell, content in occupancy(BIG).items() if cell[0] < 12
     }
+
+
+def test_stationary_bad_frames_at_one_shift_count_as_one_vote():
+    bad_left = cut(BIG, 0, 0, 12, 6, flipped=[(5, 5)])
+    right = cut(BIG, 4, 0, 12, 6)
+    down = cut(BIG, 0, 2, 12, 6)
+
+    judgment = StitchMapGeometry().judge([*[bad_left] * 10, right, down])
+
+    assert judgment is not None
+    assert judgment.cells[(5, 5)] is occupancy(BIG)[(5, 5)]
+
+
+def test_stationary_tie_at_one_shift_abstains_without_blocking_other_shifts():
+    good_left = cut(BIG, 0, 0, 12, 6)
+    bad_left = cut(BIG, 0, 0, 12, 6, flipped=[(5, 5)])
+    right = cut(BIG, 4, 0, 12, 6)
+
+    alone = StitchMapGeometry().judge([good_left, bad_left])
+    with_right = StitchMapGeometry().judge([good_left, bad_left, right])
+
+    assert alone is not None and with_right is not None
+    assert (5, 5) in alone.uncertain
+    assert with_right.cells[(5, 5)] is occupancy(BIG)[(5, 5)]
+
+
+def test_stationary_conflict_below_threshold_stays_uncertain():
+    good_left = cut(BIG, 0, 0, 12, 6)
+    bad_left = cut(BIG, 0, 0, 12, 6, flipped=[(5, 5)])
+
+    judgment = StitchMapGeometry().judge([good_left, good_left, good_left, bad_left, bad_left])
+
+    assert judgment is not None
+    assert (5, 5) in judgment.uncertain
+    assert (5, 5) not in judgment.cells

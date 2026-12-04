@@ -56,7 +56,54 @@ class StitchMapGeometry:
         group = _output_group(views)
         if group is None:
             return None
-        return _judgment(views, group, len(views) - 1)
+        last = len(views) - 1
+        newest_first = sorted(group.members, reverse=True)
+        by_place: dict[MapCell, dict[Shift, Counter[CellContent]]] = {}
+        reach: set[MapCell] = set()
+        for member, shift in group.members.items():
+            dx, dy = shift
+            for (x, y), seen in views[member].cells.items():
+                cell = (x + dx, y + dy)
+                reach.add(cell)
+                if seen is not CellSeen.UNREADABLE:
+                    by_place.setdefault(cell, {}).setdefault(shift, Counter())[_CONTENT[seen]] += 1
+        left, top, right, bottom = _extent(reach)
+
+        def to_map(cell: tuple[int, int], shift: Shift) -> MapCell:
+            return (cell[0] + shift[0] - left, cell[1] + shift[1] - top)
+
+        # Collapse votes per camera shift first so stationary frames while tapping units
+        # cannot outweigh observations from other camera positions.
+        cells: dict[MapCell, CellContent] = {}
+        for cell, places in by_place.items():
+            votes = Counter(
+                verdict for count in places.values() if (verdict := _settled(count)) is not None
+            )
+            if (content := _settled(votes)) is not None:
+                cells[to_map(cell, (0, 0))] = content
+        width, height = right - left + 1, bottom - top + 1
+        uncertain = frozenset(
+            (x, y) for x in range(width) for y in range(height) if (x, y) not in cells
+        )
+        borders = {side for member in group.members for side in views[member].borders}
+        unit_cells, units = _units(views, group, newest_first, cells, to_map)
+        current = (
+            frozenset(to_map(cell, group.members[last]) for cell in views[last].cells)
+            if last in group.members
+            else None
+        )
+        return MapJudgment(
+            stage=next((views[m].stage for m in newest_first if views[m].stage is not None), None),
+            turn=next((views[m].turn for m in newest_first if views[m].turn is not None), None),
+            phase=next((views[m].phase for m in newest_first if views[m].phase is not None), None),
+            columns=Axis(width, Side.LEFT in borders, Side.RIGHT in borders),
+            rows=Axis(height, Side.TOP in borders, Side.BOTTOM in borders),
+            cells=cells,
+            uncertain=uncertain,
+            unit_cells=unit_cells,
+            units=units,
+            current=current,
+        )
 
     def placement(self, views: Sequence[View]) -> dict[int, Shift]:
         """Return the shift from view cells to map cells of each view in the group that
@@ -316,49 +363,11 @@ def same_name(a: NameMask | None, b: NameMask | None) -> bool:
     return float(best) >= SAME_NAME
 
 
-def _judgment(views: Sequence[View], group: _Group, last: int) -> MapJudgment:
-    newest_first = sorted(group.members, reverse=True)
-    votes: dict[MapCell, Counter[CellContent]] = {}
-    reach: set[MapCell] = set()
-    for member, (dx, dy) in group.members.items():
-        for (x, y), seen in views[member].cells.items():
-            cell = (x + dx, y + dy)
-            reach.add(cell)
-            if seen is not CellSeen.UNREADABLE:
-                votes.setdefault(cell, Counter())[_CONTENT[seen]] += 1
-    left, top, right, bottom = _extent(reach)
-
-    def to_map(cell: tuple[int, int], shift: Shift) -> MapCell:
-        return (cell[0] + shift[0] - left, cell[1] + shift[1] - top)
-
-    cells: dict[MapCell, CellContent] = {}
-    for cell, count in votes.items():
-        content, agreed = count.most_common(1)[0]
-        if agreed / count.total() >= CELL_AGREEMENT:
-            cells[to_map(cell, (0, 0))] = content
-    width, height = right - left + 1, bottom - top + 1
-    uncertain = frozenset(
-        (x, y) for x in range(width) for y in range(height) if (x, y) not in cells
-    )
-    borders = {side for member in group.members for side in views[member].borders}
-    unit_cells, units = _units(views, group, newest_first, cells, to_map)
-    current = (
-        frozenset(to_map(cell, group.members[last]) for cell in views[last].cells)
-        if last in group.members
-        else None
-    )
-    return MapJudgment(
-        stage=next((views[m].stage for m in newest_first if views[m].stage is not None), None),
-        turn=next((views[m].turn for m in newest_first if views[m].turn is not None), None),
-        phase=next((views[m].phase for m in newest_first if views[m].phase is not None), None),
-        columns=Axis(width, Side.LEFT in borders, Side.RIGHT in borders),
-        rows=Axis(height, Side.TOP in borders, Side.BOTTOM in borders),
-        cells=cells,
-        uncertain=uncertain,
-        unit_cells=unit_cells,
-        units=units,
-        current=current,
-    )
+def _settled(count: Counter[CellContent]) -> CellContent | None:
+    if not count:
+        return None
+    content, agreed = count.most_common(1)[0]
+    return content if agreed / count.total() >= CELL_AGREEMENT else None
 
 
 @dataclass(frozen=True)
