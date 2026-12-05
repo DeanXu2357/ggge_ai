@@ -256,7 +256,7 @@ class SectionedScroll[Section: StrEnum, Item]:
     _items: list[_ItemRecord[Item]] = field(init=False)
 
     def __post_init__(self) -> None:
-        self._order = tuple(self.section_type(name) for name in self.structure.sections)
+        self._order = tuple(self.section_type(section.name) for section in self.structure.sections)
         self._required = tuple(self.section_type(name) for name in self.structure.required)
         self._prev_headers = {}
         self._headers = {}

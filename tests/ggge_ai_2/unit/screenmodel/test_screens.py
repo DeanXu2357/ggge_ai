@@ -9,6 +9,7 @@ from ggge_ai_2.screenmodel.contract import (
     ModelElement,
     ModelReadingBlock,
     ModelScreen,
+    ScrollSection,
     ScrollStructure,
 )
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
@@ -147,19 +148,27 @@ def test_real_file_defines_every_model_screen() -> None:
 
 def test_real_file_declares_scroll_structures_for_the_three_unit_detail_tabs() -> None:
     assert scroll_structure(ModelScreen.UNIT_DETAIL_ACTION) == ScrollStructure(
-        sections=("weapons", "mech_skills", "pilot_skills"),
+        sections=(
+            ScrollSection("weapons", "weapon"),
+            ScrollSection("mech_skills", "skill"),
+            ScrollSection("pilot_skills", "skill"),
+        ),
     )
     assert scroll_structure(ModelScreen.UNIT_DETAIL_ABILITY) == ScrollStructure(
-        sections=("mech_abilities", "pilot_abilities", "optional_parts"),
+        sections=(
+            ScrollSection("mech_abilities", "ability"),
+            ScrollSection("pilot_abilities", "ability"),
+            ScrollSection("optional_parts", "part"),
+        ),
     )
     assert scroll_structure(ModelScreen.UNIT_DETAIL_STATE) == ScrollStructure(
         sections=(
-            "modifier_effects",
-            "mech_tags",
-            "pilot_tags",
-            "mech_series",
-            "pilot_series",
-            "mech_properties",
+            ScrollSection("modifier_effects", "modifier_effects"),
+            ScrollSection("mech_tags", "tag"),
+            ScrollSection("pilot_tags", "tag"),
+            ScrollSection("mech_series", "series"),
+            ScrollSection("pilot_series", "series"),
+            ScrollSection("mech_properties", "property"),
         ),
         required=(
             "modifier_effects",
@@ -175,9 +184,16 @@ def test_check_rejects_malformed_scroll_declarations() -> None:
     data = _every_screen(
         _screen(
             ModelScreen.UNIT_DETAIL_ACTION,
-            scroll={"sections": ["weapons", "weapons"], "required": ["missing"], "extra": 1},
+            scroll={
+                "sections": [
+                    {"name": "weapons", "item": "weapon"},
+                    {"name": "weapons", "item": "weapon"},
+                ],
+                "required": ["missing"],
+                "extra": 1,
+            },
         ),
-        _screen(ModelScreen.UNIT_DETAIL_ABILITY, scroll={"sections": []}),
+        _screen(ModelScreen.UNIT_DETAIL_ABILITY, scroll={"sections": ["mech_abilities"]}),
         _screen(ModelScreen.UNIT_DETAIL_STATE, scroll="bad"),
     )
 
@@ -188,6 +204,7 @@ def test_check_rejects_malformed_scroll_declarations() -> None:
         "unit_detail_action: 'scroll' has unknown key 'extra'",
         "unit_detail_action: 'scroll.sections' has duplicate sections",
         "unit_detail_action: 'scroll.required' contains unknown section 'missing'",
-        "unit_detail_ability: 'scroll.sections' must be a non-empty list of strings",
+        "unit_detail_ability: 'scroll.sections' must be a non-empty list of objects with"
+        " a 'name' and an 'item'",
         "unit_detail_state: 'scroll' is not an object",
     )

@@ -4,13 +4,14 @@ import json
 from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ggge_ai_2.screenmodel.contract import (
     MapRequest,
     ModelElement,
     ModelReadingBlock,
     ModelScreen,
+    ScrollSection,
     ScrollStructure,
 )
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
@@ -21,6 +22,7 @@ SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "reading_blocks", "sc
 NEED_KEYS = frozenset({"element", "content"})
 MAP_KEYS = frozenset({"chevrons"})
 SCROLL_KEYS = frozenset({"sections", "required"})
+SECTION_KEYS = frozenset({"name", "item"})
 
 Raw = Mapping[str, Any]
 
@@ -124,13 +126,20 @@ def _check_scroll(name: str, scroll: Raw) -> list[str]:
     problems = [
         f"{name}: 'scroll' has unknown key '{key}'" for key in sorted(scroll.keys() - SCROLL_KEYS)
     ]
-    sections: Any = scroll.get("sections")
-    if (
-        not isinstance(scroll.get("sections"), list)
-        or not sections
-        or not all(isinstance(section, str) for section in sections)
+    raw_sections: Any = scroll.get("sections")
+    entries = cast(list[Any], raw_sections) if isinstance(raw_sections, list) else []
+    if not entries or not all(
+        isinstance(section, Mapping)
+        and frozenset(cast(Raw, section)) == SECTION_KEYS
+        and all(isinstance(cast(Raw, section)[key], str) for key in SECTION_KEYS)
+        for section in entries
     ):
-        return [*problems, f"{name}: 'scroll.sections' must be a non-empty list of strings"]
+        return [
+            *problems,
+            f"{name}: 'scroll.sections' must be a non-empty list of objects with"
+            " a 'name' and an 'item'",
+        ]
+    sections: list[str] = [cast(Raw, section)["name"] for section in entries]
     if len(set(sections)) != len(sections):
         problems.append(f"{name}: 'scroll.sections' has duplicate sections")
     if "required" in scroll:
@@ -150,7 +159,9 @@ def _check_scroll(name: str, scroll: Raw) -> list[str]:
 
 def _scroll(raw: Raw) -> ScrollStructure:
     return ScrollStructure(
-        sections=tuple(raw["sections"]),
+        sections=tuple(
+            ScrollSection(section["name"], section["item"]) for section in raw["sections"]
+        ),
         required=tuple(raw.get("required", ())),
     )
 
