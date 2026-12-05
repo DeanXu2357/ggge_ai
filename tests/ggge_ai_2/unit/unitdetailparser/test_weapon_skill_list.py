@@ -14,6 +14,8 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     CARD,
     COLUMNS,
     DESCRIPTION,
+    HEADER_BAR_X,
+    HEADER_BOX,
     LIST_TOP,
     PANEL,
     SHADOW,
@@ -155,6 +157,33 @@ def test_white_pixels_from_the_weapon_icon_do_not_shift_table_columns() -> None:
     assert tuple(found.keys()) == COLUMNS
     assert found["level"][0] == 945
     assert found["critical"][2] == 1997
+
+
+def _draw_header(image: np.ndarray, section: str, top: int, line: bool) -> None:
+    """Draw the title of a header in gray, without the blue of its bar, and the line under it."""
+    left, up, right, down = HEADER_BOX
+    title = templates("header")[section]
+    image[top + up : top + down, HEADER_BAR_X + left : HEADER_BAR_X + right] = title[..., None]
+    if line:
+        image[top + 37 : top + 39, 787:2030] = (200, 184, 177)
+
+
+def test_a_header_is_its_title_and_the_line_under_it_without_the_blue_bar() -> None:
+    image = _synthetic_list_frame()
+    _draw_header(image, "weapons", top=245, line=True)
+
+    listing = read_weapon_skill_list(image, [])
+
+    assert [(header.section.value, header.top) for header in listing.headers] == [("weapons", 245)]
+
+
+def test_a_title_without_the_line_under_it_is_no_header() -> None:
+    image = _synthetic_list_frame()
+    _draw_header(image, "weapons", top=245, line=False)
+
+    listing = read_weapon_skill_list(image, [])
+
+    assert listing.headers == ()
 
 
 def _paste_glyph(image: np.ndarray, glyph: np.ndarray, x: int, y: int, w: int, h: int) -> None:

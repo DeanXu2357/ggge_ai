@@ -58,6 +58,14 @@ HEADER_BAR_ROWS = 25
 # The header template holds the bar, the icon and the word, from the top of the bar.
 HEADER_BOX = (-3, -4, 117, 33)
 HEADER_SCORE = 0.8
+# The title of a header can stand a few columns away from 'HEADER_BAR_X'.
+HEADER_SLACK = 8
+# A dark line across the band lies 35 to 39 rows under the top of each header.
+UNDERLINE = (34, 40)
+LINE_GRAY = 192
+LINE_SHARE = 0.95
+# The list frame draws its bottom border from this row with the same gray as the line.
+LIST_BORDER = 909
 # The table of a weapon card: a dark band with the white column names, and under it a row
 # with one value centered under each name. Closing short white column dividers across the
 # dark band recovers its actual horizontal bounds; a header piece is wider than the ~120 px
@@ -129,25 +137,33 @@ def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[
 
 
 def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
-    """Return each whole header in the list area."""
-    column = image[LIST_TOP:LIST_BOTTOM, HEADER_BAR_X + dx].astype(np.int32)
-    bar = (column[:, 0] - column[:, 2] > BLUE_LEAD) & (column[:, 0] > 150)
+    """Return each header whose title and the line under the title show in the list area."""
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    left, up, right, down = HEADER_BOX
+    x = HEADER_BAR_X + dx
+    strip = gray[LIST_TOP:LIST_BOTTOM, x + left - HEADER_SLACK : x + right + HEADER_SLACK]
+    sections = [ListSection(name) for name in templates("header")]
+    # One score for each section and each row of the strip where a title can start.
+    scores = np.stack(
+        [
+            cv2.matchTemplate(strip, template, cv2.TM_CCOEFF_NORMED).max(axis=1)
+            for template in templates("header").values()
+        ]
+    )
+    best = scores.max(axis=0)
+    band = gray[:, BAND[0] + dx : BAND[1] + dx]
+    line_rows = (band <= LINE_GRAY).mean(axis=1) >= LINE_SHARE
     found: list[ListHeader] = []
-    for top, _ in runs(bar, HEADER_BAR_ROWS):
-        left, up, right, down = HEADER_BOX
-        x = HEADER_BAR_X + dx
-        patch = gray[top + up : top + down, x + left : x + right]
-        section, score = max(
-            (
-                (ListSection(name), similarity(patch, template))
-                for name, template in templates("header").items()
-            ),
-            key=lambda item: item[1],
-        )
-        if score >= HEADER_SCORE:
-            found.append(ListHeader(section, top))
-    return found
+    for row in np.argsort(-best):
+        if best[row] < HEADER_SCORE:
+            break
+        top = LIST_TOP + int(row) - up
+        if any(abs(header.top - top) < down - up for header in found):
+            continue
+        first, last = UNDERLINE
+        if line_rows[top + first : min(top + last + 1, LIST_BORDER)].any():
+            found.append(ListHeader(sections[int(scores[:, row].argmax())], top))
+    return sorted(found, key=lambda header: header.top)
 
 
 def _whole_cards(image: np.ndarray, dx: int) -> list[tuple[int, int]]:
