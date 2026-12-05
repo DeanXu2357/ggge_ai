@@ -15,11 +15,7 @@ from ggge_ai_2.mapgeom.contract import (
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapEmpty, TapEnemy, UiAction, Wait
-from ggge_ai_2.planner.map_sync_neo import (
-    MapSyncAction,
-    NeoMapSyncPlanner,
-    exploration_move,
-)
+from ggge_ai_2.planner.map_sync_neo import MapSyncAction, NeoMapSyncPlanner
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.contract import UiScreen, UiState, UiUnitList
@@ -422,7 +418,7 @@ def judged(
 
 
 def move(judgment: MapJudgment) -> Move | None:
-    return exploration_move(judgment)
+    return planner().exploration_move(judgment)
 
 
 # The view of 19 by 13 cells lets the camera move 9 columns and 6 rows with the mark in view:
