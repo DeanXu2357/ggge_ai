@@ -200,15 +200,15 @@ def test_reads_two_digit_sp_cost_on_a_shifted_skill_icon() -> None:
     image = _synthetic_list_frame()
     top, bottom = 500, 718
     _draw_skill_card(image, top, bottom)
-    # Shift the 120x130 skill icon slightly inside the left slice so SP follows the icon box.
+    # Shift the round skill icon, with the plate under its disc, so SP follows the icon.
     icon_x, icon_y = 808, top + 56
-    image[icon_y : icon_y + 130, icon_x : icon_x + 120] = (40, 40, 40)
-    rim_y = icon_y + 130 - 30
+    cv2.circle(image, (icon_x + 60, icon_y + 60), 60, (40, 40, 40), -1)
+    image[icon_y + 90 : icon_y + 131, icon_x + 20 : icon_x + 100] = (40, 40, 40)
     font = templates("sp")
-    _paste_glyph(image, font["S"], icon_x + 28, rim_y + 3, 10, 21)
-    _paste_glyph(image, font["P"], icon_x + 42, rim_y + 3, 11, 21)
-    _paste_glyph(image, font["1"], icon_x + 65, rim_y, 7, 26)
-    _paste_glyph(image, font["0"], icon_x + 77, rim_y, 14, 26)
+    _paste_glyph(image, font["S"], icon_x + 35, icon_y + 103, 10, 21)
+    _paste_glyph(image, font["P"], icon_x + 50, icon_y + 103, 11, 21)
+    _paste_glyph(image, font["1"], icon_x + 66, icon_y + 100, 7, 26)
+    _paste_glyph(image, font["0"], icon_x + 78, icon_y + 100, 14, 26)
 
     unmatched: list[str] = []
     listing = read_weapon_skill_list(image, unmatched)

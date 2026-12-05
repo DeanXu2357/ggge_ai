@@ -85,16 +85,23 @@ VIEW_COLUMNS = (817, 1997)
 # The gap of the dash between the two ranges, in glyph heights. Two digits of one number
 # stand closer.
 RANGE_GAP = 0.6
-# A skill card: the title line from its left end, the skill icon on the left whose lower rim
-# holds the SP cost, and the description under the title.
+# A skill card: the title line from its left end, the round skill icon on the left whose lower
+# rim holds the SP cost, and the description under the title.
 TITLE = (947, 15, 1700, 52)
-ICON_SLICE_WIDTH = 165
+# The card edge is this many columns right of 'CARD_COLUMNS' at most.
+CARD_EDGE_REACH = 40
 ICON_MIN_SIZE = 60
-SP_RIM_SHARE = 0.28
-SP_RIM_INSET = 4
+# A plate under the disc holds the SP text, so the icon is taller than wide. A disc as wide as
+# the icon covers this share of the icon and the disc together.
+ICON_ROUND = 0.9
+# The SP text starts this many radii under the middle of the icon.
+SP_BELOW = 0.45
 # The SP text is white on the dark rim of the icon. The panel next to the rim is a light
-# gray with a low red channel, so only a higher floor keeps the panel out.
+# gray with a low red channel, so only a higher floor keeps the panel out. Some icons leave
+# parts of a glyph under that floor (run 20261205-171004, frame 2064); such parts count when
+# they touch a part over the floor.
 SP_WHITE = 233
+SP_LIGHT = 215
 DESCRIPTION = (937, 58, 2007, -6)
 # The name crop keeps this many columns after the last glyph of the name.
 LEVEL_GAP = 12
@@ -409,26 +416,36 @@ def _label(glyph: np.ndarray, font: str) -> str | None:
 
 
 def _skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
-    """Return the bounding box of the skill icon on the left of the card, or None."""
-    left = max(0, CARD_COLUMNS[0] + dx)
-    right = min(image.shape[1], left + ICON_SLICE_WIDTH)
-    area = image[top:bottom, left:right].astype(np.int32)
-    not_card = (np.abs(area - np.array(CARD)).sum(axis=2) > CARD_TOLERANCE).astype(np.uint8)
-    count, _, stats, _ = cv2.connectedComponentsWithStats(not_card, connectivity=8)
-    icons = [
+    """Return the box of the round skill icon between the card edge and the title, or None."""
+    start = max(0, CARD_COLUMNS[0] + dx)
+    card = np.abs(image[top:bottom].astype(np.int32) - np.array(CARD)).sum(axis=2)
+    edge = next(
         (
-            left + int(stats[index, cv2.CC_STAT_LEFT]),
-            top + int(stats[index, cv2.CC_STAT_TOP]),
-            left + int(stats[index, cv2.CC_STAT_LEFT] + stats[index, cv2.CC_STAT_WIDTH]),
-            top + int(stats[index, cv2.CC_STAT_TOP] + stats[index, cv2.CC_STAT_HEIGHT]),
-        )
-        for index in range(1, count)
-        if int(stats[index, cv2.CC_STAT_WIDTH]) >= ICON_MIN_SIZE
-        and int(stats[index, cv2.CC_STAT_HEIGHT]) >= ICON_MIN_SIZE
-    ]
-    if not icons:
+            x
+            for x in range(start, start + CARD_EDGE_REACH)
+            if (card[:, x] <= CARD_TOLERANCE).mean() > CARD_SHARE
+        ),
+        None,
+    )
+    if edge is None:
         return None
-    return max(icons, key=lambda box: (box[2] - box[0]) * (box[3] - box[1]))
+    not_card = (card[:, edge : TITLE[0] + dx] > CARD_TOLERANCE).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(not_card, connectivity=8)
+    best: tuple[float, Box] | None = None
+    for index in range(1, count):
+        x, y, width, height = (int(value) for value in stats[index, :4])
+        if width < ICON_MIN_SIZE or height < ICON_MIN_SIZE:
+            continue
+        radius = width / 2
+        rows, columns = np.mgrid[0:width, 0:width]
+        disc = (columns + 0.5 - radius) ** 2 + (rows + 0.5 - radius) ** 2 <= radius**2
+        shape = labels[y : y + width, x : x + width] == index
+        if shape.shape != disc.shape:
+            continue
+        round_share = float((shape & disc).sum() / (shape | disc).sum())
+        if round_share >= ICON_ROUND and (best is None or round_share > best[0]):
+            best = (round_share, (edge + x, top + y, edge + x + width, top + y + height))
+    return None if best is None else best[1]
 
 
 def _sp(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> int | None:
@@ -441,12 +458,14 @@ def _sp(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str])
     if icon is None:
         return None
     ix0, iy0, ix1, iy1 = icon
-    rim_top = iy1 - round((iy1 - iy0) * SP_RIM_SHARE)
-    rim_left, rim_right = ix0 + SP_RIM_INSET, ix1 - SP_RIM_INSET
-    if rim_left >= rim_right or rim_top >= iy1:
-        return None
-    area = crop(image, (rim_left, rim_top, rim_right, iy1))
-    mask = ((area.min(axis=2) >= SP_WHITE) * 255).astype(np.uint8)
+    radius = (ix1 - ix0) / 2
+    area = crop(image, (ix0, round(iy0 + radius + SP_BELOW * radius), ix1, iy1 + BORDER_ROWS))
+    brightness = area.min(axis=2)
+    _, labels, _, _ = cv2.connectedComponentsWithStats(
+        (brightness >= SP_LIGHT).astype(np.uint8), connectivity=8
+    )
+    white = np.unique(labels[brightness >= SP_WHITE])
+    mask = (np.isin(labels, white[white > 0]) * 255).astype(np.uint8)
     glyphs = glyph_boxes(mask)
     font = templates("sp")
     letters = {label: font[label] for label in ("S", "P")}
