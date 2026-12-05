@@ -81,6 +81,23 @@ class StitchMapGeometry:
             )
             if (content := _settled(votes)) is not None:
                 cells[to_map(cell, (0, 0))] = content
+        # A chevron or a panel shows a real unit, so it outweighs the votes: a view misses a
+        # unit on the edge of the frame and reads its cells as empty.
+        for member, shift in group.members.items():
+            for unit in views[member].units:
+                if unit.controllable is True or unit.brief is not None:
+                    x, y = unit.pos
+                    width, height = unit.size
+                    for cell in ((x + i, y + j) for i in range(width) for j in range(height)):
+                        cells[to_map(cell, shift)] = CellContent.OCCUPIED
+        # The mark shows only on a cell without a unit, so it outweighs every vote: a false
+        # unit detection reads its cell as occupied in each view.
+        for member, shift in group.members.items():
+            mark = views[member].tap_mark
+            # A planner can give a view the mark of another view of the same camera place, on
+            # a cell that the view does not show.
+            if mark is not None and mark.cell in views[member].cells:
+                cells[to_map(mark.cell, shift)] = CellContent.EMPTY
         width, height = right - left + 1, bottom - top + 1
         uncertain = frozenset(
             (x, y) for x in range(width) for y in range(height) if (x, y) not in cells
@@ -420,7 +437,9 @@ def _units(
             controllable=next(
                 (s.unit.controllable for s in cluster if s.unit.controllable is not None), None
             ),
-            faction=next((s.unit.faction for s in cluster if s.unit.faction is not None), None),
+            attackable=next(
+                (s.unit.attackable for s in cluster if s.unit.attackable is not None), None
+            ),
             brief=next((s.unit.brief for s in cluster if s.unit.brief is not None), None),
         )
     return unit_cells, units

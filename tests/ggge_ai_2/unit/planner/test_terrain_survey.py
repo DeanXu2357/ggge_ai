@@ -30,7 +30,6 @@ from ggge_ai_2.belief.contract import (
 from ggge_ai_2.mapgeom.contract import (
     Axis,
     CellContent,
-    Faction,
     MapCell,
     MapJudgment,
     MapUnit,
@@ -83,7 +82,7 @@ def judgment() -> MapJudgment:
         },
         uncertain=frozenset(),
         unit_cells=units,
-        units={0: MapUnit(False, Faction.ENEMY, brief()), 1: MapUnit(True, None, None)},
+        units={0: MapUnit(False, True, brief()), 1: MapUnit(True, None, None)},
         current=None,
     )
 

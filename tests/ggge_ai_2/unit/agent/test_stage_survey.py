@@ -50,7 +50,7 @@ def judgment(
 
 
 def enemy(seed: int = 1, hp: int = 5000) -> geo.MapUnit:
-    return geo.MapUnit(False, geo.Faction.ENEMY, brief(seed, hp))
+    return geo.MapUnit(False, True, brief(seed, hp))
 
 
 def surveyed(

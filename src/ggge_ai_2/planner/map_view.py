@@ -5,7 +5,6 @@ from __future__ import annotations
 from ggge_ai_2.belief.contract import MapReading, NameTemplate, PanelIcon, Sensed, UnitPanel
 from ggge_ai_2.mapgeom.contract import (
     CellSeen,
-    Faction,
     NameMask,
     PilotState,
     Side,
@@ -47,17 +46,17 @@ def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
     units: list[ViewUnit] = []
     # mapgeom joins whole units only. A cut unit shows whole in a view from another place.
     for unit in (unit for unit in reading.units if not unit.cropped):
-        faction, panel = None, None
+        attackable, panel = None, None
         if unit.enemy_selected:
-            faction, panel = Faction.ENEMY, reading.enemy_panel
-        elif unit.selected:
-            panel = reading.panel
+            attackable, panel = True, reading.enemy_panel
+        elif unit.selected and reading.panel is not None:
+            attackable, panel = False, reading.panel
         units.append(
             ViewUnit(
                 unit.pos,
                 unit.size,
                 unit.controllable,
-                faction,
+                attackable,
                 None if panel is None else _brief(panel),
             )
         )

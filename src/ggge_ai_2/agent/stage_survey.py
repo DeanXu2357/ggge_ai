@@ -105,10 +105,9 @@ def stage_data(
     for unit, anchor, size in _placed(judgment):
         if unit.controllable:
             continue
-        # mapgeom takes a faction only from the left panel, and the left panel shows an
-        # enemy. So a unit that the player does not control and that no left panel showed
-        # is an NPC ally.
-        faction = Faction.ENEMY if unit.faction is geo.Faction.ENEMY else Faction.ALLY
+        # The stage store keeps the side of the panel in its column 'faction': the left
+        # panel shows a unit that the player can attack.
+        faction = Faction.ENEMY if unit.attackable else Faction.ALLY
         detail = data.detail(anchor)
         units.append(StageUnit(anchor, size, faction, False, _brief(unit.brief), detail))
     return StageData(

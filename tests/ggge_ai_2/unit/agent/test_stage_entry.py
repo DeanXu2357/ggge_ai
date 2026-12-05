@@ -39,7 +39,7 @@ from ggge_ai_2.agent.stage_terrain import check_factions
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
-from ggge_ai_2.planner.map_sync_neo import MapSync
+from ggge_ai_2.planner.map_sync_neo import MapSync, NeoMapSyncPlanner
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
     Faction,
@@ -149,7 +149,7 @@ def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
 
 
 def board(hp: int = 5000, uncertain: frozenset[geo.MapCell] = frozenset()) -> geo.MapJudgment:
-    enemy = geo.MapUnit(False, geo.Faction.ENEMY, brief(1, hp))
+    enemy = geo.MapUnit(False, True, brief(1, hp))
     sortie = geo.MapUnit(True, None, None)
     occupied = {(1, 1), (2, 0)}
     cells = {
@@ -204,7 +204,7 @@ def controller(setup: StageSurvey) -> StagePlanController:
 
 
 def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -> StagePlan:
-    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng)
+    sync = NeoMapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng)
     return StagePlan(
         GOAL,
         BATTLE_SIM,
@@ -412,7 +412,7 @@ def test_a_run_that_checked_auto_by_hand_starts_the_survey_on_the_overview():
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [])
 
     assert plan is not None and plan.survey is not None
-    assert isinstance(plan.survey.planner, MapSyncPlanner)
+    assert isinstance(plan.survey.planner, NeoMapSyncPlanner)
     assert plan.survey.planner.start == 3
 
 
@@ -446,7 +446,7 @@ def test_a_stage_without_data_goes_to_the_survey():
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [previous])
 
     assert plan is not None and plan.survey is not None
-    assert isinstance(plan.survey.planner, MapSyncPlanner)
+    assert isinstance(plan.survey.planner, NeoMapSyncPlanner)
     assert plan.survey.planner.start == 3
     assert plan.next(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0))).name == "map_sync_wait"
 

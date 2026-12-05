@@ -34,11 +34,6 @@ class Side(StrEnum):
     RIGHT = "right"
 
 
-class Faction(StrEnum):
-    ALLY = "ally"
-    ENEMY = "enemy"
-
-
 class UnitRole(StrEnum):
     ATTACK = "attack"
     ENDURANCE = "endurance"
@@ -79,7 +74,8 @@ class ViewUnit:
     pos: ViewCell
     size: tuple[int, int]
     controllable: bool | None
-    faction: Faction | None
+    # True when the left panel shows the unit, False when the right panel shows it.
+    attackable: bool | None
     brief: UnitBrief | None
 
 
@@ -127,7 +123,7 @@ UnitId = int
 @dataclass(frozen=True)
 class MapUnit:
     controllable: bool | None
-    faction: Faction | None
+    attackable: bool | None
     brief: UnitBrief | None
 
 
