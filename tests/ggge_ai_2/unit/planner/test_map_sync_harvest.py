@@ -144,12 +144,8 @@ def tab_page(kind: ParameterKind) -> UnitDetailReading:
 
 def listed(reading: UnitDetailReading, weapons: tuple[WeaponCard, ...] = ()) -> UnitDetailReading:
     """The reading with a list frame at the top of the list."""
-    slices = slice_by_headers(
-        tuple((header.section, header.top) for header in WEAPONS_HEADER),
-        weapons,
-        lambda card: card.top,
-    )
-    return replace(reading, weapon_skill_list=WeaponSkillList(slices, LIST_VIEW))
+    items = sorted((*WEAPONS_HEADER, *weapons), key=lambda item: item.top)
+    return replace(reading, weapon_skill_list=WeaponSkillList(tuple(items), LIST_VIEW))
 
 
 def weapon_info(card: WeaponCard) -> UnitDetailReading:

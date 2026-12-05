@@ -12,6 +12,7 @@ from ggge_ai_2.belief.contract import (
     CombinationSeries,
     CombinationTag,
     FactionLabel,
+    ListHeader,
     ListSection,
     MapReading,
     MechCondition,
@@ -87,7 +88,7 @@ def summary_page(
 
 
 def tab_page() -> UnitDetailReading:
-    weapons = WeaponSkillList((SectionSlice(ListSection.WEAPONS, 243, ()),), LIST_VIEW)
+    weapons = WeaponSkillList((ListHeader(ListSection.WEAPONS, 243),), LIST_VIEW)
     return UnitDetailReading(
         91016,
         None,

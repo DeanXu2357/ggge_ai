@@ -14,8 +14,7 @@ from ggge_ai_2.unitdetailparser.contract import (
     TextImage,
     slice_by_headers,
 )
-from ggge_ai_2.unitdetailparser.glyphs import similarity, templates
-from ggge_ai_2.unitdetailparser.weapon_info import shows_none
+from ggge_ai_2.unitdetailparser.glyphs import shows_none, similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_list import (
     BLUE_LEAD,
     HEADER_BAR_X,

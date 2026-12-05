@@ -9,6 +9,7 @@ from ggge_ai_2.belief.contract import (
     WeaponCard,
     WeaponInfo,
     WeaponSkillList,
+    slice_by_headers,
 )
 from ggge_ai_2.planner.list_scroll import ListDone, ScrollAction, SectionedScroll
 from ggge_ai_2.screenmodel.contract import ModelScreen
@@ -91,8 +92,22 @@ class ListSurvey:
     def observe(self, listing: WeaponSkillList, frame_seq: int) -> None:
         if self.finished:
             return
+        # Until the planner reads the list by the rules of the screen model, the survey keeps
+        # its old input: the whole cards, grouped under the whole headers of the frame.
+        slices = slice_by_headers(
+            [
+                (header.section, header.top)
+                for header in listing.headers
+                if header.section is not None and header.cut is None
+            ],
+            sorted(
+                (card for card in (*listing.weapons, *listing.skills) if card.cut is None),
+                key=lambda card: card.top,
+            ),
+            lambda card: card.top,
+        )
         if not self._scroll.observe(
-            listing.slices,
+            slices,
             listing.view,
             frame_seq,
             top_of=lambda card: card.top,
@@ -120,7 +135,7 @@ class ListSurvey:
             return self._scroll.next()
         current = self._current
         if current is not None:
-            for card in current.weapons:
+            for card in (card for card in current.weapons if card.cut is None):
                 position = self._scroll.find_position(None, card.top)
                 if position not in self._infos:
                     self._pending = position

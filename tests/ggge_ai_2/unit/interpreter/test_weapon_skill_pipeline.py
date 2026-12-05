@@ -35,7 +35,8 @@ def test_the_tab_gives_its_numbers_and_its_list() -> None:
     assert situation.unit_detail is not None
     assert situation.unit_detail.mech_parameters is not None
     listing = situation.unit_detail.weapon_skill_list
-    assert listing is not None and len(listing.weapons) == 2
+    assert listing is not None
+    assert len([card for card in listing.weapons if card.cut is None]) == 2
 
 
 def test_the_weapon_info_page_gives_its_reading() -> None:

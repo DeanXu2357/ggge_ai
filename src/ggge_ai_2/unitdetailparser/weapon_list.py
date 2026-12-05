@@ -6,13 +6,14 @@ import cv2
 import numpy as np
 
 from ggge_ai_2.unitdetailparser.contract import (
+    Cut,
+    EmptyMark,
     ListHeader,
     ListSection,
     SkillCard,
     TextImage,
     WeaponCard,
     WeaponSkillList,
-    slice_by_headers,
 )
 from ggge_ai_2.unitdetailparser.glyphs import (
     GLYPH_SCORE,
@@ -23,6 +24,7 @@ from ggge_ai_2.unitdetailparser.glyphs import (
     ink_mask,
     ink_score,
     read_glyphs,
+    shows_none,
     similarity,
     templates,
 )
@@ -46,13 +48,13 @@ CARD_COLUMNS = (780, 2035)
 CARD_BRIGHT = 215
 CARD_MIN_WIDTH = 1000
 CARD_MIN_HEIGHT = 100
+# A cut card shows at least this many rows; a thinner part is no card.
+CUT_MIN_HEIGHT = 20
 CARD_EDGE_SHARE = 0.5
 BORDER_ROWS = 2
-# The blue bar at the left of a header, and the blue bar at the right of a weapon card.
+# The blue bar at the left of a header.
 HEADER_BAR_X = 790
-WEAPON_BAR = (2012, 2020)
 BLUE_LEAD = 90
-WEAPON_BLUE_LEAD = 120
 # A bar that the list edge cuts is shorter.
 HEADER_BAR_ROWS = 25
 # The header template holds the bar, the icon and the word, from the top of the bar.
@@ -66,6 +68,8 @@ LINE_GRAY = 192
 LINE_SHARE = 0.95
 # The list frame draws its bottom border from this row with the same gray as the line.
 LIST_BORDER = 909
+# The '無' of a section without a card stands under the line of the header.
+NONE_COLUMNS = (817, 1997)
 # The table of a weapon card: a dark band with the white column names, and under it a row
 # with one value centered under each name. Closing short white column dividers across the
 # dark band recovers its actual horizontal bounds; a header piece is wider than the ~120 px
@@ -108,21 +112,23 @@ LEVEL_GAP = 12
 
 
 def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> WeaponSkillList:
-    headers = _headers(image, dx)
-    cards: list[WeaponCard | SkillCard] = []
-    for top, bottom in _whole_cards(image, dx):
-        if _is_weapon(image, top, bottom, dx):
-            cards.append(_weapon(image, top, bottom, dx, unmatched))
+    items: list[ListHeader | WeaponCard | SkillCard | EmptyMark] = [*_headers(image, dx)]
+    for top, bottom, cut in _cards(image, dx):
+        # A weapon card shows the table of its values; a skill card shows none.
+        weapon = _has_table(image, top, bottom, dx)
+        if cut is not None:
+            nothing = TextImage(np.zeros((0, 0, 3), np.uint8))
+            items.append(
+                WeaponCard(top, bottom, None, None, None, cut)
+                if weapon
+                else SkillCard(top, bottom, None, None, nothing, nothing, cut)
+            )
+        elif weapon:
+            items.append(_weapon(image, top, bottom, dx, unmatched))
         else:
-            cards.append(_skill(image, top, bottom, dx, unmatched))
-    return WeaponSkillList(
-        slices=slice_by_headers(
-            [(header.section, header.top) for header in headers],
-            cards,
-            lambda card: card.top,
-        ),
-        view=_view(image, dx),
-    )
+            items.append(_skill(image, top, bottom, dx, unmatched))
+    items.extend(_empty_marks(image, items, dx))
+    return WeaponSkillList(tuple(sorted(items, key=lambda item: item.top)), _view(image, dx))
 
 
 def share(band: np.ndarray, color: tuple[int, int, int], tolerance: int) -> np.ndarray:
@@ -144,11 +150,16 @@ def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[
 
 
 def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
-    """Return each header whose title and the line under the title show in the list area."""
+    """Return each header that the list area shows.
+
+    A whole header shows its title and the line under the title. The bottom border of the
+    list can hide the line of a header whose title shows; the top border can hide the title
+    of a header whose line shows.
+    """
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     left, up, right, down = HEADER_BOX
     x = HEADER_BAR_X + dx
-    strip = gray[LIST_TOP:LIST_BOTTOM, x + left - HEADER_SLACK : x + right + HEADER_SLACK]
+    strip = gray[LIST_TOP : LIST_BORDER + down, x + left - HEADER_SLACK : x + right + HEADER_SLACK]
     sections = [ListSection(name) for name in templates("header")]
     # One score for each section and each row of the strip where a title can start.
     scores = np.stack(
@@ -160,6 +171,7 @@ def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
     best = scores.max(axis=0)
     band = gray[:, BAND[0] + dx : BAND[1] + dx]
     line_rows = (band <= LINE_GRAY).mean(axis=1) >= LINE_SHARE
+    first, last = UNDERLINE
     found: list[ListHeader] = []
     for row in np.argsort(-best):
         if best[row] < HEADER_SCORE:
@@ -167,30 +179,39 @@ def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
         top = LIST_TOP + int(row) - up
         if any(abs(header.top - top) < down - up for header in found):
             continue
-        first, last = UNDERLINE
+        section = sections[int(scores[:, row].argmax())]
         if line_rows[top + first : min(top + last + 1, LIST_BORDER)].any():
-            found.append(ListHeader(sections[int(scores[:, row].argmax())], top))
+            found.append(ListHeader(section, top))
+        elif top + last >= LIST_BORDER:
+            found.append(ListHeader(section, top, Cut.BOTTOM))
+    shown = LIST_TOP + 1
+    if not any(header.top - shown < first for header in found):
+        cards = (gray[:, CARD_COLUMNS[0] + dx : CARD_COLUMNS[1] + dx] >= CARD_BRIGHT).mean(axis=1)
+        for row in range(shown + 1, shown + last):
+            # A card that the top border cuts also ends in a dark row: its shadow.
+            if line_rows[row] and not (cards[shown:row] >= CARD_EDGE_SHARE).any():
+                found.append(ListHeader(None, shown, Cut.TOP))
+                break
     return sorted(found, key=lambda header: header.top)
 
 
-def _whole_cards(image: np.ndarray, dx: int) -> list[tuple[int, int]]:
-    """Return the first and the last row of each card that the frame shows whole."""
+def _cards(image: np.ndarray, dx: int) -> list[tuple[int, int, Cut | None]]:
+    """Return the first row, the last row and the cut side of each card in the list area."""
     left = max(0, CARD_COLUMNS[0] + dx)
     right = min(image.shape[1], CARD_COLUMNS[1] + dx)
     gray = cv2.cvtColor(image[LIST_TOP:LIST_BOTTOM, left:right], cv2.COLOR_BGR2GRAY)
     bright = (gray >= CARD_BRIGHT).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(bright, connectivity=8)
-    cards: list[tuple[int, int]] = []
+    cards: list[tuple[int, int, Cut | None]] = []
     height = gray.shape[0]
     for label in range(1, count):
         x = int(stats[label, cv2.CC_STAT_LEFT])
         y = int(stats[label, cv2.CC_STAT_TOP])
         w = int(stats[label, cv2.CC_STAT_WIDTH])
         h = int(stats[label, cv2.CC_STAT_HEIGHT])
-        if w < CARD_MIN_WIDTH or h < CARD_MIN_HEIGHT:
+        if w < CARD_MIN_WIDTH or h < CUT_MIN_HEIGHT:
             continue
-        if y <= BORDER_ROWS or y + h >= height - BORDER_ROWS:
-            continue
+        cut = Cut.TOP if y <= BORDER_ROWS else Cut.BOTTOM if y + h >= height - BORDER_ROWS else None
         # A tap effect can leave a narrow bright tail past the card edge.
         component = labels[y : y + h, x : x + w] == label
         edge_rows = np.nonzero(component.mean(axis=1) >= CARD_EDGE_SHARE)[0]
@@ -198,14 +219,41 @@ def _whole_cards(image: np.ndarray, dx: int) -> list[tuple[int, int]]:
             continue
         top = LIST_TOP + y + int(edge_rows[0])
         bottom = LIST_TOP + y + int(edge_rows[-1])
-        if bottom - top + 1 >= CARD_MIN_HEIGHT:
-            cards.append((top, bottom))
+        if bottom - top + 1 >= (CARD_MIN_HEIGHT if cut is None else CUT_MIN_HEIGHT):
+            cards.append((top, bottom, cut))
     return sorted(cards)
 
 
-def _is_weapon(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
-    bar = image[top:bottom, WEAPON_BAR[0] + dx : WEAPON_BAR[1] + dx].astype(np.int32)
-    return bool(((bar[..., 0] - bar[..., 2]) > WEAPON_BLUE_LEAD).any())
+def _has_table(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
+    band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
+    dark_rows = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
+    return bool(runs(dark_rows, TABLE_BAND_ROWS, top))
+
+
+def _empty_marks(
+    image: np.ndarray, items: Sequence[ListHeader | WeaponCard | SkillCard | EmptyMark], dx: int
+) -> list[EmptyMark]:
+    """Return the '無' under each whole header that has no card before the next item."""
+    _, up, _, _ = HEADER_BOX
+    starts = sorted(item.top + (up if isinstance(item, ListHeader) else 0) for item in items)
+    found: list[EmptyMark] = []
+    for header in items:
+        if not isinstance(header, ListHeader) or header.cut is not None:
+            continue
+        start = header.top + UNDERLINE[1] + 1
+        end = min([top for top in starts if top > header.top + up], default=LIST_BORDER)
+        if any(
+            isinstance(item, WeaponCard | SkillCard) and start <= item.top < end for item in items
+        ):
+            continue
+        area = image[start:end, NONE_COLUMNS[0] + dx : NONE_COLUMNS[1] + dx]
+        if area.shape[0] == 0 or not shows_none(area):
+            continue
+        mask = ink_mask(ink_score(area))
+        rows = np.nonzero(mask.any(axis=1))[0] if mask is not None else np.zeros(0, int)
+        if rows.size:
+            found.append(EmptyMark(start + int(rows[0]), start + int(rows[-1])))
+    return found
 
 
 def _weapon(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> WeaponCard:

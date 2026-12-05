@@ -12,7 +12,6 @@ from ggge_ai_2.belief.contract import (
     WeaponCategory,
     WeaponInfo,
     WeaponSkillList,
-    slice_by_headers,
 )
 from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, Scroll, ScrollUp, list_shift
 from ggge_ai_2.planner.weapon_skill_survey import ListSurvey, TapCard
@@ -62,12 +61,8 @@ def listing(
     weapons: tuple[WeaponCard, ...] = (),
     skills: tuple[SkillCard, ...] = (),
 ) -> WeaponSkillList:
-    slices = slice_by_headers(
-        tuple((header.section, header.top) for header in headers),
-        (*weapons, *skills),
-        lambda card: card.top,
-    )
-    return WeaponSkillList(slices, view(offset))
+    items = sorted((*headers, *weapons, *skills), key=lambda item: item.top)
+    return WeaponSkillList(tuple(items), view(offset))
 
 
 def test_the_shift_of_two_views_is_the_scroll_between_them() -> None:

@@ -7,7 +7,14 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.stream.contract import Frame
-from ggge_ai_2.unitdetailparser.contract import ReadingBlock, WeaponSkillList
+from ggge_ai_2.unitdetailparser.contract import (
+    EmptyMark,
+    ListHeader,
+    ReadingBlock,
+    SkillCard,
+    WeaponCard,
+    WeaponSkillList,
+)
 from ggge_ai_2.unitdetailparser.glyphs import templates
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.unitdetailparser.weapon_list import (
@@ -51,24 +58,24 @@ def _near(read: int, ruled: int) -> bool:
 def test_reads_the_whole_headers(case: Case) -> None:
     listing, _ = _read(case)
 
+    headers = [header for header in listing.headers if header.cut is None]
     ruled = _ruling(case, "headers")
-    assert [header.section.value for header in listing.headers] == [h["section"] for h in ruled]
-    assert all(
-        _near(header.top, h["top"]) for header, h in zip(listing.headers, ruled, strict=True)
-    )
+    assert [header.section for header in headers] == [h["section"] for h in ruled]
+    assert all(_near(header.top, h["top"]) for header, h in zip(headers, ruled, strict=True))
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
 def test_reads_the_numbers_of_the_whole_weapon_cards(case: Case) -> None:
     listing, unmatched = _read(case)
 
+    weapons = [card for card in listing.weapons if card.cut is None]
     ruled = _ruling(case, "weapons")
-    assert [(card.range, card.power, card.en) for card in listing.weapons] == [
+    assert [(card.range, card.power, card.en) for card in weapons] == [
         (w["range"], w["power"], w["en"]) for w in ruled
     ]
     assert all(
         _near(card.top, w["top"]) and _near(card.bottom, w["bottom"])
-        for card, w in zip(listing.weapons, ruled, strict=True)
+        for card, w in zip(weapons, ruled, strict=True)
     )
     assert unmatched == ()
 
@@ -77,22 +84,50 @@ def test_reads_the_numbers_of_the_whole_weapon_cards(case: Case) -> None:
 def test_reads_the_level_and_sp_of_the_whole_skill_cards(case: Case) -> None:
     listing, unmatched = _read(case)
 
+    skills = [card for card in listing.skills if card.cut is None]
     ruled = _ruling(case, "skills")
-    assert [(card.level, card.sp) for card in listing.skills] == [
-        (s["level"], s["sp"]) for s in ruled
-    ]
+    assert [(card.level, card.sp) for card in skills] == [(s["level"], s["sp"]) for s in ruled]
     assert all(
         _near(card.top, s["top"]) and _near(card.bottom, s["bottom"])
-        for card, s in zip(listing.skills, ruled, strict=True)
+        for card, s in zip(skills, ruled, strict=True)
     )
     assert unmatched == ()
+
+
+ORDERED = [case for case in RULED if "order" in (case.weapon_skill_list or {})]
+KINDS = {
+    "headers": ListHeader,
+    "weapons": WeaponCard,
+    "skills": SkillCard,
+    "empty": EmptyMark,
+}
+
+
+@pytest.mark.parametrize("case", ORDERED, ids=[case.id for case in ORDERED])
+def test_reads_every_item_in_frame_order_with_its_cut(case: Case) -> None:
+    listing, _ = _read(case)
+
+    assert case.weapon_skill_list is not None
+    ruled: list[tuple[str, dict[str, Any]]] = []
+    for reference in case.weapon_skill_list["order"]:
+        key, index = reference.removesuffix("]").split("[")
+        ruled.append((key, case.weapon_skill_list[key][int(index)]))
+    assert [type(item) for item in listing.items] == [KINDS[key] for key, _ in ruled]
+    for item, (key, rule) in zip(listing.items, ruled, strict=True):
+        assert _near(item.top, rule["top"]), (item, rule)
+        if not isinstance(item, ListHeader):
+            assert _near(item.bottom, rule["bottom"]), (item, rule)
+        if not isinstance(item, EmptyMark):
+            assert (None if item.cut is None else item.cut.value) == rule.get("cut"), (item, rule)
+        if isinstance(item, ListHeader):
+            assert (None if item.section is None else item.section.value) == rule["section"]
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
 def test_cuts_the_name_and_the_description_of_each_skill_card(case: Case) -> None:
     listing, _ = _read(case)
 
-    for card in listing.skills:
+    for card in (card for card in listing.skills if card.cut is None):
         assert card.name.image.shape[0] >= 20 and card.name.image.shape[1] >= 40
         assert card.description.image.shape[0] >= 40
         assert card.description.image.shape[1] >= 600
@@ -127,8 +162,9 @@ def test_a_cut_skill_card_at_the_list_top_is_not_read_as_a_whole_card() -> None:
 
     listing = read_weapon_skill_list(image, [])
 
-    assert [(card.top, card.bottom) for card in listing.skills] == [(500, 718)]
-    assert listing.skills[0].description.image.shape[0] > 0
+    whole = [card for card in listing.skills if card.cut is None]
+    assert [(card.top, card.bottom) for card in whole] == [(500, 718)]
+    assert whole[0].description.image.shape[0] > 0
 
 
 def test_a_narrow_bright_tail_below_a_card_does_not_extend_its_bottom() -> None:
@@ -161,6 +197,22 @@ def test_white_pixels_from_the_weapon_icon_do_not_shift_table_columns() -> None:
     assert found["critical"][2] == 1997
 
 
+def test_a_card_with_a_weapon_table_and_no_blue_bar_is_a_weapon_card() -> None:
+    image = _synthetic_list_frame()
+    top, bottom = 300, 600
+    image[top : bottom + 1, 788:2025] = CARD
+    image[bottom + 1 : bottom + 6, 788:2025] = SHADOW
+    band_top, band_bottom = 370, 405
+    image[band_top:band_bottom, 945:1997] = (80, 80, 80)
+    for center in (1028, 1198, 1385, 1555, 1709, 1896):
+        image[band_top + 8 : band_bottom - 8, center - 15 : center + 15] = (245, 245, 245)
+
+    listing = read_weapon_skill_list(image, [])
+
+    assert [(card.top, card.bottom) for card in listing.weapons] == [(300, 600)]
+    assert listing.skills == ()
+
+
 def _draw_header(image: np.ndarray, section: str, top: int, line: bool) -> None:
     """Draw the title of a header in gray, without the blue of its bar, and the line under it."""
     left, up, right, down = HEADER_BOX
@@ -176,7 +228,7 @@ def test_a_header_is_its_title_and_the_line_under_it_without_the_blue_bar() -> N
 
     listing = read_weapon_skill_list(image, [])
 
-    assert [(header.section.value, header.top) for header in listing.headers] == [("weapons", 245)]
+    assert [(header.section, header.top) for header in listing.headers] == [("weapons", 245)]
 
 
 def test_a_title_without_the_line_under_it_is_no_header() -> None:

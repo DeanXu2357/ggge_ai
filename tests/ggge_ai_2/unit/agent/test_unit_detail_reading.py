@@ -58,13 +58,10 @@ def _empty_reading(**blocks: object) -> parsed.UnitDetailReading:
 def test_the_weapon_skill_list_comes_back_whole_and_keeps_its_images() -> None:
     name, text, view = np.zeros((30, 80, 3)), np.zeros((60, 900, 3)), np.zeros((688, 1180))
     listing = parsed.WeaponSkillList(
-        slices=parsed.slice_by_headers(
-            ((parsed.ListSection.PILOT_SKILLS, 622),),
-            (
-                parsed.WeaponCard(293, 518, "MAP", 4200, 54),
-                parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),
-            ),
-            lambda card: card.top,
+        items=(
+            parsed.WeaponCard(293, 518, "MAP", 4200, 54),
+            parsed.ListHeader(parsed.ListSection.PILOT_SKILLS, 622),
+            parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),
         ),
         view=view,
     )
