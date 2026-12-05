@@ -36,9 +36,11 @@ def _read(case: Case) -> tuple[WeaponSkillList, tuple[str, ...]]:
     return reading.weapon_skill_list, reading.unmatched
 
 
-def _ruling(case: Case) -> dict[str, Any]:
+def _ruling(case: Case, key: str) -> list[dict[str, Any]]:
+    """Return the ruled items of 'key' that the frame shows whole."""
     assert case.weapon_skill_list is not None
-    return case.weapon_skill_list
+    # The cases also rule the items that the list edge cuts, for a reader that is not built.
+    return [item for item in case.weapon_skill_list[key] if "cut" not in item]
 
 
 def _near(read: int, ruled: int) -> bool:
@@ -49,7 +51,7 @@ def _near(read: int, ruled: int) -> bool:
 def test_reads_the_whole_headers(case: Case) -> None:
     listing, _ = _read(case)
 
-    ruled = _ruling(case)["headers"]
+    ruled = _ruling(case, "headers")
     assert [header.section.value for header in listing.headers] == [h["section"] for h in ruled]
     assert all(
         _near(header.top, h["top"]) for header, h in zip(listing.headers, ruled, strict=True)
@@ -60,7 +62,7 @@ def test_reads_the_whole_headers(case: Case) -> None:
 def test_reads_the_numbers_of_the_whole_weapon_cards(case: Case) -> None:
     listing, unmatched = _read(case)
 
-    ruled = _ruling(case)["weapons"]
+    ruled = _ruling(case, "weapons")
     assert [(card.range, card.power, card.en) for card in listing.weapons] == [
         (w["range"], w["power"], w["en"]) for w in ruled
     ]
@@ -75,7 +77,7 @@ def test_reads_the_numbers_of_the_whole_weapon_cards(case: Case) -> None:
 def test_reads_the_level_and_sp_of_the_whole_skill_cards(case: Case) -> None:
     listing, unmatched = _read(case)
 
-    ruled = _ruling(case)["skills"]
+    ruled = _ruling(case, "skills")
     assert [(card.level, card.sp) for card in listing.skills] == [
         (s["level"], s["sp"]) for s in ruled
     ]
