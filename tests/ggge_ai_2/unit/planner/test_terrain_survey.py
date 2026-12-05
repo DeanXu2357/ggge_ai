@@ -348,6 +348,15 @@ def test_a_cell_under_a_hidden_cell_of_the_map_gets_no_try(
     assert_only_a_mark_tap(survey({(3, 2)}), start, caplog)
 
 
+@pytest.mark.parametrize("hidden", [(2, 1), (4, 1), (2, 2), (4, 2)])
+def test_a_cell_beside_a_hidden_cell_of_the_map_gets_no_try(
+    hidden: tuple[int, int], caplog: pytest.LogCaptureFixture
+) -> None:
+    start = without(reading(), hidden)
+
+    assert_only_a_mark_tap(survey({(3, 2)}), start, caplog)
+
+
 def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
     # The target (3, 2) is below the middle row of the view, so a move toward it goes down.
     start = without(reading(), (3, 1))

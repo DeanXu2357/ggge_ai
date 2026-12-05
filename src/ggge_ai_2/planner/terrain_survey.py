@@ -181,8 +181,13 @@ class TerrainSurvey:
             for hud in self.BOX_HUD
         ):
             return False
-        # The box covers the cell above. The HUD or the frame edge can take that cell out of
+        # The box covers the cell above, and a box with more than one icon is wider than a
+        # cell, so the cells left and right of the cell and of the cell above must show too
+        # (user ruling, 2026-12-06). The HUD or the frame edge can take any of them out of
         # the view.
-        above = (cell[0], cell[1] - 1)
-        in_map = (above[0] + shift[0], above[1] + shift[1]) in self.judgment.cells
-        return not in_map or above in latest.cells
+        x, y = cell
+        for near in ((x - 1, y - 1), (x, y - 1), (x + 1, y - 1), (x - 1, y), (x + 1, y)):
+            in_map = (near[0] + shift[0], near[1] + shift[1]) in self.judgment.cells
+            if in_map and near not in latest.cells:
+                return False
+        return True
