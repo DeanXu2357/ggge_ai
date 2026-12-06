@@ -247,6 +247,16 @@ def test_a_live_mark_that_one_more_cell_of_the_move_takes_out_of_view_gets_a_new
     assert isinstance(action, TapEmpty)
 
 
+def test_the_views_hold_each_overview_frame_of_the_exploration_in_order():
+    run = Run()
+    first, second = board(10, 6, ANCHORS, SIDES), board(3, 3)
+
+    run.see(first)
+    run.see(second)
+
+    assert [set(view.cells) for view in run.plan.views] == [set(first.cells), set(second.cells)]
+
+
 def test_a_frame_that_joins_nothing_keeps_the_map_of_the_earlier_frames():
     run = Run()
     run.see(board(10, 6, ANCHORS, SIDES))

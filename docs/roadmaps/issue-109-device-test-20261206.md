@@ -151,8 +151,14 @@ run_loop_v2.py --stage uc-hard-1-20261130 --resurvey --trace-plans --keep-frames
 
 ## 6. 分析工具的限制
 
-- `scripts/analyze_run.py` 重播的是舊的 `MapSyncPlanner`。
-- 用同樣的方法重播 `NeoMapSyncPlanner`（同一個 seed、trace 的 map reading）時，第 3 輪在第 42 幀就跟實機不同（重播 `map_sync_tap_empty`，實機 `map_sync_swipe`）。原因還沒查。trace 也沒有記錄單位詳情的讀取結果，所以不能重播造訪。
+- 測試當時，`scripts/analyze_run.py` 重播的是舊的 `MapSyncPlanner`。之後舊 planner 已經刪除，neo planner 改名成
+  `planner/map_sync.py` 的 `MapSyncPlanner`，`analyze_run.py` 和 `render_stage_map.py` 改成重播它。
+- 重播仍然跟實機不同：
+  - 第 3 輪用 `tools/replay_explore.py` 重播，第 42 幀重播 `map_sync_tap_empty`，實機 `map_sync_swipe`。
+  - 第 2 輪用改過的 `analyze_run.py` 重播，1216 個 cycle 只有 124 個相同，也是從第 42 幀開始不同。
+  - 原因還沒查。`MapSyncPlan.still_valid` 只呼叫 `finished()`，不呼叫 planner，所以不是少了 `still_valid` 的呼叫。
+  - trace 也沒有記錄單位詳情的讀取結果，所以不能重播造訪。
+- `render_stage_map.py` 可以用：第 2 輪拼出 25×20 的地圖（79 個 view 用了 76 個），跟資料庫存的資料一致。
 - 所以 A、B 還不能用重播確認，要用 1.1 保存的 `stream/` 的幀重建。
 
 ## 7. 待辦
@@ -160,4 +166,4 @@ run_loop_v2.py --stage uc-hard-1-20261130 --resurvey --trace-plans --keep-frames
 1. A：用第 5 輪的幀重建探索結束時的地圖判斷，確認是不是拼錯了一列，再找拼錯的那一次 join。
 2. B：重建第 3 輪的地圖判斷，確認等待時的目標是哪一個單位。
 3. C：用第 4 輪的幀確認 (7,17)、(8,17) 為什麼沒有可點的鏡位；用第 0 列的失敗幀確認地形框是不是被 HUD 擋住。
-4. 讓 neo planner 可以重播（第 6 節），之後的實機問題才能離線重現。
+4. 讓 `MapSyncPlanner` 的重播跟實機一致（第 6 節），之後的實機問題才能離線重現。

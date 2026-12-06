@@ -181,6 +181,10 @@ class MapSyncPlanner:
         return self._judgment
 
     @property
+    def views(self) -> tuple[View, ...]:
+        return tuple(self._views)
+
+    @property
     def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
         return {} if self._terrain is None else self._terrain.boxes
 
