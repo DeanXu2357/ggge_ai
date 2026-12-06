@@ -137,6 +137,8 @@ run_loop_v2.py --stage uc-hard-1-20261130 --resurvey --trace-plans --keep-frames
 
 ## 5. 對照 neo planner 流程 §2 的四個問題
 
+`issue-109-neo-planner-flow.md` 已刪除，全文在提交 `f440e48`。
+
 | 問題 | 這次的觀察 |
 |---|---|
 | 1. 第 17 列地形 | 第 2 輪全部讀到；第 4 輪放棄 (7,17)、(8,17)（見 C）。五格規則還不能算驗證通過。 |
