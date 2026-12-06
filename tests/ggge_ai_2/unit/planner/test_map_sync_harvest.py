@@ -51,14 +51,7 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import TapAlly, TapEmpty, TapEnemy, UiAction, Wait
-from ggge_ai_2.planner.map_sync import MapSyncPlanner
-from ggge_ai_2.planner.map_sync_neo import (
-    MapSync,
-    MapSyncAction,
-    MapSyncFactory,
-    NeoMapSyncPlanner,
-    SurveyDone,
-)
+from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncPlanner, SurveyDone
 from ggge_ai_2.planner.unit_gaps import Part
 from ggge_ai_2.planner.unit_survey import UnitSurvey
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -77,13 +70,11 @@ from tests.ggge_ai_2.unit.planner.survey_scenes import (
 )
 
 Factory = Callable[[], MapSync]
-PLANNERS: dict[str, MapSyncFactory] = {"old": MapSyncPlanner, "neo": NeoMapSyncPlanner}
 
 
-@pytest.fixture(params=sorted(PLANNERS))
-def planner(request: pytest.FixtureRequest) -> Factory:
-    make = PLANNERS[request.param]
-    return lambda: make(
+@pytest.fixture
+def planner() -> Factory:
+    return lambda: MapSyncPlanner(
         STAGE, 0, StitchMapGeometry(), BATTLE_SIM, BfsUiSearch(BATTLE_SIM), Random()
     )
 
@@ -773,7 +764,7 @@ def test_a_gap_stays_after_two_more_visits(planner: Factory) -> None:
     broken = ((ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, BROKEN_ABILITIES))
     assert pressed_again(run.see(OVERVIEW))
     run.visit(*FIRST_PAGES, *broken, *COMBINATION_PAGES)
-    for _ in range(NeoMapSyncPlanner.MAX_REVISITS):
+    for _ in range(MapSyncPlanner.MAX_REVISITS):
         assert pressed_again(run.see(OVERVIEW))
         run.visit((SUMMARY, summary_page()), *broken)
 
@@ -797,7 +788,7 @@ def test_a_press_that_misses_on_a_revisit_counts_as_a_revisit(planner: Factory) 
         # No page shows by the deadline of the press.
         action = run.see(OVERVIEW, wait=30)
 
-    assert presses == NeoMapSyncPlanner.MAX_REVISITS
+    assert presses == MapSyncPlanner.MAX_REVISITS
     assert action == TapAlly((2, 0))
     assert run.plan.lists[(1, 1)] is not None
 

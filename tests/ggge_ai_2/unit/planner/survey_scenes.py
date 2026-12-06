@@ -25,7 +25,7 @@ from ggge_ai_2.belief.contract import (
     UnitReading,
 )
 from ggge_ai_2.planner.map_moves import SwipeMap
-from ggge_ai_2.planner.map_sync_neo import MapSyncAction
+from ggge_ai_2.planner.map_sync import MapSyncAction
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.contract import UiScreen, UiState

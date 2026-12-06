@@ -1,6 +1,6 @@
 # #109 neo map sync planner 的流程
 
-> Type: working—#109 neo planner（`planner/map_sync_neo.py`）的業務邏輯；issue 結束前，經使用者同意後刪除
+> Type: working—#109 neo planner（`planner/map_sync.py` 的 `MapSyncPlanner`）的業務邏輯；issue 結束前，經使用者同意後刪除
 
 ## 1. neo 的流程
 

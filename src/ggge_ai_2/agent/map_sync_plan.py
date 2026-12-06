@@ -28,7 +28,7 @@ from ggge_ai_2.planner.map_moves import (
     UiAction,
     Wait,
 )
-from ggge_ai_2.planner.map_sync_neo import MapSync, SurveyDone
+from ggge_ai_2.planner.map_sync import MapSync, SurveyDone
 from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Unreachable

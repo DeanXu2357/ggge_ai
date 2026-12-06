@@ -2,97 +2,104 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from random import Random
-from typing import ClassVar
+from typing import ClassVar, Protocol
 
-from ggge_ai_2.belief.contract import (
-    Belief,
-    CellPlace,
-    MapReading,
-    MechPropertyRow,
-    Sensed,
-    Terrain,
-    UnitDetailReading,
-    UnitPanel,
-    UnitReading,
-    ViewCell,
-    screen_history,
-)
-from ggge_ai_2.mapgeom.contract import (
-    MapCell,
-    MapGeometry,
-    MapJudgment,
-    UnitBrief,
-    UnitId,
-    View,
-)
+from ggge_ai_2.belief.contract import Belief, MapReading, MechPropertyRow, Sensed
+from ggge_ai_2.belief.contract import Terrain, UnitDetailReading, UnitPanel, UnitReading, ViewCell
+from ggge_ai_2.belief.contract import screen_history
+from ggge_ai_2.mapgeom.contract import CellContent, MapCell, MapGeometry, MapJudgment, MapUnit
+from ggge_ai_2.mapgeom.contract import TapMark, UnitBrief, UnitId, View
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
-from ggge_ai_2.planner.map_moves import (
-    CELL_PIXELS,
-    DETAIL_PAGES,
-    MENU,
-    OVERVIEW,
-    SUMMARY,
-    SWIPE_AREA,
-    Area,
-    Move,
-    SwipeMap,
-    TapAlly,
-    TapEmpty,
-    TapEnemy,
-    UiAction,
-    Wait,
-    cell_for_mark,
-    in_detail,
-    is_readable,
-    move_toward,
-    open_detail,
-    shift_to_map,
-    swipe_map,
-    unit_anchors,
-    view_centre,
-    way_back,
-)
-from ggge_ai_2.planner.map_sync_neo import MapSyncAction, SurveyDone
+from ggge_ai_2.planner.map_moves import CELL_PIXELS, DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
+from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapAlly, TapEmpty
+from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
+from ggge_ai_2.planner.map_moves import is_readable, move_toward, open_detail, shift_to_map
+from ggge_ai_2.planner.map_moves import swipe_map, unit_anchors, view_centre, way_back
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
 from ggge_ai_2.planner.unit_gaps import Gap, Part
 from ggge_ai_2.planner.unit_survey import GoToScreens, PageAction, UnitSurvey, WaitIntent
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Allowed, UiPath, UiSearch, Unreachable
-from ggge_ai_2.uisim.contract import (
-    Operation,
-    UiOperation,
-    UiScreen,
-    UiSim,
-    UiUnitList,
-)
+from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen, UiSim, UiUnitList
 
 log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class SurveyDone:
+    judgment: MapJudgment
+
+
+MapSyncAction = (
+    UiAction | TapAlly | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | Unreachable
+)
+
+
+class MapSync(Protocol):
+    # The mappings of the units are by the anchor cell of each unit on the finished map. None
+    # is a part that the survey did not read.
+    @property
+    def judgment(self) -> MapJudgment | None: ...
+    @property
+    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]: ...
+    @property
+    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]: ...
+    @property
+    def unit_terrain(self) -> Mapping[MapCell, Terrain]: ...
+    @property
+    def terrain_unread(self) -> Mapping[MapCell, str]: ...
+    @property
+    def lists(self) -> Mapping[MapCell, SurveyedList | None]: ...
+    @property
+    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]: ...
+    @property
+    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]: ...
+    @property
+    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]: ...
+    @property
+    def panels(self) -> Mapping[MapCell, UnitPanel | None]: ...
+    @property
+    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]: ...
+    def finished(self) -> bool: ...
+    def decide(self, belief: Belief) -> MapSyncAction: ...
+
+
+class MapSyncFactory(Protocol):
+    def __call__(
+        self,
+        stage: str,
+        start: int,
+        geometry: MapGeometry,
+        uisim: UiSim,
+        search: UiSearch,
+        rng: Random,
+        /,
+    ) -> MapSync: ...
+
+
+@dataclass(frozen=True)
 class _Tap:
-    """A tap on an empty cell."""
+    """A tap on a cell that can leave the mark: an empty cell or a unit candidate."""
 
     # The tapped cell in the view where the tap was chosen.
     cell: ViewCell
     number: int
-    # The frame number when the tap was chosen.
     frame_seq: int
     # The tapped cell on the finished map, or None before the map is finished.
     map_cell: MapCell | None
-    # False for a tap that only puts a mark before a swipe. The terrain box of its cell can be
+    # False for a tap that does not read the terrain. The terrain box of its cell can be
     # out of the frame, so the tap uses no try of the cell.
     for_terrain: bool
 
 
 @dataclass
 class _ActiveUnit:
-    """An active unit visit while off the overview or waiting to leave it."""
+    """A unit visit while off the overview or waiting to leave it."""
 
     survey: UnitSurvey
     start: int
@@ -104,7 +111,9 @@ class _ActiveUnit:
 
 @dataclass
 class MapSyncPlanner:
-    SWIPE_AREA: ClassVar[Area] = SWIPE_AREA
+    """Survey the map in two steps. The exploration joins the whole map and confirms each unit.
+    The harvest then reads the terrain of each empty cell and the detail of each unit."""
+
     # The jitter moves a swipe back off the exact reverse of the last swipe. Then the
     # next swipe starts from a new view and does not repeat a view that joins nothing.
     SWIPE_JITTER: ClassVar[int] = 125
@@ -115,162 +124,294 @@ class MapSyncPlanner:
     # The visits of one unit after its first visit, when that visit left a gap (user ruling,
     # 2026-12-01).
     MAX_REVISITS: ClassVar[int] = 2
-    # A cell centre moves less than this between two frames of one camera place.
-    SAME_PLACE: ClassVar[int] = 20
-    SAME_PLACE_SHARE: ClassVar[float] = 0.6
+    # The exploration actions without new data before a move to a random direction.
+    STALL_ACTIONS: ClassVar[int] = 3
+    # The cells around a unit that must be readable before a tap on the unit (user ruling,
+    # 2026-12-05).
+    EDGE_MARGIN: ClassVar[int] = 1
 
     stage: str
-    # The frame number of the belief that started the survey. The survey reads only the
-    # senses of later frames.
+    # The survey reads only the senses after this frame.
     start: int
     geometry: MapGeometry
     uisim: UiSim
     search: UiSearch
     rng: Random
-    _last_drag: tuple[int, int] | None = field(default=None, init=False)
     _judgment: MapJudgment | None = field(default=None, init=False)
-    # The planner numbers each tap on an empty cell. Each cycle sends one action, so only the
-    # sense right after the tap shows the effect of the tap alone. That sense must show the
-    # mark on the tapped cell; then each later reading that shows a mark carries the number
-    # until the next tap moves the mark, a tap on an enemy removes it, or a sense off the
-    # overview or without a map comes. The screens that select an action or a weapon open only
-    # after a tap on one of our units. A sense without a map is a screen that covers the map,
-    # such as the unit detail. It is not known if the mark stays after such screens, so the
-    # planner treats the mark as gone.
+    _last_frame: int | None = field(default=None, init=False)
+    _last_drag: tuple[int, int] | None = field(default=None, init=False)
+    # Each tap that can leave the mark has a number. Only the sense right after the tap shows
+    # the effect of the tap alone, so that sense must show the mark on the tapped cell. Later
+    # readings with a mark keep the number until the next tap or a sense off the overview.
     _taps: int = field(default=0, init=False)
     _pending_tap: _Tap | None = field(default=None, init=False)
     _live_tap: int | None = field(default=None, init=False)
-    _last_frame: int | None = field(default=None, init=False)
-    _views: list[View] = field(default_factory=lambda: list[View](), init=False)
-    _tapped_before_swipe: bool = field(default=False, init=False)
-
-    # Knowledge of each unit, keyed by its anchor cell on the finished map.
-    _units: dict[MapCell, UnitSurvey] = field(
-        default_factory=lambda: dict[MapCell, UnitSurvey](), init=False
+    _views: list[View] = field(default_factory=list[View], init=False)
+    # Only a swipe, a screen change or a tap on a unit with a chevron moves the camera. The
+    # exploration taps no unit with a chevron, so the camera stays while the planner gives no
+    # other action. A frame of a camera that stayed takes the mark of the frame before it, so
+    # that mapgeom joins the two frames also when the panel of a tapped unit covers the cells
+    # (run 20261205-000256, frame 166).
+    _still: bool = field(default=False, init=False)
+    # A new mark of a camera place that stayed stands for the mark that the place took: by
+    # the number of the new tap, the number of that mark and the move from the new mark to it.
+    _aliases: dict[int, tuple[int, Move]] = field(
+        default_factory=dict[int, tuple[int, Move]], init=False
     )
+    # The move of the swipe that the last tap put the mark for, and the cell that the harvest
+    # moves toward.
+    _mark_move: tuple[Move, MapCell | None] | None = field(default=None, init=False)
+    _progress: tuple[object, ...] | None = field(default=None, init=False)
+    _stalled: int = field(default=0, init=False)
+    _units: dict[MapCell, UnitSurvey] = field(default_factory=dict[MapCell, UnitSurvey], init=False)
     _active: _ActiveUnit | None = field(default=None, init=False)
-
-    # The map is fixed when it is finished. After that, the planner joins no more views. Each
-    # sense on the overview only finds its place on the map and sets 'current' of the
-    # judgment. These four fields are in use only after that.
+    # The harvest fixes the map: it joins no more views and only finds the place of each sense
+    # on the map. The fields below are in use only after the exploration.
     _terrain: TerrainSurvey | None = field(default=None, init=False)
     _shift: Move | None = field(default=None, init=False)
-    # The places of the cells in the last view, or an empty mapping when the camera can have
-    # moved since that view.
-    _places: Mapping[ViewCell, CellPlace] = field(
-        default_factory=lambda: dict[ViewCell, CellPlace](), init=False
-    )
     # The map cell of the live tap mark.
     _marked: MapCell | None = field(default=None, init=False)
-    # The terrain box of a view, by the index of the view, before the map is finished.
+    # The terrain box of a view of the exploration, by the index of the view.
     _boxes: dict[int, tuple[ViewCell, frozenset[Terrain]]] = field(
-        default_factory=lambda: dict[int, tuple[ViewCell, frozenset[Terrain]]](), init=False
+        default_factory=dict[int, tuple[ViewCell, frozenset[Terrain]]], init=False
     )
-
-    @property
-    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
-        """The terrain box of each empty cell of the finished map that the survey read."""
-        return {} if self._terrain is None else self._terrain.boxes
-
-    @property
-    def unit_terrain(self) -> Mapping[MapCell, Terrain]:
-        """The terrain in the blue frame of each unit, by the anchor cell of the unit."""
-        return unit_frames(self.details)
-
-    @property
-    def terrain_unread(self) -> Mapping[MapCell, str]:
-        """Why the survey has no terrain of an empty cell."""
-        return {} if self._terrain is None else self._terrain.unread
-
-    @property
-    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
-        """The required values of each unit that the survey did not read from the screen, by
-        the anchor cell of the unit on the finished map."""
-        if self._terrain is None:
-            return {}
-        judgment = self._terrain.judgment
-        anchors = unit_anchors(judgment)
-        unopened = (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
-        return {
-            anchors[unit_id]: (
-                unopened if (survey := self._units.get(anchors[unit_id])) is None else survey.gaps()
-            )
-            for unit_id in judgment.units
-        }
-
-    @property
-    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
-        """The panel in the command menu of each unit that the player controls, by the anchor
-        cell of the unit on the finished map. None when no panel showed."""
-        return {
-            anchor: survey.panel
-            for anchor, survey in self._units.items()
-            if survey.controllable and (survey.visited or survey.panel is not None)
-        }
-
-    @property
-    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
-        """The '能力、OP' list of each unit, by the anchor cell of the unit on the finished map.
-        None when the list is unread."""
-        return {
-            anchor: survey.surveyed_abilities()
-            for anchor, survey in self._units.items()
-            if survey.visited
-        }
-
-    @property
-    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
-        """The '組合資訊' tab of each unit, by the anchor cell of the unit on the finished map.
-        None when the tab is unread."""
-        return {
-            anchor: survey.surveyed_combination()
-            for anchor, survey in self._units.items()
-            if survey.visited
-        }
-
-    @property
-    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
-        """The '裝置一覽' rows of each unit, by the anchor cell of the unit on the finished map.
-        None when the list is unread."""
-        return {
-            anchor: survey.surveyed_properties()
-            for anchor, survey in self._units.items()
-            if survey.visited
-        }
-
-    @property
-    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
-        """The '武裝、技能' list of each unit, by the anchor cell of the unit on the finished
-        map. None when the list survey of the unit did not finish."""
-        return {
-            anchor: survey.surveyed_list()
-            for anchor, survey in self._units.items()
-            if survey.visited
-        }
-
-    @property
-    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
-        """The readings of the unit detail pages of each unit, by the anchor cell of the unit
-        on the finished map, in time order."""
-        return {
-            anchor: pages for anchor, survey in self._units.items() if (pages := survey.details())
-        }
 
     @property
     def judgment(self) -> MapJudgment | None:
         return self._judgment
 
     @property
-    def views(self) -> tuple[View, ...]:
-        return tuple(self._views)
+    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
+        return {} if self._terrain is None else self._terrain.boxes
+
+    @property
+    def terrain_unread(self) -> Mapping[MapCell, str]:
+        return {} if self._terrain is None else self._terrain.unread
+
+    @property
+    def unit_terrain(self) -> Mapping[MapCell, Terrain]:
+        return unit_frames(self.details)
+
+    @property
+    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
+        return {anchor: pages for anchor, unit in self._units.items() if (pages := unit.details())}
+
+    @property
+    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
+        return self._visited(UnitSurvey.surveyed_list)
+
+    @property
+    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
+        return self._visited(UnitSurvey.surveyed_abilities)
+
+    @property
+    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+        return self._visited(UnitSurvey.surveyed_combination)
+
+    @property
+    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
+        return self._visited(UnitSurvey.surveyed_properties)
+
+    @property
+    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+        return {
+            anchor: unit.panel
+            for anchor, unit in self._units.items()
+            if unit.controllable and (unit.visited or unit.panel is not None)
+        }
+
+    @property
+    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+        if self._terrain is None:
+            return {}
+        judgment = self._terrain.judgment
+        anchors = unit_anchors(judgment)
+        unopened = (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
+        return {
+            anchors[unit_id]: unopened
+            if (unit := self._units.get(anchors[unit_id])) is None
+            else unit.gaps()
+            for unit_id in judgment.units
+        }
+
+    def _visited[T](self, read: Callable[[UnitSurvey], T]) -> dict[MapCell, T]:
+        return {anchor: read(unit) for anchor, unit in self._units.items() if unit.visited}
 
     def finished(self) -> bool:
+        terrain = self._terrain
         return (
-            self._terrain is not None
+            terrain is not None
             and self._active is None
-            and not self._pending_units(self._terrain.judgment)
-            and not self._terrain.empty_cells()
+            and not self._pending_units(terrain.judgment)
+            and not terrain.empty_cells()
         )
+
+    def decide(self, belief: Belief) -> MapSyncAction:
+        last_map: MapReading | None = None
+        located: MapJudgment | None = None
+        for sensed in belief.history:
+            seq, reading = sensed.still.frame_seq, sensed.map
+            if self._last_frame is not None and seq <= self._last_frame:
+                continue
+            self._last_frame = seq
+            if self._active is not None:
+                self._active.survey.observe(sensed)
+            if self._terrain is not None:
+                located = replace(
+                    self._terrain.judgment, current=self._find_place(sensed, self._terrain)
+                )
+                continue
+            mark = None if reading is None else reading.tap_mark
+            if self._pending_tap is not None and seq > self._pending_tap.frame_seq:
+                tap, self._pending_tap = self._pending_tap, None
+                self._live_tap = tap.number if mark is not None and mark.cell == tap.cell else None
+            off_overview = sensed.screen is not OVERVIEW or reading is None
+            if off_overview:
+                self._live_tap, self._still = None, False
+            if reading is None or not reading.cells or seq <= self.start:
+                continue
+            if mark is not None and mark.terrain:
+                self._boxes[len(self._views)] = (mark.cell, frozenset(mark.terrain))
+            own = None
+            if mark is not None and self._live_tap is not None:
+                own = TapMark(mark.cell, self._live_tap)
+                if own.tap in self._aliases:
+                    number, (dx, dy) = self._aliases[own.tap]
+                    own = TapMark((own.cell[0] + dx, own.cell[1] + dy), number)
+            kept = self._views[-1].tap_mark if self._still and self._views else None
+            if kept is not None and own is not None and own.tap != kept.tap:
+                move = (kept.cell[0] - own.cell[0], kept.cell[1] - own.cell[1])
+                self._aliases[own.tap] = (kept.tap, move)
+            view = view_of(sensed, self.stage)
+            self._views.append(replace(view, tap_mark=own if kept is None else kept))
+            self._still, last_map = not off_overview, reading
+
+        judgment = self._judgment if located is None else located
+        if located is None and self._terrain is None and last_map is not None:
+            judgment = self.geometry.judge(self._views)
+            if (
+                judgment is not None
+                and judgment.complete()
+                and all(
+                    content is not CellContent.OCCUPIED or cell in judgment.unit_cells
+                    for cell, content in judgment.cells.items()
+                )
+                and all(self._known(unit) for unit in judgment.units.values())
+            ):
+                shifts = self.geometry.placement(self._views)
+                seen: dict[MapCell, set[frozenset[Terrain]]] = {}
+                for index, (cell, terrains) in self._boxes.items():
+                    if (shift := shifts.get(index)) is not None:
+                        seen.setdefault(self._moved(cell, shift), set()).add(terrains)
+                # A cell with two different boxes is left out, so that the harvest taps it.
+                boxes = {cell: next(iter(both)) for cell, both in seen.items() if len(both) == 1}
+                self._terrain = TerrainSurvey(judgment, boxes)
+                if judgment.current is not None:
+                    self._shift = shift_to_map(judgment.current, last_map.cells)
+                    if self._live_tap is not None and last_map.tap_mark is not None:
+                        self._marked = self._moved(last_map.tap_mark.cell, self._shift)
+        self._judgment = judgment
+
+        if judgment is not None and self.finished():
+            return SurveyDone(judgment)
+        if belief.ui is None:
+            return Wait()
+        if self._active is not None:
+            step = self._step_active(self._active, belief)
+            if step is not None:
+                return step
+            self._active = None
+            if judgment is not None and self.finished():
+                return SurveyDone(judgment)
+        if belief.ui.screen is not OVERVIEW:
+            self._still = False
+            return self._navigate(belief, (OVERVIEW,), way_back)
+        # The survey reads nothing from the unit cards, and the closed list covers fewer cells.
+        if belief.ui.unit_list is UiUnitList.OPEN:
+            toggle = self._operation(belief, UiOperation.OVERVIEW_UNIT_LIST)
+            if toggle is not None:
+                self._still = False
+                return UiAction(toggle)
+        current = belief.history[-1] if belief.history else None
+        if (
+            current is None
+            or current.map is None
+            or not current.map.cells
+            or current.still.frame_seq <= self.start
+            or judgment is None
+        ):
+            return Wait()
+        latest, frame_seq = current.map, current.still.frame_seq
+        if judgment.current is None:
+            if self._last_drag is None and self._terrain is None:
+                return Wait()
+            (x, y), jitter = self._last_drag or (0, 0), self.SWIPE_JITTER
+            back = (-x + self.rng.randint(-jitter, jitter), -y + self.rng.randint(-jitter, jitter))
+            return self._swipe(latest, back)
+        shift = shift_to_map(judgment.current, latest.cells)
+        if self._terrain is not None:
+            return self._harvest_step(judgment, latest, shift, belief, current)
+
+        progress = (
+            judgment.columns,
+            judgment.rows,
+            tuple(sorted(Counter(judgment.cells.values()).items())),
+            len(judgment.unit_cells),
+            sum(1 for unit in judgment.units.values() if self._known(unit)),
+        )
+        if progress != self._progress:
+            self._progress, self._stalled = progress, 0
+        stalled = self._stalled >= self.STALL_ACTIONS
+        candidate: ViewCell | None = None
+        for unit in () if stalled else sorted(latest.units, key=lambda u: (u.pos[1], u.pos[0])):
+            # A tap on a locked unit does not show its panel again.
+            if unit.cropped or unit.controllable is True or unit.selected or unit.enemy_selected:
+                continue
+            if not self._clear_of_edge(unit, latest, shift, judgment):
+                continue
+            cell = self._moved(unit.pos, shift)
+            if judgment.cells.get(cell) is CellContent.EMPTY:
+                continue
+            unit_id = judgment.unit_cells.get(cell)
+            judged = None if unit_id is None else judgment.units[unit_id]
+            if judged is None or (
+                judged.controllable is not True and not self._complete(judged.brief)
+            ):
+                candidate = unit.pos
+                break
+        action: MapSyncAction
+        if candidate is not None:
+            # A cell without a unit takes the tap as a tap on an empty cell and shows the mark.
+            self._mark_move, self._taps = None, self._taps + 1
+            self._pending_tap = _Tap(candidate, self._taps, frame_seq, None, False)
+            action = TapEnemy(candidate)
+        elif self._mark_move is not None:
+            (move, _), self._mark_move = self._mark_move, None
+            action = self._swipe(latest, self._drag(move))
+        else:
+            move = None if stalled else self.exploration_move(judgment)
+            if move is None:
+                # The move out of a stall takes the whole limit, to a random side that the
+                # exploration has not finished.
+                left, top, right, bottom = self._box(judgment.current)
+                reach_x, reach_y = self._reach(judgment.current)
+                unsettled = self._unsettled(judgment)
+                columns, rows = judgment.columns, judgment.rows
+                sides = (
+                    ((0, -reach_y), not rows.start_closed or any(y < top for _, y in unsettled)),
+                    ((0, reach_y), not rows.end_closed or any(y > bottom for _, y in unsettled)),
+                    (
+                        (-reach_x, 0),
+                        not columns.start_closed or any(x < left for x, _ in unsettled),
+                    ),
+                    ((reach_x, 0), not columns.end_closed or any(x > right for x, _ in unsettled)),
+                )
+                moves = [side for side, open_side in sides if open_side] or [s for s, _ in sides]
+                move = self.rng.choice(moves)
+            action = self._travel(latest, move, frame_seq)
+        if not isinstance(action, Wait):
+            self._stalled += 1
+        return action
 
     def _pending_units(self, judgment: MapJudgment) -> dict[UnitId, tuple[MapCell, bool]]:
         anchors = unit_anchors(judgment)
@@ -278,10 +419,9 @@ class MapSyncPlanner:
         for unit_id, unit in judgment.units.items():
             if unit.controllable is None:
                 continue
-            anchor = anchors[unit_id]
-            survey = self._units.get(anchor)
+            survey = self._units.get(anchors[unit_id])
             if survey is None or not survey.visited or survey.needs_revisit(self.MAX_REVISITS):
-                pending[unit_id] = (anchor, unit.controllable)
+                pending[unit_id] = (anchors[unit_id], unit.controllable)
         return pending
 
     def _start_active(
@@ -291,196 +431,60 @@ class MapSyncPlanner:
         survey.begin_visit(current.still.frame_seq)
         self._active = _ActiveUnit(survey, current.still.frame_seq, current.still.until + deadline)
 
-    def _summarize_sensed(
-        self, history: Sequence[Sensed]
-    ) -> tuple[MapReading | None, MapJudgment | None]:
-        last_map: MapReading | None = None
-        located: MapJudgment | None = None
-        for sensed in history:
-            seq = sensed.still.frame_seq
-            if self._last_frame is not None and seq <= self._last_frame:
-                continue
-            self._last_frame = seq
-            if self._active is not None:
-                self._active.survey.observe(sensed)
-            if self._terrain is not None:
-                current_cells = self._find_place(sensed, self._terrain)
-                located = replace(self._terrain.judgment, current=current_cells)
-                continue
-            mark = None if sensed.map is None else sensed.map.tap_mark
-            if self._pending_tap is not None and seq > self._pending_tap.frame_seq:
-                tap, self._pending_tap = self._pending_tap, None
-                self._live_tap = tap.number if mark is not None and mark.cell == tap.cell else None
-            if sensed.screen is not OVERVIEW or sensed.map is None:
-                self._live_tap = None
-            if sensed.map is not None and seq > self.start:
-                if mark is not None and mark.terrain:
-                    self._boxes[len(self._views)] = (mark.cell, frozenset(mark.terrain))
-                tap_id = None if mark is None else self._live_tap
-                self._views.append(view_of(sensed, self.stage, tap_id))
-                last_map = sensed.map
-        return last_map, located
-
-    def _fix_map(self, judgment: MapJudgment, latest: MapReading) -> None:
-        self._terrain = TerrainSurvey(judgment, self._seen_boxes())
-        if judgment.current is None:
-            return
-        self._shift = shift_to_map(judgment.current, latest.cells)
-        self._places = latest.places
-        if self._live_tap is not None and latest.tap_mark is not None:
-            self._marked = _moved(latest.tap_mark.cell, self._shift)
-
-    def _seen_boxes(self) -> dict[MapCell, frozenset[Terrain]]:
-        """Return the terrain boxes of the joined views, by the cell of the map. A cell with
-        two different boxes is left out, so that the terrain step taps it."""
-        shifts = self.geometry.placement(self._views)
-        found: dict[MapCell, set[frozenset[Terrain]]] = {}
-        for index, (cell, terrains) in self._boxes.items():
-            shift = shifts.get(index)
-            if shift is not None:
-                found.setdefault(_moved(cell, shift), set()).add(terrains)
-        return {cell: next(iter(seen)) for cell, seen in found.items() if len(seen) == 1}
-
     def _find_place(self, sensed: Sensed, terrain: TerrainSurvey) -> frozenset[MapCell] | None:
         """Find the place of the sense on the finished map, and read its tap mark."""
-        judgment, reading, seq = terrain.judgment, sensed.map, sensed.still.frame_seq
-        tap = self._pending_tap
+        reading, seq, tap = sensed.map, sensed.still.frame_seq, self._pending_tap
         if tap is not None and seq > tap.frame_seq:
             self._pending_tap = None
         else:
             tap = None
+
+        def fail(reason: str) -> None:
+            if tap is not None and tap.for_terrain and tap.map_cell is not None:
+                terrain.fail(tap.map_cell, reason, self._shift, seq)
+
         if sensed.screen is not OVERVIEW or reading is None or not reading.cells:
-            self._fail_tap(terrain, tap, "the tap left the overview", seq)
-            self._shift, self._places = None, {}
-            self._live_tap, self._marked = None, None
+            fail("the tap left the overview")
+            self._shift, self._live_tap, self._marked = None, None, None
             return None
-        carried = None if self._shift is None else self._carry(self._shift, reading)
         mark = reading.tap_mark
+        # A tap on an empty cell moves the mark to the cell and does not move the camera, so
+        # the mark of the frame after the tap stands on the tapped cell.
+        number, marked = (
+            (self._live_tap, self._marked) if tap is None else (tap.number, tap.map_cell)
+        )
+        if mark is None:
+            number, marked = None, None
+        view = view_of(sensed, self.stage, None if marked is None else number)
+        shift = self.geometry.locate(terrain.judgment, view, marked)
         if tap is not None:
-            # A mark on the tapped cell counts only when the camera did not move.
             on_cell = (
                 mark is not None
-                and carried is not None
+                and shift is not None
                 and tap.map_cell is not None
-                and _moved(mark.cell, carried) == tap.map_cell
+                and self._moved(mark.cell, shift) == tap.map_cell
             )
             self._live_tap = tap.number if on_cell else None
             self._marked = tap.map_cell if on_cell else None
             if mark is None or not on_cell or tap.map_cell is None:
-                self._fail_tap(terrain, tap, "no mark on the cell", seq)
+                fail("no mark on the cell")
             elif not mark.terrain:
-                self._fail_tap(terrain, tap, "no terrain box", seq)
+                fail("no terrain box")
             else:
                 terrain.record(tap.map_cell, frozenset(mark.terrain))
         elif mark is None:
             self._live_tap, self._marked = None, None
-        if carried is None:
-            number = None if self._marked is None else self._live_tap
-            view = view_of(sensed, self.stage, number)
-            carried = self.geometry.locate(judgment, view, self._marked)
-        self._shift, self._places = carried, reading.places
-        return (
-            None if carried is None else frozenset(_moved(cell, carried) for cell in reading.cells)
-        )
-
-    def _fail_tap(
-        self, terrain: TerrainSurvey, tap: _Tap | None, reason: str, frame_seq: int
-    ) -> None:
-        if tap is not None and tap.for_terrain and tap.map_cell is not None:
-            terrain.fail(tap.map_cell, reason, self._shift, frame_seq)
-
-    def _carry(self, shift: Move, reading: MapReading) -> Move | None:
-        """Return the shift of the new view when the camera did not move, or None.
-
-        The origin of a view is its first visible cell, so it can move while the camera
-        stays. The places of the cells on the frame show if the camera stayed. A move by
-        whole cells keeps these places, so a swipe or a tap on a unit clears '_places'.
-        """
-        deltas: Counter[Move] = Counter()
-        for old, old_place in self._places.items():
-            for new, new_place in reading.places.items():
-                if (
-                    abs(old_place.center[0] - new_place.center[0]) < self.SAME_PLACE
-                    and abs(old_place.center[1] - new_place.center[1]) < self.SAME_PLACE
-                ):
-                    deltas[(old[0] - new[0], old[1] - new[1])] += 1
-        if len(deltas) != 1:
-            return None
-        ((delta, count),) = deltas.items()
-        if count < self.SAME_PLACE_SHARE * min(len(self._places), len(reading.places)):
-            return None
-        return _moved(shift, delta)
-
-    def decide(self, belief: Belief) -> MapSyncAction:
-        last_map, located = self._summarize_sensed(belief.history)
-        judgment = self._judgment
-        if located is not None:
-            judgment = located
-        elif self._terrain is None and last_map is not None:
-            judgment = self.geometry.judge(self._views)
-            if judgment is not None and _map_finished(judgment):
-                self._fix_map(judgment, last_map)
-        self._judgment = judgment
-
-        if judgment is not None and self.finished():
-            return SurveyDone(judgment)
-        if belief.ui is None:
-            return Wait()
-        if self._active is not None:
-            action = self._step_active(self._active, belief)
-            if action is not None:
-                return action
-            self._active = None
-            if judgment is not None and self.finished():
-                return SurveyDone(judgment)
-        if belief.ui.screen is not OVERVIEW:
-            return self._navigate(belief, (OVERVIEW,), way_back)
-        # The survey reads nothing from the unit cards, and the closed list covers
-        # fewer cells.
-        if belief.ui.unit_list is UiUnitList.OPEN:
-            toggle = self._operation(belief, UiOperation.OVERVIEW_UNIT_LIST)
-            if toggle is not None:
-                return UiAction(toggle)
-        current = belief.history[-1] if belief.history else None
-        if current is None or current.map is None or current.still.frame_seq <= self.start:
-            return Wait()
-        if judgment is None:
-            return Wait()
-        latest = current.map
-        if judgment.current is None:
-            if self._last_drag is None and self._terrain is None:
-                return Wait()
-            jitter = self.SWIPE_JITTER
-            last = self._last_drag or (0, 0)
-            back = (
-                -last[0] + self.rng.randint(-jitter, jitter),
-                -last[1] + self.rng.randint(-jitter, jitter),
-            )
-            return self._swipe(latest, back)
-        shift = shift_to_map(judgment.current, latest.cells)
-        if _map_finished(judgment):
-            return self._harvest_step(judgment, latest, shift, belief, current)
-        target = _tap_target(judgment, latest, shift)
-        if target is not None:
-            self._clear_map_state()
-            return TapEnemy(target)
-        move = move_toward(judgment.current, _targets(judgment, view_centre(judgment.current)))
-        if move is None:
-            return Wait()
-        return self._travel(latest, move, current.still.frame_seq)
+        self._shift = shift
+        return None if shift is None else frozenset(self._moved(c, shift) for c in reading.cells)
 
     def _step_active(self, active: _ActiveUnit, belief: Belief) -> MapSyncAction | None:
         assert belief.ui is not None
-        still = belief.current_still
+        still, screen = belief.current_still, belief.ui.screen
         if still is None or still.frame_seq <= active.start:
             return Wait()
-        screen = belief.ui.screen
         if screen is OVERVIEW:
-            if active.left_overview:
-                active.survey.finish_visit(left_overview=True)
-                return None
-            if still.since > active.deadline:
-                active.survey.finish_visit(left_overview=False)
+            if active.left_overview or still.since > active.deadline:
+                active.survey.finish_visit(left_overview=active.left_overview)
                 return None
             return Wait()
         active.left_overview = True
@@ -523,48 +527,36 @@ class MapSyncPlanner:
                     best = UiPath(moves)
                 case _:
                     pass
-        if best is not None:
-            return UiAction(best.moves[0].operation)
-        return Unreachable(goals[0])
+        return Unreachable(goals[0]) if best is None else UiAction(best.moves[0].operation)
 
     def _operation(self, belief: Belief, name: UiOperation) -> Operation | None:
         assert belief.ui is not None
-        return next(
-            (
-                operation
-                for operation in self.uisim.successors(belief.ui, screen_history(belief))
-                if operation.name == name
-            ),
-            None,
-        )
-
-    def _clear_map_state(self) -> None:
-        # A tap on a unit clears the tap mark and can shift the camera by whole cells or cover
-        # the map, so the next overview sense must locate itself again.
-        self._pending_tap, self._live_tap, self._marked = None, None, None
-        self._places = {}
+        successors = self.uisim.successors(belief.ui, screen_history(belief))
+        return next((operation for operation in successors if operation.name == name), None)
 
     def _tap_empty(self, cell: ViewCell, frame_seq: int, for_terrain: bool) -> TapEmpty:
         self._taps += 1
-        map_cell = None if self._shift is None else _moved(cell, self._shift)
+        map_cell = None if self._shift is None else self._moved(cell, self._shift)
         self._pending_tap = _Tap(cell, self._taps, frame_seq, map_cell, for_terrain)
         return TapEmpty(cell)
 
-    def _travel(self, latest: MapReading, move: Move, frame_seq: int) -> TapEmpty | SwipeMap | Wait:
+    def _travel(
+        self, latest: MapReading, move: Move, frame_seq: int, target: MapCell | None = None
+    ) -> TapEmpty | SwipeMap | Wait:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
-        # across the swipe joins the next view to this one.
-        mark = None if self._live_tap is None else latest.tap_mark
-        mark_stays = mark is not None and is_readable(
-            latest, (mark.cell[0] - move[0], mark.cell[1] - move[1])
-        )
-        if not mark_stays and not self._tapped_before_swipe:
-            cell = cell_for_mark(latest, move)
+        # across the swipe joins the next view to this one. The camera can move one cell more
+        # than the swipe asks (run 20261204-235128, frame 219), so the mark must stay in view
+        # after the longer move.
+        (x, y), mark = move, None if self._live_tap is None else latest.tap_mark
+        longer = (x + (x > 0) - (x < 0), y + (y > 0) - (y < 0))
+        if mark is None or not is_readable(
+            latest, (mark.cell[0] - longer[0], mark.cell[1] - longer[1])
+        ):
+            cell = cell_for_mark(latest, longer)
             if cell is not None:
-                self._tapped_before_swipe = True
+                self._mark_move = (move, target)
                 return self._tap_empty(cell, frame_seq, False)
-        self._tapped_before_swipe = False
-        drag = (-move[0] * CELL_PIXELS, -move[1] * CELL_PIXELS)
-        return self._swipe(latest, drag)
+        return self._swipe(latest, self._drag(move))
 
     def _harvest_step(
         self,
@@ -574,25 +566,35 @@ class MapSyncPlanner:
         belief: Belief,
         current: Sensed,
     ) -> MapSyncAction:
-        """Harvest visible units and empty-cell terrain on the fixed map, then move to the
-        nearest remaining gap."""
-        terrain = self._terrain
+        """Read the visible units and the terrain of the empty cells on the fixed map, then move
+        to the nearest gap."""
+        terrain, frame_seq = self._terrain, current.still.frame_seq
         assert belief.ui is not None and judgment.current is not None and terrain is not None
+        if self._mark_move is not None:
+            (move, target), self._mark_move = self._mark_move, None
+            swipe = self._swipe(latest, self._drag(move))
+            if target is not None and target in judgment.current:
+                terrain.approached(target)
+            return swipe
         pending = self._pending_units(judgment)
         visible: list[tuple[UnitReading, MapCell, bool]] = []
         for unit in latest.units:
-            unit_id = judgment.unit_cells.get(_moved(unit.pos, shift))
+            unit_id = judgment.unit_cells.get(self._moved(unit.pos, shift))
             if unit_id is None or unit_id not in pending or unit.cropped:
                 continue
-            anchor, controllable = pending[unit_id]
-            if unit.controllable is controllable:
-                visible.append((unit, anchor, controllable))
+            if not self._clear_of_edge(unit, latest, shift, judgment):
+                continue
+            visible.append((unit, *pending[unit_id]))
         # A locked unit already shows its panel. Tapping an empty cell would clear the lock.
         for unit, anchor, controllable in visible:
+            # The panel and the lock show in the same frame, so the panel is the panel of this unit.
             if controllable:
                 continue
-            press = _panel_press(unit, latest)
-            if press is None:
+            if unit.enemy_selected and latest.enemy_panel is not None:
+                press = UiOperation.OVERVIEW_ENEMY_PANEL_TAP
+            elif unit.selected and latest.panel is not None:
+                press = UiOperation.OVERVIEW_ALLY_PANEL_TAP
+            else:
                 continue
             action = self._navigate(belief, (SUMMARY,), open_detail(press))
             if isinstance(action, UiAction):
@@ -602,17 +604,19 @@ class MapSyncPlanner:
         # tapping a unit can shift the camera and move visible empty cells under the HUD.
         cell = terrain.tappable(latest, shift)
         if cell is not None:
-            return self._tap_empty(cell, current.still.frame_seq, True)
-        centre = view_centre(judgment.current)
+            return self._tap_empty(cell, frame_seq, True)
+        cx, cy = view_centre(judgment.current)
         if visible:
+            # A tap on a unit that the player controls centres the camera on the unit, so
+            # those units come last.
             unit, anchor, controllable = min(
                 visible,
-                key=lambda item: (
-                    abs(item[1][0] - centre[0]) + abs(item[1][1] - centre[1]),
-                    item[1],
-                ),
+                key=lambda item: (item[2], abs(item[1][0] - cx) + abs(item[1][1] - cy), item[1]),
             )
-            self._clear_map_state()
+            # A tap on a unit clears the tap mark and can shift the camera by whole cells or
+            # cover the map, so the next overview sense must locate itself again.
+            self._pending_tap, self._live_tap, self._marked = None, None, None
+            self._mark_move = None
             if controllable:
                 self._start_active(anchor, True, current, self.ALLY_TAP_DEADLINE)
                 return TapAlly(unit.pos)
@@ -620,34 +624,55 @@ class MapSyncPlanner:
         unit_targets = {anchor for anchor, _ in pending.values()}
         candidates = sorted(
             unit_targets | terrain.empty_cells(),
-            key=lambda item: (abs(item[0] - centre[0]) + abs(item[1] - centre[1]), item),
+            key=lambda item: (abs(item[0] - cx) + abs(item[1] - cy), item),
         )
         target = next(
             (
-                candidate
-                for candidate in candidates
-                if candidate in unit_targets or terrain.approach_ready(candidate, judgment.current)
+                item
+                for item in candidates
+                if item in unit_targets or terrain.approach_ready(item, judgment.current)
             ),
             None,
         )
         if target is None:
             return SurveyDone(judgment) if self.finished() else Wait()
         if target in unit_targets:
-            move = move_toward(judgment.current, [target])
-            if move is None:
-                other = [item for item in candidates if item != target]
-                move = move_toward(judgment.current, other)
-            if move is None:
-                return Wait()
-            return self._travel(latest, move, current.still.frame_seq)
+            move = move_toward(judgment.current, [target]) or move_toward(
+                judgment.current, [item for item in candidates if item != target]
+            )
+            return Wait() if move is None else self._travel(latest, move, frame_seq)
         if terrain.move_up_first(target, judgment.current):
             move = (0, -1)
         else:
             move = move_toward(judgment.current, [target]) or (self.rng.choice((-2, 2)), 0)
-        travel = self._travel(latest, move, current.still.frame_seq)
+        travel = self._travel(latest, move, frame_seq, target)
         if not isinstance(travel, TapEmpty) and target in judgment.current:
             terrain.approached(target)
         return travel
+
+    def _clear_of_edge(
+        self, unit: UnitReading, latest: MapReading, shift: Move, judgment: MapJudgment
+    ) -> bool:
+        """Return whether each cell within 'EDGE_MARGIN' of the unit is readable or off the map.
+
+        In run 20261205-161313, frames 1053 to 1509, a tap on a unit in the top row of the view
+        showed its panel, but the unit never read as locked.
+        """
+        (x, y), (width, height), margin = unit.pos, unit.size, self.EDGE_MARGIN
+        columns, rows = judgment.columns, judgment.rows
+        for view_x in range(x - margin, x + width + margin):
+            for view_y in range(y - margin, y + height + margin):
+                map_x, map_y = self._moved((view_x, view_y), shift)
+                # The camera cannot move a cell off the map into the view.
+                off_map = (
+                    (columns.start_closed and map_x < 0)
+                    or (columns.end_closed and map_x >= columns.length)
+                    or (rows.start_closed and map_y < 0)
+                    or (rows.end_closed and map_y >= rows.length)
+                )
+                if not off_map and not is_readable(latest, (view_x, view_y)):
+                    return False
+        return True
 
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap | Wait:
         swipe = swipe_map(latest, drag)
@@ -655,71 +680,106 @@ class MapSyncPlanner:
             log.warning("no valid map swipe", extra={"drag": drag})
             return Wait()
         self._last_drag = (swipe.end[0] - swipe.start[0], swipe.end[1] - swipe.start[1])
-        self._places = {}
+        self._still = False
         return swipe
 
+    def exploration_move(self, judgment: MapJudgment) -> Move | None:
+        """Return the next move of the camera in the exploration, or None when nothing is left.
 
-def _panel_press(unit: UnitReading, latest: MapReading) -> UiOperation | None:
-    # The panel and the lock show in the same frame, so the panel is the panel of this unit.
-    if unit.enemy_selected and latest.enemy_panel is not None:
-        return UiOperation.OVERVIEW_ENEMY_PANEL_TAP
-    if unit.selected and latest.panel is not None:
-        return UiOperation.OVERVIEW_ALLY_PANEL_TAP
-    return None
-
-
-def _moved(cell: tuple[int, int], move: Move) -> tuple[int, int]:
-    return cell[0] + move[0], cell[1] + move[1]
-
-
-def _map_finished(judgment: MapJudgment) -> bool:
-    if not judgment.complete():
-        return False
-    return all(
-        unit.controllable is not None and (unit.controllable or _complete(unit.brief))
-        for unit in judgment.units.values()
-    )
-
-
-def _complete(brief: UnitBrief | None) -> bool:
-    return brief is not None and all(
-        getattr(brief, item.name) is not None for item in fields(brief)
-    )
-
-
-def _tap_target(judgment: MapJudgment, latest: MapReading, shift: Move) -> tuple[int, int] | None:
-    for unit in latest.units:
-        if unit.cropped or unit.controllable is not False or unit.enemy_selected:
-            continue
-        unit_id = judgment.unit_cells.get((unit.pos[0] + shift[0], unit.pos[1] + shift[1]))
-        if unit_id is not None and not _complete(judgment.units[unit_id].brief):
-            return unit.pos
-    return None
-
-
-def _targets(judgment: MapJudgment, centre: MapCell) -> list[MapCell]:
-    anchors = unit_anchors(judgment)
-    unknown_briefs = [
-        anchors[unit_id]
-        for unit_id, unit in judgment.units.items()
-        if unit.controllable is False and not _complete(unit.brief)
-    ]
-    unknown_control = [
-        anchors[unit_id] for unit_id, unit in judgment.units.items() if unit.controllable is None
-    ]
-    columns, rows = judgment.columns, judgment.rows
-    open_sides = [
-        target
-        for closed, target in (
-            (columns.start_closed, (-1, centre[1])),
-            (columns.end_closed, (columns.length, centre[1])),
-            (rows.start_closed, (centre[0], -1)),
-            (rows.end_closed, (centre[0], rows.length)),
+        The exploration closes the top border, then the left border, then sweeps the rows to
+        the right and to the left by turns, and goes down. With every border closed it goes to
+        the nearest unsettled cell. Each move takes a third to two thirds of the limit on each
+        axis that moves.
+        """
+        current = judgment.current
+        assert current is not None
+        reach_x, reach_y = self._reach(current)
+        columns, rows = judgment.columns, judgment.rows
+        if not rows.start_closed:
+            return (0, self._stride(-reach_y, reach_y))
+        if not columns.start_closed:
+            return (self._stride(-reach_x, reach_x), 0)
+        cx, cy = view_centre(current)
+        unsettled = self._unsettled(judgment)
+        if columns.end_closed and rows.end_closed:
+            nearest = sorted(unsettled, key=lambda c: (abs(c[0] - cx) + abs(c[1] - cy), c))
+            return self._move_toward(current, nearest)
+        if not columns.end_closed:
+            unsettled |= {(columns.length, y) for y in range(rows.length)}
+        if not rows.end_closed:
+            unsettled |= {(x, rows.length) for x in range(columns.length)}
+        _, top, _, bottom = self._box(current)
+        in_rows = sorted(
+            (cell for cell in unsettled if top <= cell[1] <= bottom),
+            key=lambda cell: (abs(cell[0] - cx), abs(cell[1] - cy), cell),
         )
-        if not closed
-    ]
-    uncertain = sorted(
-        judgment.uncertain,
-        key=lambda cell: abs(cell[0] - centre[0]) + abs(cell[1] - centre[1]),
-    )
-    return unknown_briefs + unknown_control + open_sides + uncertain
+        for x, _ in in_rows:
+            if step := self._stride(x - cx, reach_x):
+                return (step, 0)
+        below = sorted(
+            (cell for cell in unsettled if cell[1] > bottom),
+            key=lambda cell: (cell[1], abs(cell[0] - cx), cell),
+        )
+        above = sorted(
+            (cell for cell in unsettled if cell[1] < top),
+            key=lambda cell: (-cell[1], abs(cell[0] - cx), cell),
+        )
+        return self._move_toward(current, [*below, *above])
+
+    def _move_toward(self, current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move | None:
+        (cx, cy), (reach_x, reach_y) = view_centre(current), self._reach(current)
+        for x, y in targets:
+            move = (self._stride(x - cx, reach_x), self._stride(y - cy, reach_y))
+            if move != (0, 0):
+                return move
+        return None
+
+    def _unsettled(self, judgment: MapJudgment) -> set[MapCell]:
+        """Return the uncertain cells, the occupied cells without a unit, and the unit
+        candidates."""
+        anchors = unit_anchors(judgment)
+        return (
+            set(judgment.uncertain)
+            | {
+                cell
+                for cell, content in judgment.cells.items()
+                if content is CellContent.OCCUPIED and cell not in judgment.unit_cells
+            }
+            | {
+                anchors[unit_id]
+                for unit_id, unit in judgment.units.items()
+                if unit.controllable is not True and not self._complete(unit.brief)
+            }
+        )
+
+    def _known(self, unit: MapUnit) -> bool:
+        return unit.controllable is True or (
+            unit.controllable is False and self._complete(unit.brief)
+        )
+
+    def _complete(self, brief: UnitBrief | None) -> bool:
+        return brief is not None and all(getattr(brief, f.name) is not None for f in fields(brief))
+
+    def _box(self, cells: Iterable[MapCell]) -> tuple[int, int, int, int]:
+        xs, ys = zip(*cells, strict=True)
+        return min(xs), min(ys), max(xs), max(ys)
+
+    def _reach(self, current: Iterable[MapCell]) -> tuple[int, int]:
+        """Return half of the range of the view on each axis: the longest move of one swipe."""
+        left, top, right, bottom = self._box(current)
+        return max(1, (right - left) // 2), max(1, (bottom - top) // 2)
+
+    def _stride(self, distance: int, reach: int) -> int:
+        """Return the move on one axis toward a cell at the distance: a third to two thirds of
+        the reach."""
+        if distance == 0:
+            return 0
+        shortest = max(1, -(-reach // 3))
+        length = max(shortest, min(max(shortest, 2 * reach // 3), abs(distance)))
+        return length if distance > 0 else -length
+
+    def _drag(self, move: Move) -> tuple[int, int]:
+        return (-move[0] * CELL_PIXELS, -move[1] * CELL_PIXELS)
+
+    def _moved(self, cell: tuple[int, int], move: Move) -> tuple[int, int]:
+        return cell[0] + move[0], cell[1] + move[1]

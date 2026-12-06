@@ -30,7 +30,7 @@ from ggge_ai_2.agent.survey_result import SurveyResult, write_result
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
-from ggge_ai_2.planner.map_sync_neo import MapSyncFactory, NeoMapSyncPlanner
+from ggge_ai_2.planner.map_sync import MapSyncFactory, MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.textreader.contract import TextReader
@@ -88,7 +88,7 @@ class StageSurvey:
     text_reader: TextReader | None = None
     # The run directory that keeps the text crops. None keeps no crop.
     run_dir: Path | None = None
-    map_sync: MapSyncFactory = NeoMapSyncPlanner
+    map_sync: MapSyncFactory = MapSyncPlanner
 
 
 @dataclass(frozen=True)
