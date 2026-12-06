@@ -46,6 +46,7 @@ term at its first use in each document, then use the short form.
 | response attack | 應戰 | The answer of the defender to one strike. Not 'reaction', which is the pilot value 反應值; do not use 'reaction' or 'response' alone for this concept |
 | response attack stance | 應戰姿態 | The defense the target picks in a response attack. The game UI words are 閃避 for 'dodge', 防禦 for 'defend', 防禦（盾牌）for 'shield' and 反擊 for 'counter'; the value 'none' has no game UI word, and the battle page writes 無反應 |
 | support defender | 支援防禦者 | A unit that takes a strike for a unit of its own faction. Not 'interceptor' 攔截者, a sandbox name; the game labels it 支援防禦 |
+| unit | 單位 | One mech with its pilot on the map. A reading block of the screen is not a unit: the unit detail page shows a mech block and a pilot block |
 | mech | 機體 | The machine of a unit. Do not write "unit attack" or "unit defense" for the attack and the defense of a mech |
 | pilot | 駕駛 | The character that rides the mech: 射擊值 'ranged', 格鬥值 'melee', 覺醒值 'awaken', 守備值 'defense', 反應值 'reaction'. The datamine names a pilot "character" |
 | pending ruling | 待裁 | The marker for an item that needs a ruling from the user, not more evidence. Write the English form in new text; the Chinese form stays in the frozen record |
@@ -56,11 +57,21 @@ term at its first use in each document, then use the short form.
 | hit rate | 命中率 | The percent chance that one strike lands, the number the attack forecast screen shows. Not the weapon accuracy |
 | weapon accuracy | 武裝命中值 | A fixed value of one weapon, the same against every target; the datamine names it 'hit_rate' |
 | unit role | 類型 | The enum 'role' of a unit row and of a pilot row of the datamine: 1 攻擊型, 2 耐久型, 3 支援型; the filter '類型' of the game |
-| weapon category | 武裝類別 | One of 射擊, 格鬥, 覺醒 of a weapon. Not a tag, not an attack attribute, not the datamine 'type' (normal, Ex, map) and not the damage attribute 'weapon_attr' (物理, 光束, 特殊) |
+| weapon category | 武裝類別 | One of 射擊, 格鬥, 覺醒 of a weapon; the '武裝詳情' page labels it '武裝類型'. Not a tag, not an attack attribute, not the datamine 'type' (normal, Ex, map) and not the damage type |
+| damage type | 傷害類型 | One or more of 光束, 物理, 特殊 that the '武裝詳情' page shows next to the weapon name, for example '<光束、特殊>'; the datamine 'weapon_attr'. Not the weapon category |
+| skill | 技能 | A pilot skill: one item of the '技能' list under the helmet icon, with an SP cost. Not a mech skill and not an ability '能力' |
+| mech skill | 機體技能 | One item of the '技能' list under the robot icon on the '武裝、技能' tab. Always write the qualifier: the bare word skill is the pilot skill |
+| mech ability | 機體能力 | One item of the '能力' list under the robot icon on the '能力、OP' tab. Always write the qualifier: a weapon ability is a different concept |
+| pilot ability | 駕駛能力 | One item of the '能力' list under the helmet icon on the '能力、OP' tab; an 'EX角色能力' group is one pilot ability. Always write the qualifier |
+| optional part | 選擇性零件 | One item of the '選擇性零件' list on the '能力、OP' tab; the tab label 'OP' names it |
+| mech property | 裝置 | One item of the '裝置一覽' window that the '裝置' slot of the summary page opens, for example '盾牌防禦'. Not "device", which is the phone |
 | mech_sp | 機體 SP 化 | The upgrade of a mech below UR that raises its level cap to 100 and switches its stats to the 'sp_' group of the datamine. Not the bare word "SP", which stays the skill-point pool of the pilot |
 | mech_ssp | 機體 SSP 化 | The upgrade after 'mech_sp', in one stage: it adds the 'ssp_max_' value of each stat and applies the releases. Not a progress value |
+| modifier effect | 修正效果 | One effect that the '修正效果' section of the '組合資訊' tab shows for a unit, for example a special effect that some enemy units have when a stage starts. Not a correction 補正 of the damage formula, not an ability, and not the passive effect of a support crew |
+| support crew | 支援人員 | The crew that one squad has: a passive effect for the units with its tags, and an active skill that each unit of the squad can use, also when the passive effect is not active. Not a unit of the role 支援型, and not a support attack or a support defender |
 | holding | 持有 | One mech as the account holds it: its level, its limit break, its two upgrade flags, its pilot and its support crew. Not the definition of the mech, which is the data of the game |
-| air | 空中 | The terrain of a cell that air units can use. The terrain box shows it as a cloud icon |
+| terrain adaptability | 地形適性 | The grade ○, △ or － of one mech for each terrain, which the summary page shows. Not the terrain of a cell |
+| atmospheric | 空中 | The terrain of a cell that air units can use. The terrain box shows it as a cloud icon |
 | ground | 陸地 | The terrain of a cell that ground units can use. The terrain box shows it as a mountain icon |
 | space | 宇宙 | The terrain of a cell in space. The terrain box shows it as a planet icon |
 | surface | 水面 | The terrain of a cell on the water surface. The terrain box shows it as a waves icon |

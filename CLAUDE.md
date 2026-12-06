@@ -14,6 +14,29 @@ template vision.
   it, `adb kill-server` first, then confirm with `ps -T -C adb` that the
   `device poll` thread is gone before trusting the connection.
 
+### Images
+
+Follow the `image-inspection` skill (`.claude/skills/image-inspection/SKILL.md`
+and `.agents/skills/image-inspection/SKILL.md`):
+
+- Do not use Read on an image in the main session. Images use many
+  tokens and stay in the context of each later turn.
+- First use a check without sight: the interpreter, a parser, a
+  template or pixel values.
+- When you must look at an image, start a read-only subagent on a small,
+  fast model (`haiku` in Claude Code; `flash` or `flash_lite` in
+  Antigravity). Give it the image paths and neutral questions. It
+  returns only a text summary, and it separates what it sees from what
+  it infers. This rule is the permission to start that subagent.
+- When the user must judge an image, send the file path to the user.
+
+### Where to record rules
+
+Record each rule and each user preference for this project in
+`CLAUDE.md`, `AGENTS.md`, or another file of this repository. Do not use
+machine-local memory directories outside the repository. The user cannot
+see them in the repository, and they do not move to another computer.
+
 ### Terminology
 
 Use one term for one concept. Do not switch to a synonym after the
@@ -128,6 +151,32 @@ Rules:
   Traditional Chinese (frozen corpus). Vale checks only its Latin
   words.
 
+### Tests
+
+- Default to single-process execution: do not put `-n` in `pyproject.toml`.
+  Local parallel runs are opt-in via `pytest-xdist` (for example,
+  `uv run pytest -n 8 -q`; on this 16-core host `-n 8` is the sweet spot,
+  while `-n 16` saturates memory bandwidth).
+- `pyproject.toml` sets `addopts = ["--dist=loadgroup"]`, which is a no-op
+  without `-n` and enforces `xdist_group` markers when `-n` is passed.
+- When you change an existing test, keep its intent apart from its
+  assertions. A dataset can record facts for work that is not built yet
+  (for example the cut items of a list). An existing test asserts only
+  the concepts that the code implements now. It leaves the facts for the
+  future work out of its assertions.
+- Do not add cross-file shared caches of SUT outputs. Keep test files
+  independent so failures trace directly to the code under test.
+- Isolate tests that touch external state with `tmp_path` or unique
+  per-test IDs (such as DB stamps and stage IDs). Use
+  `pytest.mark.xdist_group("<name>")` when tests must run serially in one
+  worker (shared file writes such as `--update-tolerance-baseline`,
+  module-scoped fixtures, or an existing file-local `@functools.cache`).
+- Under xdist, `tests/conftest.py` caps OpenBLAS/OMP/OpenCV to 1 thread per
+  worker and forwards `TALLIES` summaries from workers to the controller
+  via `workeroutput`.
+
 ## Common commands
 
+- Tests (single-process default): `uv run pytest -q`
+- Tests (local parallel): `uv run pytest -n 8 -q`
 - Run logs: `data/runs/<timestamp>/` (gitignored)

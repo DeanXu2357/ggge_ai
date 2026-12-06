@@ -3,9 +3,10 @@ import functools
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapparser.contract import MapScope
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
-MODEL = DefinitionScreenModel()
+MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 
 
 def scope_of(case: Case) -> MapScope:

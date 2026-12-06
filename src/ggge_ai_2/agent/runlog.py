@@ -17,11 +17,10 @@ class StepRecord:
     frame_seq: int
     time: float
     interpreted: str | None
-    believed: str
-    stack: tuple[str, ...]
+    believed: str | None
     auto: str | None
     passing: str | None
-    expected: tuple[str, ...]
+    expected: tuple[str | None, ...]
     matched: bool | None
     outside_candidates: bool
     step: str | None

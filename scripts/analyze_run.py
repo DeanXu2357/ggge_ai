@@ -20,7 +20,7 @@ import os
 import signal
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
 from typing import Any
@@ -28,14 +28,16 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
-from ggge_ai_2.agent.trace_json import decode_record, decode_ui, encode_gesture
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
+from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 
 SCREEN = (2340, 1080)
 STAGES = Path("assets/ui_stages/stages.json")
@@ -58,9 +60,9 @@ class NullDomain:
 class Replay:
     stage: str
     seed: int
-    uisim: StageUiSim
-    records: list[MapReadingRecord] = field(default_factory=lambda: list[MapReadingRecord]())
-    planner: MapSyncPlanner | None = None
+    uisim: ChartUiSim
+    records: list[Sensed] = field(default_factory=lambda: list[Sensed]())
+    plan: MapSyncPlan | None = None
     gap: bool = False
 
 
@@ -138,11 +140,14 @@ def code_version() -> str:
 
 
 def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
-    replay = Replay(header["stage"], header["seed"], StageUiSim(load_stages(STAGES)))
+    replay = Replay(header["stage"], header["seed"], ChartUiSim(load_chart(STAGES)))
     plans: dict[int, Row] = {}
     pending: Row | None = None
     for row in rows:
-        if row["message"] == "plan input" and row["plan"] == MapSyncPlanner.__name__:
+        if row["message"] == "plan input" and row["plan"] in (
+            MapSyncPlan.__name__,
+            MapSyncPlanner.__name__,
+        ):
             pending = row
         elif row["message"] == "plan output" and pending is not None:
             seq = pending["belief"]["as_of"]["frame_seq"]
@@ -159,30 +164,57 @@ def analyze(run_dir: Path, rows: list[Row], header: Row) -> list[Row]:
     return cycles
 
 
+def replay_history(
+    screens: tuple[Sensed, ...], records: list[Sensed], current: StillWindow | None
+) -> tuple[Sensed, ...]:
+    """Return the history of a belief from the trace. The trace keeps the changes of the screen,
+    the senses with a map and the still window of the current sense, not every sense."""
+    by_seq: dict[int, Sensed] = {sensed.still.frame_seq: sensed for sensed in screens}
+    for record in records:
+        seq = record.still.frame_seq
+        prior = by_seq.get(seq)
+        screen = None if prior is None else prior.screen
+        by_seq[seq] = replace(record, screen=record.screen or screen)
+    if current is not None and current.frame_seq not in by_seq:
+        by_seq[current.frame_seq] = Sensed(current)
+    return tuple(by_seq[seq] for seq in sorted(by_seq))
+
+
 def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     count, newest = given["readings"], given["newest"]
     if newest is not None and count == len(replay.records) + 1:
         replay.records.append(decode_record(newest))
     elif newest is not None and count != len(replay.records):
         replay.gap = True
-    if replay.planner is None:
-        replay.planner = MapSyncPlanner(
-            replay.stage, count, StitchMapGeometry(), replay.uisim, SCREEN, Random(replay.seed)
-        )
     ui, as_of = decode_ui(given["belief"])
+    if replay.plan is None:
+        # The first traced input is the frame that started the survey.
+        assert as_of is not None, "the main loop plans only on a sensed belief"
+        planner = MapSyncPlanner(
+            replay.stage,
+            as_of.frame_seq,
+            StitchMapGeometry(),
+            replay.uisim,
+            BfsUiSearch(replay.uisim),
+            Random(replay.seed),
+        )
+        replay.plan = MapSyncPlan(planner, replay.uisim, SCREEN)
     belief = Belief(
-        ui, UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq), NullDomain(), as_of
+        ui,
+        UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
+        NullDomain(),
+        history=replay_history(decode_seen(given["belief"]), replay.records, as_of),
     )
-    evidence = Evidence(tuple(replay.records))
-    step = replay.planner.next(belief, evidence)
-    judgment = replay.planner.judgment(evidence)
+    step = replay.plan.next(belief)
+    judgment = replay.plan.judgment
     replayed = {"step": step.name, "gesture": encode_gesture(step.gesture)}
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
+    planner = replay.plan.planner
+    assert isinstance(planner, MapSyncPlanner)
+    last_mark = planner.views[-1].tap_mark if planner.views else None
     return {
-        "judgment": None if judgment is None else summarize(judgment),
-        # Warning: '_record_taps' is private to the planner. The analysis reads it only to show
-        # the tap number of the newest view.
-        "tap": replay.planner._record_taps[-1] if replay.planner._record_taps else None,  # pyright: ignore[reportPrivateUsage]
+        "judgment": None if judgment is None else summarize(planner, judgment),
+        "tap": None if last_mark is None else last_mark.tap,
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
         "replay_same": replayed == logged and not replay.gap,
@@ -190,17 +222,18 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     }
 
 
-def summarize(judgment: MapJudgment) -> Row:
+def summarize(planner: MapSyncPlanner, judgment: MapJudgment) -> Row:
     def axis(length: int, start: bool, end: bool) -> str:
         return f"{'[' if start else '('}{length}{']' if end else ')'}"
 
     centre = None
-    targets: list[list[int]] = []
+    move: list[int] | None = None
     if judgment.current:
         xs = [x for x, _ in judgment.current]
         ys = [y for _, y in judgment.current]
         centre = ((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2)
-        targets = [list(cell) for cell in _targets(judgment, centre)[:3]]
+        explored = planner.exploration_move(judgment)
+        move = None if explored is None else list(explored)
     return {
         "columns": axis(
             judgment.columns.length, judgment.columns.start_closed, judgment.columns.end_closed
@@ -210,7 +243,7 @@ def summarize(judgment: MapJudgment) -> Row:
         "uncertain": len(judgment.uncertain),
         "current": None if judgment.current is None else len(judgment.current),
         "centre": None if centre is None else list(centre),
-        "targets": targets,
+        "move": move,
     }
 
 
@@ -273,23 +306,33 @@ def flag(cycles: list[Row]) -> None:
             last_drag = drag
         previous = next((c for c in reversed(cycles[:index]) if c.get("map")), None)
         if previous is not None and previous["map"]["logged"]["step"] == "map_sync_tap_empty":
-            tapped = previous["map"]["logged"]["gesture"]["cell"]
+            tapped = tapped_cell(previous["_reading"], previous["map"]["logged"]["gesture"])
             reading = cycle["_reading"]
             mark = (
                 None
-                if reading is None or reading.reading.tap_mark is None
-                else list(reading.reading.tap_mark.cell)
+                if reading is None or reading.map is None or reading.map.tap_mark is None
+                else reading.map.tap_mark.cell
             )
-            if mark != tapped:
-                flags.append(
-                    f"tap on {tuple(tapped)} read mark {None if mark is None else tuple(mark)}"
-                )
+            if tapped is not None and mark != tapped:
+                flags.append(f"tap on {tapped} read mark {mark}")
+
+
+def tapped_cell(record: Sensed | None, gesture: Row) -> tuple[int, int] | None:
+    """Return the cell of the reading whose centre is nearest to the point of a tap."""
+    if record is None or record.map is None or not record.map.places or gesture["kind"] != "tap":
+        return None
+    x, y = gesture["point"]
+    places = record.map.places
+    return min(
+        places,
+        key=lambda cell: (places[cell].center[0] - x) ** 2 + (places[cell].center[1] - y) ** 2,
+    )
 
 
 def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
     """Draw the units, the tap mark and the gesture of the cycle on its frame. The full frame
     of --keep-frames is used when it is there, else the small frame of the cycle line."""
-    record: MapReadingRecord | None = cycle.pop("_reading", None)
+    record: Sensed | None = cycle.pop("_reading", None)
     image = cv2.imread(str(run_dir / "stream" / f"{cycle['frame_seq']:06d}.png"))
     if image is None:
         image = cv2.imread(str(run_dir / "frames" / cycle["frame"]))
@@ -306,8 +349,12 @@ def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
         points = np.array([at(corner) for corner in corners], np.int32)
         cv2.polylines(image, [points], True, color, max(1, round(width * scale)))
 
-    if record is not None and record.still.frame_seq == cycle["frame_seq"]:
-        reading = record.reading
+    if (
+        record is not None
+        and record.map is not None
+        and record.still.frame_seq == cycle["frame_seq"]
+    ):
+        reading = record.map
         for unit in reading.units:
             place = reading.places.get(unit.pos)
             if place is not None:
@@ -315,15 +362,10 @@ def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
         if reading.tap_mark is not None and reading.tap_mark.cell in reading.places:
             outline(reading.places[reading.tap_mark.cell].corners, (255, 255, 0), 6)
         gesture = cycle.get("map", {}).get("logged", {}).get("gesture")
-        if (
-            gesture is not None
-            and gesture["kind"] == "map_tap"
-            and tuple(gesture["cell"]) in reading.places
-        ):
-            centre = reading.places[tuple(gesture["cell"])].center
+        if gesture is not None and gesture["kind"] == "tap":
             cv2.circle(
                 image,
-                at(centre),
+                at(tuple(gesture["point"])),
                 max(1, round(30 * scale)),
                 (0, 255, 255),
                 max(1, round(5 * scale)),
@@ -385,7 +427,7 @@ def page(summary: Row, cycles: list[Row]) -> str:
                 map_cell += (
                     f"{judgment['columns']}×{judgment['rows']} units {judgment['units']}"
                     f" uncertain {judgment['uncertain']}<br>current {judgment['current']}"
-                    f" centre {judgment['centre']}<br>targets {judgment['targets']}"
+                    f" centre {judgment['centre']}<br>move {judgment['move']}"
                 )
             if not plan["replay_same"]:
                 map_cell += f"<br>replayed <code>{html.escape(json.dumps(plan['replayed']))}</code>"

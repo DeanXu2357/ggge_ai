@@ -19,6 +19,12 @@ class ModelScreen(StrEnum):
     BATTLE_PREP_RESPONSE_ATTACK = "battle_prep_response_attack"
     BATTLE_INFO_PREVIEW = "battle_info_preview"
     UNIT_DETAIL_SUMMARY = "unit_detail_summary"
+    UNIT_DETAIL_STATE = "unit_detail_state"
+    UNIT_DETAIL_ACTION = "unit_detail_action"
+    UNIT_DETAIL_ABILITY = "unit_detail_ability"
+    UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
+    WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
+    MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
 
 
 class ModelElement(StrEnum):
@@ -30,6 +36,7 @@ class ModelElement(StrEnum):
     TAP_TO_NEXT = "tap_to_next"
     AUTO_KEY = "auto_key"
     UNIT_LIST_BUTTON = "unit_list_button"
+    OVERLAY_FRAME = "overlay_frame"
     UNIT_DETAIL_DETAIL_BUTTON = "unit_detail_detail_button"
     UNIT_DETAIL_CLOSE_BUTTON = "unit_detail_close_button"
     UNIT_DETAIL_TITLE = "unit_detail_title"
@@ -40,6 +47,10 @@ class ModelElement(StrEnum):
     UNIT_DETAIL_BOX_PARTS = "unit_detail_box_parts"
     UNIT_DETAIL_BOX_PILOT_SKILLS = "unit_detail_box_pilot_skills"
     UNIT_DETAIL_BOX_PILOT_ABILITIES = "unit_detail_box_pilot_abilities"
+    UNIT_DETAIL_MECH_CARD = "unit_detail_mech_card"
+    UNIT_DETAIL_PILOT_CARD = "unit_detail_pilot_card"
+    UNIT_DETAIL_TABS = "unit_detail_tabs"
+    UNIT_DETAIL_BOTTOM = "unit_detail_bottom"
     MENU_KEY = "menu_key"
     END_TURN_BUTTON = "end_turn_button"
     CHANGE_DEPLOY_BUTTON = "change_deploy_button"
@@ -55,6 +66,10 @@ class ModelElement(StrEnum):
     LEFT_UNIT_PANEL = "left_unit_panel"
     RIGHT_UNIT_PANEL = "right_unit_panel"
     DESCRIPTION_PANEL = "description_panel"
+    WEAPON_INFO_TITLE = "weapon_info_title"
+    WEAPON_INFO_LEGEND = "weapon_info_legend"
+    MECH_PROPERTY_LIST_CORNER = "mech_property_list_corner"
+    MECH_PROPERTY_LIST_TITLE = "mech_property_list_title"
 
 
 class ModelPhase(StrEnum):
@@ -73,6 +88,23 @@ class ModelUnitList(StrEnum):
     CLOSED = "closed"
 
 
+class ModelReadingBlock(StrEnum):
+    TOTAL_POWER = "total_power"
+    MECH_CONDITION = "mech_condition"
+    PILOT_CONDITION = "pilot_condition"
+    MECH_PARAMETERS = "mech_parameters"
+    PILOT_PARAMETERS = "pilot_parameters"
+    WEAPON_SKILL_LIST = "weapon_skill_list"
+    WEAPON_INFO = "weapon_info"
+    ABILITY_LIST = "ability_list"
+    MECH_PROPERTY_LIST = "mech_property_list"
+    MECH_PROPERTY_SLOT = "mech_property_slot"
+    TERRAIN_ADAPTABILITY = "terrain_adaptability"
+    FACTION_LABEL = "faction_label"
+    COMBINATION_INFO = "combination_info"
+    UNIT_NAMES = "unit_names"
+
+
 @dataclass(frozen=True)
 class SeenElement:
     element: ModelElement
@@ -87,6 +119,23 @@ class MapRequest:
 
 
 @dataclass(frozen=True)
+class ScrollSection:
+    """One section of a scrollable list: its header name and the kind of item under it."""
+
+    name: str
+    item: str
+
+
+@dataclass(frozen=True)
+class ScrollStructure:
+    """The ordered sections of a scrollable list on one screen."""
+
+    sections: tuple[ScrollSection, ...]
+    # Sections whose header must appear on a complete survey of the list.
+    required: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ScreenJudgment:
     screen: ModelScreen | None
     matched: frozenset[ModelScreen]
@@ -96,6 +145,8 @@ class ScreenJudgment:
     unit_list: ModelUnitList | None
     occlusion: tuple[Rect, ...]
     map: MapRequest | None
+    reading_blocks: frozenset[ModelReadingBlock]
+    scroll: ScrollStructure | None = None
 
 
 class ScreenModel(Protocol):

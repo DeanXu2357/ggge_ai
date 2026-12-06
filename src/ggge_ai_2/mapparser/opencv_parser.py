@@ -60,6 +60,7 @@ class OpenCvMapParser:
                 region,
                 view,
                 frozenset(cell for cell, value in cells.items() if value is CellReading.EMPTY),
+                scope.occluded,
             ),
         )
 

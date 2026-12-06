@@ -1,0 +1,328 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{STAGE}} 探查地圖</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700&display=swap">
+<style>
+/* VOICE work
+   IDEA a printed position plot: every unit on its own map square, details on request
+   PICTURE the whole map with each unit on its cells, large
+   COLOUR white, ink, red for enemies, slate for our units, violet for NPC allies, one pale colour for each terrain
+   TYPE Noto Serif TC + Noto Sans TC
+   LAYOUT laptop: map left, enemy types right; phone: title, map that scrolls sideways, types */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef3f5);--soft:light-dark(#4b565c,#a9b8c0);--panel:light-dark(#e3ecf0,#1b2930);--cell:light-dark(#f3f7f9,#16222a);--line:light-dark(#b9c9d1,#34464f);--red:#d4110b;--redink:light-dark(#c20f09,#ff8078);--blue:#2e6f8e;--violet:#74449c;--space:light-dark(#e4e2f1,#25233c);--atmospheric:light-dark(#d5edf9,#16384a);--ground:light-dark(#e8dcbd,#41371f);--surface:light-dark(#b8dfd9,#12433f);--underwater:light-dark(#a6c2e6,#1b365f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{max-width:1400px;margin-inline:auto;padding-block:20px;padding-left:max(3vw,16px,env(safe-area-inset-left,0px));padding-right:max(3vw,16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:"Noto Serif TC",serif;font-weight:700;line-height:1.2;margin:0}
+h1{font-size:34px;overflow-wrap:anywhere}
+h2{font-size:20px}
+h3{font-size:16px;font-family:inherit}
+p{margin:0}
+.lead{margin-top:6px;color:var(--soft)}
+.main{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+.scroll{overflow-x:auto}
+.board{display:grid;background:var(--line);gap:1px;border:1px solid var(--line);user-select:none}
+.board>*{aspect-ratio:1}
+.board .rule{aspect-ratio:auto;background:var(--bg);color:var(--soft);font-size:13px;line-height:1;display:grid;place-items:center;font-variant-numeric:tabular-nums;min-height:22px}
+.board .side{position:sticky;left:0;z-index:3}
+.cell{position:relative;background:var(--cell);display:grid;place-items:center;cursor:crosshair}
+.cell.unread{background:repeating-linear-gradient(45deg,var(--cell) 0 4px,var(--redink) 4px 6px)}
+.cell:hover{outline:2px solid var(--ink);outline-offset:-1px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.tok{display:grid;place-items:center;width:88%;height:88%;padding:0;border:0;color:#fff;font-size:13px;font-weight:700;line-height:1}
+.enemy{background:var(--red);border-radius:50%}
+.player{background:var(--blue);border-radius:3px}
+.ally{background:var(--violet);border-radius:3px;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.cell .tok{position:absolute;z-index:2;top:6%;left:6%}
+button.tok:hover{transform:scale(1.15)}
+.tok.gap{outline:2px dashed var(--redink);outline-offset:1px}
+.dim .tok:not(.on){opacity:.22}
+.key{display:inline-grid;width:28px;height:28px;flex:none}
+.read{min-height:44px;padding:10px 12px;background:var(--panel);margin-top:10px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:10px;font-size:14px;color:var(--soft)}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend i{width:20px;height:20px;border:1px solid var(--line);flex:none}
+.types{display:grid;gap:1px;background:var(--line);border-block:1px solid var(--line);margin-top:10px}
+.type{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:4px 12px;align-items:center;text-align:left;border:0;background:var(--bg);padding:11px 8px;min-height:56px}
+.type:hover,.type[aria-pressed=true]{background:var(--panel)}
+.type small{grid-column:2/4;font-size:14px;color:var(--soft)}
+.name{display:block;height:20px;max-width:100%;background:currentColor;-webkit-mask:var(--m) left center/contain no-repeat;mask:var(--m) left center/contain no-repeat}
+.note{font-size:14px;color:var(--soft);margin-top:10px}
+.facts{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+.facts ul{margin:8px 0 0;padding-left:20px}
+.facts li+li{margin-top:6px}
+.foot{border-top:3px solid var(--ink);margin-top:12px}
+.crop{display:block;margin-top:8px;max-width:100%;border:1px solid var(--line)}
+dialog{width:min(920px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:rgb(8 18 24/.62)}
+.head{position:sticky;top:0;z-index:1;background:var(--panel);display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 16px}
+.head .key{width:40px;height:40px}
+.head h2{font-size:18px}
+.acts{display:flex;gap:6px}
+.acts button{min-width:44px;height:44px;border:1px solid var(--line);background:var(--bg);padding:0 8px}
+.acts button:hover{background:var(--cell)}
+.body{padding:16px;display:grid;gap:24px}
+.names{display:grid;grid-template-columns:5em minmax(0,1fr);gap:8px;align-items:center}
+.names .name{height:26px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:8px 0 0}
+.stats div{background:var(--bg);padding:8px 10px}
+dt{font-size:13px;color:var(--soft)}
+dd{margin:0;font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
+.stats .now{background:var(--panel);box-shadow:inset 0 0 0 2px var(--blue)}
+.two{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+table{border-collapse:collapse;width:100%;margin-top:8px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+thead th{font-size:13px;font-weight:500;color:var(--soft)}
+.weapon{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;border-top:1px solid var(--line);padding-block:14px}
+.weapon .tags{color:var(--soft);font-size:14px}
+.grid{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);align-self:start}
+.grid b{width:13px;height:13px;background:var(--bg);display:grid;place-items:center}
+.grid .r{background:var(--blue)}
+.grid .e{background:#e7a500}
+.grid .u::after{content:"";width:7px;height:7px;border-radius:50%;background:#fff}
+.txt{margin-top:8px}
+.txt span{color:var(--soft);font-size:14px;margin-right:8px}
+.miss{color:var(--redink);font-weight:700}
+.item{border-top:1px solid var(--line);padding-block:10px}
+.check{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:8px}
+.check figure{margin:0;border:1px solid var(--line);padding:8px}
+.check figure.bonus{border-color:#2f7d32;box-shadow:inset 0 0 0 1px #2f7d32}
+.check img{display:block;max-width:100%;max-height:110px;margin-bottom:6px}
+.check small{display:block;color:var(--soft)}
+@media(min-width:960px){.main{grid-template-columns:minmax(0,1fr) 340px}.mapcol{max-width:max(680px,calc((100svh - 230px)*var(--ratio,1.27)))}}
+@media(min-width:700px){.two,.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){h1{font-size:26px}.weapon{grid-template-columns:minmax(0,1fr)}.head{grid-template-columns:40px minmax(0,1fr)}.acts{grid-column:1/3}.acts button{flex:1}}
+@media(prefers-reduced-motion:no-preference){button.tok{transition:transform .12s}}
+</style>
+
+<header class="band">
+  <h1>{{STAGE}} 探查地圖</h1>
+  <p class="lead" id="lead"></p>
+</header>
+
+<main class="band main" style="padding-top:0">
+  <section class="mapcol" aria-label="大地圖">
+    <div class="scroll"><div class="board" id="board"></div></div>
+    <p class="read" id="read" aria-live="polite">正在載入資料…</p>
+    <div class="legend" id="legend"></div>
+    <p class="note">座標是（欄, 列），左上角是 (0, 0)，這是探查時的位置。</p>
+  </section>
+  <aside>
+    <h2 id="kinds">機體種類</h2>
+    <p class="note" style="margin-top:4px">點一種機體，在地圖上只突顯它。再點一次取消。</p>
+    <div class="types" id="types"></div>
+    <p class="note">機體和駕駛員名稱直接顯示程式擷取的名稱影像。程式用影像比對名稱。名稱結尾的「…」是影像裡原本就有的。</p>
+  </aside>
+</main>
+
+<section class="band"><div class="foot"></div>
+  <div class="facts" style="padding-top:20px">
+    <div><h2>這次沒讀到的資料</h2><ul id="missing"></ul>
+      <h3 style="margin-top:16px">可能是同一個標籤的不同寫法</h3><ul id="spellings"></ul>
+      <p class="note">只供確認，程式沒有修改。少於 4 個字的標籤不比對。</p>
+      <p class="note">視窗裡的「—」表示沒有值：可能是沒讀到，也可能是遊戲畫面沒有顯示。</p></div>
+    <div><h2>資料來源</h2><ul id="source"></ul></div>
+  </div>
+</section>
+
+<dialog id="win" aria-labelledby="wtitle"></dialog>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const h=(tag,props,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v!==null&&v!==false)e.setAttribute(k,v)}e.append(...kids.flat(Infinity).filter(x=>x!==null&&x!==undefined));return e};
+const T={space:'宇宙',atmospheric:'空中',ground:'陸地',surface:'水面',underwater:'海中'};
+const G={3:'○',2:'△',1:'－'};
+const ROLE={attack:'攻擊型',endurance:'耐久型',support:'支援型',no_role:'無類型'};
+const WHY={'no blue frame on the summary page':'總覽頁沒有讀到藍框','no terrain box':'沒有讀到地形框'};
+const reason=why=>WHY[why]||why;
+const num=v=>v===null||v===undefined?'—':typeof v==='number'?v.toLocaleString('en-US'):String(v);
+const at=p=>`(${p[0]}, ${p[1]})`;
+const L=i=>i<26?String.fromCharCode(65+i):String(i+1);
+const SIDE={enemy:'敵方',ally:'友軍',player:'我方'};
+const covered=u=>Array.from({length:u.size[0]*u.size[1]},(_,i)=>[u.pos[0]+i%u.size[0],u.pos[1]+Math.floor(i/u.size[0])]);
+const ground=list=>list.length===1?`var(--${list[0]})`:`linear-gradient(135deg,${list.map((n,i)=>`var(--${n}) ${i*100/list.length}% ${(i+1)*100/list.length}%`).join(',')})`;
+const terrainName=list=>list.map(n=>T[n]).join('＋');
+let units=[],map=null,picked=null,shown=0;
+const gapsOf=u=>map.missing.filter(m=>m.unit&&m.unit.join()===u.pos.join());
+
+const token=(u,tag,props)=>h(tag,{...props,class:`tok ${u.kind} ${props&&props.class||''}`},u.label);
+const nameImg=(m,label)=>{const e=h('span',{class:'name',role:'img','aria-label':label});e.style.setProperty('--m',`url("${m.src}")`);e.style.width=`${Math.round(m.w*26/m.h)}px`;return e};
+const stats=rows=>h('dl',{class:'stats'},rows.map(([k,v,now])=>h('div',{class:now?'now':''},h('dt',{},k),h('dd',{},num(v)))));
+const text=(lines,owner,field)=>lines!==null?lines.join(''):[h('b',{class:'miss'},'未讀'),owner&&owner.unread&&owner.unread[field]?h('img',{class:'crop',src:owner.unread[field],alt:'沒讀到的文字的原始裁圖'}):null];
+const section=(title,...kids)=>h('section',{},h('h3',{},title),kids);
+
+function nearest(u){
+  const gap=v=>Math.abs(v.pos[0]-u.pos[0])+Math.abs(v.pos[1]-u.pos[1]);
+  const v=units.filter(x=>(x.kind==='enemy')!==(u.kind==='enemy')).sort((a,b)=>gap(a)-gap(b))[0];
+  if(!v)return '地圖上沒有對方單位。';
+  const dx=v.pos[0]-u.pos[0],dy=v.pos[1]-u.pos[1];
+  const way=[dx?`${dx>0?'右':'左'} ${Math.abs(dx)} 格`:'',dy?`${dy>0?'下':'上'} ${Math.abs(dy)} 格`:''].filter(Boolean).join('、');
+  return `最近的${SIDE[v.kind]}單位是 ${v.label}，位置 ${at(v.pos)}：往${way}，橫直共 ${gap(v)} 格。`;
+}
+function adapt(grades,current){
+  return section('地形適性',stats(Object.keys(T).map(k=>[T[k]+(k===current?'（目前）':''),grades[k]?G[grades[k]]:null,k===current])));
+}
+function condition(m,p,b){
+  return h('div',{class:'two'},
+    section('機體',stats([['HP',m.hp],['EN',m.en],['移動力',m.movement],['戰鬥力',m.power],['等級',m.level],...(b?[['類型',ROLE[b.mech_role]]]:[])])),
+    section('駕駛員',stats([['SP',p.sp],['MP',`${num(p.mp)} / ${num(p.mp_max)}`],['狀態',p.state],['戰鬥力',p.power],['等級',p.level],...(b?[['類型',ROLE[b.pilot_role]]]:[]),['支援攻擊',p.support_attack],['支援防禦',p.support_defense],['CHANCE STEP',p.chance_step],['damage 欄位',p.damage]])));
+}
+function params(title,block,names){
+  return section(title,h('table',{},h('thead',{},h('tr',{},h('th',{},'項目'),h('th',{},'合計'),h('th',{},'加成'))),
+    h('tbody',{},Object.entries(names).map(([k,n])=>h('tr',{},h('td',{},n),h('td',{},num(block[k].total)),h('td',{},block[k].bonus?`+${num(block[k].bonus)}`:num(block[k].bonus)))))));
+}
+function rangeGrid(g){
+  if(!g)return null;
+  const found=new Map(g.cells.map(([pos,m])=>[pos.join(),m]));
+  const box=h('div',{class:'grid',role:'img','aria-label':`${g.size}×${g.size} 射程圖`});
+  box.style.gridTemplateColumns=`repeat(${g.size},13px)`;
+  for(let y=0;y<g.size;y++)for(let x=0;x<g.size;x++){
+    const m=found.get(`${x},${y}`)||[];
+    box.append(h('b',{class:[m.includes('effect')?'e':m.includes('range')?'r':'',m.includes('use')?'u':''].join(' ')}));
+  }
+  return h('div',{},box);
+}
+function weapon(w){
+  const line=(k,f)=>Array.isArray(w[f])&&!w[f].length?null:h('p',{class:'txt'},h('span',{},k),text(w[f],w,f));
+  return h('article',{class:'weapon'},
+    h('div',{},h('h3',{},text(w.name,w,'name'),w.level===null?'':` LV${w.level}`,w.ex?'（EX）':''),
+      h('p',{class:'tags'},[...(w.categories||['類別未讀']),...(w.damage_types||['屬性未讀'])].join('、')),
+      stats([['射程',w.range],['威力',w.power],['EN',w.en],['命中',w.hit],['爆擊',w.critical],['彈數',w.ammo]]),
+      line('效果','effect'),line('核心','core'),line('限制','limit')),
+    rangeGrid(w.grid));
+}
+function list(title,items,row){
+  if(items===null)return section(title,h('p',{class:'miss'},'未讀'));
+  if(!items.length)return section(title,h('p',{class:'note'},'無'));
+  return section(title,items.map(x=>h('div',{class:'item'},row(x))));
+}
+const chip=c=>c?['［',c.label||c.kind||'標籤未讀',' ',c.text===null?text(null,c,'text'):c.text,'］']:null;
+const ability=a=>[h('b',{},text(a.name,a,'name')),a.level===null||/LV/.test((a.name||[]).join(''))?'':` LV${a.level}`,a.entries.map(e=>h('p',{},chip(e.chip),text(e.lines,e,'lines')))];
+const plain=a=>[h('b',{},text(a.name,a,'name')),h('p',{},text(a.description,a,'description'))];
+const skill=a=>[h('b',{},text(a.name,a,'name'),a.level?` LV${a.level}`:''),h('p',{},a.sp===null?'':`SP ${a.sp}　`,text(a.description,a,'description'))];
+
+const picture=(x,k,alt)=>x.images&&x.images[k]?h('img',{src:x.images[k],alt,loading:'lazy'}):null;
+const unreadMark=()=>h('b',{class:'miss'},'未讀');
+function nameCheck(n){
+  if(n===null)return section('全名',h('p',{class:'miss'},'未讀'));
+  return section('全名（總覽頁）',h('div',{class:'check'},[['mech','機體'],['pilot','駕駛員']].map(([k,t])=>h('figure',{},picture(n,k,`${t}名稱的裁圖`),h('small',{},t),n[k]===null?unreadMark():n[k].join('')))));
+}
+const tag=t=>h('figure',{class:t.applied_bonus?'bonus':''},picture(t,'text','標籤的裁圖'),t.text===null?unreadMark():t.text.join(''),h('small',{},t.applied_bonus===null?'標記未讀':t.applied_bonus?'套用加成（綠底與向上箭頭）':'沒有標記'));
+const series=x=>h('figure',{},picture(x,'logo','系列標誌的裁圖'),h('small',{},'標誌原文'),x.logo===null?unreadMark():x.logo.join(' / '),h('small',{},'LLM 轉換的中文（待確認）'),x.chinese===null?unreadMark():x.chinese);
+function combination(c){
+  if(c===null)return section('組合資訊',h('p',{class:'miss'},'未讀'));
+  const group=(title,items,draw)=>section(title,items.length?h('div',{class:'check'},items.map(draw)):h('p',{class:'note'},'無'));
+  const e=c.modifier_effects;
+  return [section('修正效果',e.state==='none'?h('p',{},'無'):[h('p',{class:'miss'},'有內容，但目前還不能判讀。'),h('div',{class:'check'},h('figure',{},picture(e,'section','修正效果區的裁圖')))]),
+    group('機體標籤',c.mech_tags,tag),group('駕駛員標籤',c.pilot_tags,tag),group('機體系列',c.mech_series,series),group('駕駛員系列',c.pilot_series,series)];
+}
+function head(u){
+  if(u.kind!=='player')return h('div',{class:'names'},h('span',{},'機體'),nameImg(u.mech,`機體名稱影像，種類 ${u.label}`),h('span',{},'駕駛員'),nameImg(u.pilot,'駕駛員名稱影像'));
+  return h('p',{class:'note'},`陣營標籤：${u.side||'未讀'}${u.faction?'':'（沒有判斷陣營）'}。我方資料只屬於這次出擊，不存入資料庫。`);
+}
+function body(u){
+  const d=u.detail,b=u.kind==='player'?u:u.brief;
+  return [
+    head(u),
+    nameCheck(d.names),
+    h('p',{},nearest(u)),
+    section('整體',stats([['總戰鬥力',d.total_power],['占用格數',u.size.join('×')]])),
+    condition(d.mech_condition,d.pilot_condition,b),
+    adapt(d.terrain_adaptability,null),
+    combination(d.combination),
+    h('div',{class:'two'},
+      params('機體參數',d.mech_parameters,{hp:'HP',en:'EN',movement:'移動力',attack:'攻擊力',defense:'防禦力',mobility:'機動力'}),
+      params('駕駛員參數',d.pilot_parameters,{ranged:'射擊',melee:'格鬥',awaken:'覺醒',defense:'守備',reaction:'反應',sp:'SP'})),
+    d.weapons===null?section('武裝',h('p',{class:'miss'},'未讀')):section(`武裝（${d.weapons.length}）`,h('p',{class:'note'},'射程圖：藍色是射程，黃色是選取的效果範圍，白點是使用地點。'),d.weapons.map(weapon)),
+    h('div',{class:'two'},list('機體能力',d.mech_abilities,ability),list('駕駛員能力',d.pilot_abilities,ability),
+      list('機體技能',d.mech_skills,skill),list('駕駛員技能',d.pilot_skills,skill),
+      list('裝置',d.mech_properties,plain),list('選用零件（OP）',d.optional_parts,plain))];
+}
+function open(i){
+  shown=(i+units.length)%units.length;
+  const u=units[shown],win=$('win');
+  const go=n=>()=>{open(shown+n);$(n<0?'prev':'next').focus()};
+  win.replaceChildren(
+    h('div',{class:'head'},token(u,'b',{class:'key'}),
+      h('div',{},h('h2',{id:'wtitle'},`${SIDE[u.kind]} ${u.label}，位置 ${at(u.pos)}`)),
+      h('div',{class:'acts'},h('button',{id:'prev',type:'button','aria-label':'上一台',onclick:go(-1)},'上一台'),h('button',{id:'next',type:'button','aria-label':'下一台',onclick:go(1)},'下一台'),h('button',{type:'button',onclick:()=>win.close()},'關閉'))),
+    h('div',{class:'body'},body(u)));
+  if(!win.open)win.showModal();
+  win.scrollTop=0;
+}
+$('win').addEventListener('click',e=>{if(e.target===$('win'))$('win').close()});
+$('win').addEventListener('close',()=>{const b=document.querySelector(`[data-unit="${shown}"]`);if(b)b.focus()});
+
+function drawMap(){
+  const board=$('board'),terrain=new Map(map.terrain.map(c=>[c.pos.join(),{t:c.terrains,s:c.source}])),gaps=new Map(map.missing.filter(m=>!m.unit).map(m=>[m.field,m.reason])),who=new Map(units.flatMap((u,i)=>covered(u).map(c=>[c.join(),i])));
+  board.style.gridTemplateColumns=`26px repeat(${map.columns},minmax(24px,1fr))`;
+  board.style.minWidth=`${27+25*map.columns}px`;
+  document.querySelector('.mapcol').style.setProperty('--ratio',(map.columns+1)/(map.rows+1));
+  const say=(x,y)=>{
+    const k=`${x},${y}`,t=terrain.get(k),u=units[who.get(k)];
+    $('read').textContent=`${at([x,y])}　${u?`${SIDE[u.kind]} ${u.label}　`:''}`+(t?`${terrainName(t.t)}，${t.s==='box'?'點空格讀到':'由單位頁藍框讀到（實驗）'}`:`地形未讀：${reason(gaps.get(`terrain ${at([x,y])}`)||'')||'沒有紀錄'}`);
+  };
+  board.append(h('div',{class:'rule'}));
+  for(let x=0;x<map.columns;x++)board.append(h('div',{class:'rule'},String(x)));
+  for(let y=0;y<map.rows;y++){
+    board.append(h('div',{class:'rule side'},String(y)));
+    for(let x=0;x<map.columns;x++){
+      const k=`${x},${y}`,t=terrain.get(k),i=who.get(k);
+      const cell=h('div',{class:`cell ${t?'':'unread'}`,onmouseenter:()=>say(x,y),onclick:()=>say(x,y)});
+      if(t)cell.style.background=ground(t.t);
+      if(i!==undefined&&units[i].pos.join()===k){
+        const u=units[i];
+        const tok=token(u,'button',{type:'button','data-unit':i,class:gapsOf(u).length?'gap':'','aria-label':`${SIDE[u.kind]} ${u.label}，位置 ${at(u.pos)}，開啟機體資訊`,onclick:()=>open(i),onfocus:()=>say(x,y)});
+        tok.style.width=`calc(${u.size[0]*100}% - 12%)`;
+        tok.style.height=`calc(${u.size[1]*100}% - 12%)`;
+        cell.append(tok);
+      }
+      board.append(cell);
+    }
+  }
+  $('read').textContent='把游標移到格子上，或點一下格子，這裡會顯示座標和地形。';
+}
+function drawTypes(){
+  const kinds=[...new Set(units.filter(u=>u.kind!=='player').map(u=>u.type))].sort((a,b)=>a-b);
+  $('kinds').textContent=`機體種類：${kinds.length} 種（敵方與友軍）`;
+  kinds.forEach(k=>{
+    const all=units.filter(u=>u.kind!=='player'&&u.type===k),u=all[0];
+    const b=h('button',{type:'button',class:'type','aria-pressed':'false',onclick:()=>{
+      picked=picked===k?null:k;
+      document.querySelectorAll('.type').forEach((e,i)=>e.setAttribute('aria-pressed',String(kinds[i]===picked)));
+      $('board').classList.toggle('dim',picked!==null);
+      document.querySelectorAll('[data-unit]').forEach(e=>{const v=units[+e.dataset.unit];e.classList.toggle('on',v.kind!=='player'&&v.type===picked)});
+    }},token(u,'b',{class:'key'}),nameImg(u.mech,`種類 ${u.label} 的機體名稱影像`),h('b',{},`${all.length} 台`),
+      h('small',{},`HP ${num(u.brief.hp)}，移動力 ${num(u.detail.mech_condition.movement)}，總戰鬥力 ${num(u.detail.total_power)}`));
+    $('types').append(b);
+  });
+}
+function drawNotes(){
+  const count=k=>units.filter(u=>u.kind===k).length,total=map.columns*map.rows,combos=new Map(),item=s=>h('li',{},s);
+  map.terrain.forEach(c=>{const k=c.terrains.join();combos.set(k,(combos.get(k)||0)+1)});
+  $('lead').textContent=`地圖 ${map.columns}×${map.rows}，${Object.keys(SIDE).filter(count).map(k=>`${SIDE[k]} ${count(k)} 台`).join('，')}。${total} 格中有 ${map.terrain.length} 格讀到地形：${[...combos].map(([k,n])=>`${terrainName(k.split(','))} ${n} 格`).join('，')||'無'}。`;
+  const swatch=k=>{const e=h('i',{class:'cell'});e.style.background=ground(k.split(','));return e};
+  const mark={enemy:['A','敵方，字母代表機體種類'],ally:['A','友軍，字母代表機體種類'],player:['1','我方，數字只是本頁編號']};
+  $('legend').append(...Object.keys(SIDE).filter(count).map(k=>h('span',{},h('b',{class:`tok ${k} key`},mark[k][0]),mark[k][1])),
+    ...[...combos.keys()].map(k=>h('span',{},swatch(k),terrainName(k.split(',')))),
+    h('span',{},h('i',{class:'cell unread'}),'地形未讀'));
+  const label=m=>{const u=m.unit&&units.find(v=>v.pos.join()===m.unit.join());return u?`${SIDE[u.kind]} ${u.label} ${at(u.pos)}`:m.unit?at(m.unit):'地圖'};
+  const missing=map.missing.map(m=>`${label(m)}：${m.field}，${reason(m.reason)}${m.frame_seq===null?'':`（幀 ${m.frame_seq}）`}`);
+  $('missing').append(...(missing.length?missing:['沒有缺漏']).map(item));
+  $('spellings').append(...(map.tag_spellings.length?map.tag_spellings.map(p=>p.join('、')):['沒有']).map(item));
+  $('source').append(...[`執行紀錄：${map.run}`,`關卡代號：${map.stage}`,`遊戲版本：${map.app_version}`,`程式版本：${map.code_version}`,'資料來自這次執行寫出的 survey_result.json，文字是執行當時的答案。',map.complete?'資料足夠，關卡資料會寫入資料庫。':'資料不足，關卡資料沒有寫入資料庫。','來源是「藍框」的地形屬於實驗性資料：一格可能還有其他地形。'].map(item));
+}
+fetch('survey.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(rows=>{
+  map=rows.find(r=>r.kind==='map');
+  let n=0;
+  units=rows.filter(r=>r.kind!=='map').map(u=>({...u,side:u.label,label:u.kind==='player'?String(++n):L(u.type)}));
+  drawMap();drawTypes();drawNotes();
+}).catch(e=>{$('read').textContent=`資料載入失敗（${e.message}）。請重新整理頁面。`});
+}
+</script>

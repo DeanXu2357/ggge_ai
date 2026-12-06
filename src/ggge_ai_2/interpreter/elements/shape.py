@@ -35,7 +35,9 @@ def edge_near(labels: np.ndarray, direction: int) -> np.ndarray:
     return cv2.dilate((labels == direction).astype(np.uint8), np.ones((size, size), np.uint8)) > 0
 
 
-def shape_score(image: np.ndarray, region: Region, name: str, margin: int) -> float:
+def shape_score(
+    image: np.ndarray, region: Region, name: str, margin: int | tuple[int, int]
+) -> float:
     """Return the largest share of the template edges that lie on a frame edge of the same direction."""
     labels = direction_edges(crop(image, region, margin))
     shape = template(name)
@@ -50,4 +52,4 @@ def shape_score(image: np.ndarray, region: Region, name: str, margin: int) -> fl
     if hits is None:
         return 0.0
     _, best, _, _ = cv2.minMaxLoc(hits)
-    return float(best) / np.count_nonzero(shape)
+    return float(best / np.count_nonzero(shape))

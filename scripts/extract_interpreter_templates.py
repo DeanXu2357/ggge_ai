@@ -8,7 +8,8 @@ the parts of the unit list button and the keys on the arc of the action wheel: t
 channel of one case.
 
 Unit detail summary: the title is the HSV value channel of one case. Each shape holds the
-direction edges that all cases share, and 0 elsewhere.
+direction edges that all cases share, and 0 elsewhere. The shapes of the three other unit
+detail tabs and of the overlay frame are made in the same way.
 """
 
 import json
@@ -20,6 +21,7 @@ import numpy as np
 
 from ggge_ai_2.interpreter.elements.fast_forward import FAST_FORWARD_GLYPH_REGION
 from ggge_ai_2.interpreter.elements.menu_key import MENU_GLYPH_REGION
+from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, overlay_frame_edges
 from ggge_ai_2.interpreter.elements.region import Region, crop, value
 from ggge_ai_2.interpreter.elements.round_button import ROUND_TEXT_REGION, RoundButton
 from ggge_ai_2.interpreter.elements.shape import SHAPE_DIRECTIONS, direction_edges
@@ -33,6 +35,10 @@ from ggge_ai_2.interpreter.elements.unit_list import (
 from ggge_ai_2.interpreter.elements.unit_detail import (
     BLOCK_REGIONS,
     BUTTON_REGIONS,
+    CARD_REGIONS,
+    ROSTER_REGIONS,
+    TAB_BAR_REGION,
+    TAB_LABEL_REGIONS,
     TITLE_REGION,
 )
 
@@ -61,6 +67,14 @@ UNIT_DETAIL_CASES = [f"map20261112-{index}" for index in range(35, 40)]
 # the score. The close button is a hexagon: it keeps the whole button except its label.
 UNIT_DETAIL_OUTLINE_BAND = 16
 UNIT_DETAIL_CLOSE_LABEL: Region = (0.4744, 0.8889, 0.5342, 0.9444)
+# The three other tabs with the close button in the middle, and one tab opened from the roster.
+UNIT_DETAIL_TAB_CASES = [
+    f"rec20261014-{index}" for index in (515, 518, 520, 521, 529, 532, 535, 585, 588, 593)
+]
+UNIT_DETAIL_ROSTER_CASES = ["rec20261014-547"]
+# The overlay frame keeps no edge of the content or of the bottom buttons, in frame pixels.
+OVERLAY_CONTENT = (300, 60, 2060, 1000)
+OVERLAY_BUTTONS = (940, 900, 1560, 1080)
 UNIT_LIST_CASES = {
     UnitListButton.OPEN: "map20261112-32",
     UnitListButton.CLOSED: "map20261112-31",
@@ -115,11 +129,34 @@ def main(labeled: Path, out: Path) -> None:
     unit_detail = [load(case) for case in UNIT_DETAIL_CASES]
     cv2.imwrite(str(out / "unit_detail_title.png"), value(crop(unit_detail[0], TITLE_REGION)))
     for name, region in {**BUTTON_REGIONS, **BLOCK_REGIONS}.items():
-        shape = _common_edges([direction_edges(crop(image, region)) for image in unit_detail])
         keep = _outline_mask(unit_detail[0], region, name)
-        cv2.imwrite(str(out / f"unit_detail_{name}.png"), np.where(keep, shape, 0).astype(np.uint8))
+        cv2.imwrite(str(out / f"unit_detail_{name}.png"), _shape(unit_detail, region, keep))
+    roster = [load(case) for case in UNIT_DETAIL_ROSTER_CASES]
+    tabs = [load(case) for case in UNIT_DETAIL_TAB_CASES] + roster
+    for name, region in {**CARD_REGIONS, "tab_bar": TAB_BAR_REGION}.items():
+        keep = _outline_mask(tabs[0], region, name)
+        cv2.imwrite(str(out / f"unit_detail_{name}.png"), _shape(tabs, region, keep))
+    for tab, region in TAB_LABEL_REGIONS.items():
+        keep = np.ones(crop(tabs[0], region).shape[:2], bool)
+        cv2.imwrite(str(out / f"unit_detail_tab_{tab.value}.png"), _shape(tabs, region, keep))
+    for name, region in ROSTER_REGIONS.items():
+        keep = _outline_mask(roster[0], region, name)
+        cv2.imwrite(str(out / f"unit_detail_{name}.png"), _shape(roster, region, keep))
+    keep = np.ones(tabs[0].shape[:2], bool)
+    for left, top, right, bottom in (OVERLAY_CONTENT, OVERLAY_BUTTONS):
+        keep[top:bottom, left:right] = False
+    edges = _common_edges(
+        [crop(overlay_frame_edges(image), OVERLAY_FRAME_REGION) for image in tabs]
+    )
+    overlay = np.where(crop(keep, OVERLAY_FRAME_REGION), edges, 0).astype(np.uint8)
+    cv2.imwrite(str(out / "overlay_frame.png"), overlay)
     for path in sorted(out.glob("*.png")):
         print(path.name, np.asarray(cv2.imread(str(path))).shape)
+
+
+def _shape(images: list[np.ndarray], region: Region, keep: np.ndarray) -> np.ndarray:
+    shape = _common_edges([direction_edges(crop(image, region)) for image in images])
+    return np.where(keep, shape, 0).astype(np.uint8)
 
 
 def _common_edges(labels: list[np.ndarray]) -> np.ndarray:

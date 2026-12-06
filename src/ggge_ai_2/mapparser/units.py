@@ -12,15 +12,12 @@ from ggge_ai_2.mapparser.contract import CellReading, Rect, ScreenPoint, UnitRea
 from ggge_ai_2.mapparser.lattice import Lattice, ridge
 from ggge_ai_2.mapparser.markers import enemy_move_range
 from ggge_ai_2.mapparser.rings import (
-    HIDDEN_SOLID_GAUGE_ON,
-    SOLID_GAUGE_ON,
-    solid_gauge,
     RING_DEPTH,
     Ring,
     RingImage,
-    band_share,
     clear_red,
     find_rings,
+    hidden_arc_matches,
     ring_image,
     sample,
 )
@@ -52,15 +49,13 @@ TOP_HIDDEN = 0.5
 TOP_ARC = 0.5
 SIDE_SHOWN = 0.4
 SIDE_CLEAR = 0.7
-# A unit that hides the grid lines also shows a part of its ring, for example beside an
-# attack preview (map20261026-40). A building hides the grid lines and shows no ring
-# (map20261112-3).
-HIDDEN_RING_ON = 0.25
-# A body in front hides the middle of a wide ring, and with it the grid line between the
-# columns of the ring. When that line shows, the two ring ends are two other objects, for
-# example grass and the head of a unit (map20261112-1, map20261112-3).
+# A body in front hides the middle of a wide ring, and with it the interior grid lines
+# of its footprint. When those grid lines show clearly, the ring ends belong to separate
+# objects or background wreckage rather than one large unit (map20261112-1, -3; run
+# 20261130-191119).
 MIDDLE_SPAN = np.linspace(-0.25, -0.02, 9)
 MIDDLE_LINE_OFF = 0.5
+INTERIOR_LINE_OFF = 0.75
 
 CHEVRON_PITCH = 114.0
 CHEVRON_SCALES = (0.8, 0.9, 1.0, 1.12, 1.25)
@@ -162,19 +157,18 @@ def read_units(
     # The panels have soft colored edges a few pixels past their rectangles.
     rings = ring_image(image, outside(image, rects, HUD_MARGIN))
     enemy = _enemy_selected(view, frame_cells - hud)
-    if enemy is not None:
+    tinted = enemy_move_range(view, frame_cells)
+    if tinted:
         # The move range of the selected enemy has the colors of the red rings, so a red
-        # ring inside it cannot be told from the tint.
+        # ring inside it cannot be told from the tint. Clear it even when a 2x2 or occluded
+        # selected enemy is not matched by the 1x1 red-circle detector.
         # Warning: other enemy units inside the range are not found by their rings.
-        tint = _cells_region(image.shape[:2], lattice, enemy_move_range(view, frame_cells))
-        rings = clear_red(rings, tint)
+        rings = clear_red(rings, _cells_region(image.shape[:2], lattice, tinted))
     lines = grid_lines(image)
     found = [
         ring
-        for ring in find_rings(rings, lattice, frame_cells)
+        for ring in find_rings(rings, lattice, view, frame_cells)
         if not _middle_shown(lattice, lines, visible, ring)
-        and (solid_gauge(rings.drawn, rings.visible, lattice, ring) or 1.0)
-        >= (HIDDEN_SOLID_GAUGE_ON if ring.hidden_middle else SOLID_GAUGE_ON)
     ]
     taken = {cell for ring in found for cell in ring.cells()}
     footprints = [_body(view, ring, taken) for ring in found]
@@ -194,7 +188,7 @@ def read_units(
         # of task B2.
         marks = _chevrons(white, kernels, pitch, lattice, visible)
         footprints.extend(_chevron_units(marks, footprints))
-    hidden = _hidden(lattice, lines, rings, visible, frame_cells - hud, footprints)
+    hidden = _hidden(lattice, lines, rings, view, visible, frame_cells - hud, footprints)
     footprints.extend(hidden.units)
     selected = _selected(view, footprints)
     units = tuple(
@@ -323,10 +317,19 @@ def _enemy_selected(view: TopView, cells: frozenset[ViewCell]) -> _Footprint | N
         return None
     center_x = sum(column for column, _ in tinted) / len(tinted)
     center_y = sum(row for _, row in tinted) / len(tinted)
+    # When the selected enemy sits near a viewport edge or HUD, part of its move-range
+    # diamond is clipped off-screen and the centroid shifts away from the unit, while the
+    # unit cell itself still touches multiple tinted neighbors.
     near = frozenset(
         cell
         for cell in cells - tinted
         if math.hypot(cell[0] - center_x, cell[1] - center_y) <= RANGE_CENTER_REACH
+        or sum(
+            1
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))
+            if (cell[0] + dx, cell[1] + dy) in tinted
+        )
+        >= 2
     )
     return _red_circle(view, glow, near, RED_CIRCLE_AT_CENTER)
 
@@ -457,14 +460,24 @@ def grid_lines(image: np.ndarray) -> GridLines:
 
 
 def _middle_shown(lattice: Lattice, lines: GridLines, visible: np.ndarray, ring: Ring) -> bool:
-    """Return True when a wide ring with a hidden middle shows the grid line in the middle."""
+    """Return True when a wide ring with a hidden middle shows interior grid lines."""
     if not ring.hidden_middle or ring.width < 2:
         return False
     rows = ring.pos[1] + ring.width + MIDDLE_SPAN
+    full_rows = np.linspace(ring.pos[1] + 0.1, ring.pos[1] + ring.width - 0.1, 15 * ring.width)
+    full_columns = np.linspace(ring.pos[0] + 0.1, ring.pos[0] + ring.width - 0.1, 15 * ring.width)
     for step in range(1, ring.width):
         column = np.full(len(MIDDLE_SPAN), float(ring.pos[0] + step))
         share = _line_share(lines.columns, visible, lattice, column, rows)
         if share is not None and share >= MIDDLE_LINE_OFF:
+            return True
+        col_full = np.full(len(full_rows), float(ring.pos[0] + step))
+        col_share = _line_share(lines.columns, visible, lattice, col_full, full_rows)
+        if col_share is not None and col_share >= INTERIOR_LINE_OFF:
+            return True
+        row_full = np.full(len(full_columns), float(ring.pos[1] + step))
+        row_share = _line_share(lines.rows, visible, lattice, full_columns, row_full)
+        if row_share is not None and row_share >= INTERIOR_LINE_OFF:
             return True
     return False
 
@@ -491,6 +504,7 @@ def _hidden(
     lattice: Lattice,
     lines: GridLines,
     rings: RingImage,
+    view: TopView,
     visible: np.ndarray,
     readable: frozenset[ViewCell],
     footprints: list[_Footprint],
@@ -516,7 +530,7 @@ def _hidden(
         if (column, row) in near:
             unreadable.add((column, row))
             continue
-        if band_share(rings, lattice, (column, row), 1) < HIDDEN_RING_ON:
+        if not hidden_arc_matches(view, (column, row)):
             continue
         unit = _Footprint.square((column, row), 1)
         units.append(unit)

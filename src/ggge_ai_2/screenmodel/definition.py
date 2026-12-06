@@ -3,7 +3,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelScreen, SeenElement
+from ggge_ai_2.screenmodel.contract import (
+    MapRequest,
+    ModelElement,
+    ModelReadingBlock,
+    ModelScreen,
+    ScrollStructure,
+    SeenElement,
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +35,8 @@ class ScreenDefinition:
     auto: bool = False
     unit_list: bool = False
     map: MapRequest | None = None
+    reading_blocks: frozenset[ModelReadingBlock] = frozenset()
+    scroll: ScrollStructure | None = None
 
     def matches(self, elements: Sequence[SeenElement]) -> bool:
         return all(any(need.met_by(seen) for seen in elements) for need in self.needs)

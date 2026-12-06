@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
@@ -16,6 +16,7 @@ from ggge_ai_2.mapgeom.contract import (
     MapUnit,
     NameMask,
     Side,
+    TapMark,
     UnitId,
     View,
     ViewUnit,
@@ -55,7 +56,71 @@ class StitchMapGeometry:
         group = _output_group(views)
         if group is None:
             return None
-        return _judgment(views, group, len(views) - 1)
+        last = len(views) - 1
+        newest_first = sorted(group.members, reverse=True)
+        by_place: dict[MapCell, dict[Shift, Counter[CellContent]]] = {}
+        reach: set[MapCell] = set()
+        for member, shift in group.members.items():
+            dx, dy = shift
+            for (x, y), seen in views[member].cells.items():
+                cell = (x + dx, y + dy)
+                reach.add(cell)
+                if seen is not CellSeen.UNREADABLE:
+                    by_place.setdefault(cell, {}).setdefault(shift, Counter())[_CONTENT[seen]] += 1
+        left, top, right, bottom = _extent(reach)
+
+        def to_map(cell: tuple[int, int], shift: Shift) -> MapCell:
+            return (cell[0] + shift[0] - left, cell[1] + shift[1] - top)
+
+        # Collapse votes per camera shift first so stationary frames while tapping units
+        # cannot outweigh observations from other camera positions.
+        cells: dict[MapCell, CellContent] = {}
+        for cell, places in by_place.items():
+            votes = Counter(
+                verdict for count in places.values() if (verdict := _settled(count)) is not None
+            )
+            if (content := _settled(votes)) is not None:
+                cells[to_map(cell, (0, 0))] = content
+        # A chevron or a panel shows a real unit, so it outweighs the votes: a view misses a
+        # unit on the edge of the frame and reads its cells as empty.
+        for member, shift in group.members.items():
+            for unit in views[member].units:
+                if unit.controllable is True or unit.brief is not None:
+                    x, y = unit.pos
+                    width, height = unit.size
+                    for cell in ((x + i, y + j) for i in range(width) for j in range(height)):
+                        cells[to_map(cell, shift)] = CellContent.OCCUPIED
+        # The mark shows only on a cell without a unit, so it outweighs every vote: a false
+        # unit detection reads its cell as occupied in each view.
+        for member, shift in group.members.items():
+            mark = views[member].tap_mark
+            # A planner can give a view the mark of another view of the same camera place, on
+            # a cell that the view does not show.
+            if mark is not None and mark.cell in views[member].cells:
+                cells[to_map(mark.cell, shift)] = CellContent.EMPTY
+        width, height = right - left + 1, bottom - top + 1
+        uncertain = frozenset(
+            (x, y) for x in range(width) for y in range(height) if (x, y) not in cells
+        )
+        borders = {side for member in group.members for side in views[member].borders}
+        unit_cells, units = _units(views, group, newest_first, cells, to_map)
+        current = (
+            frozenset(to_map(cell, group.members[last]) for cell in views[last].cells)
+            if last in group.members
+            else None
+        )
+        return MapJudgment(
+            stage=next((views[m].stage for m in newest_first if views[m].stage is not None), None),
+            turn=next((views[m].turn for m in newest_first if views[m].turn is not None), None),
+            phase=next((views[m].phase for m in newest_first if views[m].phase is not None), None),
+            columns=Axis(width, Side.LEFT in borders, Side.RIGHT in borders),
+            rows=Axis(height, Side.TOP in borders, Side.BOTTOM in borders),
+            cells=cells,
+            uncertain=uncertain,
+            unit_cells=unit_cells,
+            units=units,
+            current=current,
+        )
 
     def placement(self, views: Sequence[View]) -> dict[int, Shift]:
         """Return the shift from view cells to map cells of each view in the group that
@@ -70,6 +135,30 @@ class StitchMapGeometry:
         }
         left, top, _right, _bottom = _extent(reach)
         return {member: (dx - left, dy - top) for member, (dx, dy) in group.members.items()}
+
+    def locate(self, judgment: MapJudgment, view: View, marked: MapCell | None) -> Shift | None:
+        if not judgment.complete():
+            raise ValueError("locate needs a finished map")
+        if not view.cells:
+            return None
+        whole = _map_view(judgment)
+        if marked is not None and view.tap_mark is not None:
+            whole = replace(whole, tap_mark=TapMark(marked, view.tap_mark.tap))
+        return _join((whole, view), _Group({0: (0, 0)}), 0, _Group({1: (0, 0)}), 1)
+
+
+def _map_view(judgment: MapJudgment) -> View:
+    """Return the finished map as one view, so that the rules of a join apply to it."""
+    seen = {content: cell_seen for cell_seen, content in _CONTENT.items()}
+    return View(
+        judgment.stage,
+        judgment.turn,
+        judgment.phase,
+        {cell: seen[content] for cell, content in judgment.cells.items()},
+        frozenset(Side),
+        (),
+        None,
+    )
 
 
 def _output_group(views: Sequence[View]) -> _Group | None:
@@ -291,49 +380,11 @@ def same_name(a: NameMask | None, b: NameMask | None) -> bool:
     return float(best) >= SAME_NAME
 
 
-def _judgment(views: Sequence[View], group: _Group, last: int) -> MapJudgment:
-    newest_first = sorted(group.members, reverse=True)
-    votes: dict[MapCell, Counter[CellContent]] = {}
-    reach: set[MapCell] = set()
-    for member, (dx, dy) in group.members.items():
-        for (x, y), seen in views[member].cells.items():
-            cell = (x + dx, y + dy)
-            reach.add(cell)
-            if seen is not CellSeen.UNREADABLE:
-                votes.setdefault(cell, Counter())[_CONTENT[seen]] += 1
-    left, top, right, bottom = _extent(reach)
-
-    def to_map(cell: tuple[int, int], shift: Shift) -> MapCell:
-        return (cell[0] + shift[0] - left, cell[1] + shift[1] - top)
-
-    cells: dict[MapCell, CellContent] = {}
-    for cell, count in votes.items():
-        content, agreed = count.most_common(1)[0]
-        if agreed / count.total() >= CELL_AGREEMENT:
-            cells[to_map(cell, (0, 0))] = content
-    width, height = right - left + 1, bottom - top + 1
-    uncertain = frozenset(
-        (x, y) for x in range(width) for y in range(height) if (x, y) not in cells
-    )
-    borders = {side for member in group.members for side in views[member].borders}
-    unit_cells, units = _units(views, group, newest_first, cells, to_map)
-    current = (
-        frozenset(to_map(cell, group.members[last]) for cell in views[last].cells)
-        if last in group.members
-        else None
-    )
-    return MapJudgment(
-        stage=next((views[m].stage for m in newest_first if views[m].stage is not None), None),
-        turn=next((views[m].turn for m in newest_first if views[m].turn is not None), None),
-        phase=next((views[m].phase for m in newest_first if views[m].phase is not None), None),
-        columns=Axis(width, Side.LEFT in borders, Side.RIGHT in borders),
-        rows=Axis(height, Side.TOP in borders, Side.BOTTOM in borders),
-        cells=cells,
-        uncertain=uncertain,
-        unit_cells=unit_cells,
-        units=units,
-        current=current,
-    )
+def _settled(count: Counter[CellContent]) -> CellContent | None:
+    if not count:
+        return None
+    content, agreed = count.most_common(1)[0]
+    return content if agreed / count.total() >= CELL_AGREEMENT else None
 
 
 @dataclass(frozen=True)
@@ -386,7 +437,9 @@ def _units(
             controllable=next(
                 (s.unit.controllable for s in cluster if s.unit.controllable is not None), None
             ),
-            faction=next((s.unit.faction for s in cluster if s.unit.faction is not None), None),
+            attackable=next(
+                (s.unit.attackable for s in cluster if s.unit.attackable is not None), None
+            ),
             brief=next((s.unit.brief for s in cluster if s.unit.brief is not None), None),
         )
     return unit_cells, units

@@ -43,6 +43,12 @@ class Screen(StrEnum):
     BATTLE_CLEAR_VIEW = "battle_clear_view"
     MAP_PASSING = "map_passing"
     UNIT_DETAIL_SUMMARY = "unit_detail_summary"
+    UNIT_DETAIL_STATE = "unit_detail_state"
+    UNIT_DETAIL_ACTION = "unit_detail_action"
+    UNIT_DETAIL_ABILITY = "unit_detail_ability"
+    UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
+    WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
+    MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
 
 
 class Phase(StrEnum):
@@ -149,7 +155,7 @@ class SeenUnitPanel:
 
 
 class SeenTerrain(StrEnum):
-    AIR = "air"
+    ATMOSPHERIC = "atmospheric"
     GROUND = "ground"
     SPACE = "space"
     SURFACE = "surface"
@@ -187,6 +193,425 @@ class SeenMap:
     tap_mark: SeenTapMark | None
 
 
+class SeenParameterKind(StrEnum):
+    # No mark: the number has no bonus.
+    TOTAL = "total"
+    # The ▲ mark: the total with the bonus.
+    RAISED_TOTAL = "raised_total"
+    # The + mark: the bonus only.
+    BONUS = "bonus"
+
+
+# The tabs of the unit detail show a number with a bonus in turn as the total and as the
+# bonus. 'kind' tells which one the frame shows.
+@dataclass(frozen=True)
+class SeenParameter:
+    value: int
+    kind: SeenParameterKind
+
+
+@dataclass(frozen=True)
+class SeenMechCondition:
+    level: int | None
+    hp: int | None
+    en: int | None
+    movement: int | None
+    power: int | None
+
+
+@dataclass(frozen=True)
+class SeenPilotCondition:
+    level: int | None
+    sp: int | None
+    mp: int | None
+    mp_max: int | None
+    state: SeenPilotState | None
+    damage: int | None
+    power: int | None
+    support_attack: int | None
+    support_defense: int | None
+    chance_step: int | None
+
+
+@dataclass(frozen=True)
+class SeenMechParameters:
+    level: int | None
+    hp: SeenParameter | None
+    en: SeenParameter | None
+    movement: SeenParameter | None
+    attack: SeenParameter | None
+    defense: SeenParameter | None
+    mobility: SeenParameter | None
+
+
+@dataclass(frozen=True)
+class SeenPilotParameters:
+    level: int | None
+    ranged: SeenParameter | None
+    melee: SeenParameter | None
+    awaken: SeenParameter | None
+    defense: SeenParameter | None
+    reaction: SeenParameter | None
+    sp: SeenParameter | None
+
+
+class SeenListSection(StrEnum):
+    WEAPONS = "weapons"
+    MECH_SKILLS = "mech_skills"
+    PILOT_SKILLS = "pilot_skills"
+
+
+class SeenCut(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
+@dataclass(frozen=True)
+class SeenListHeader:
+    # None when the frame cuts the header and shows neither its icon nor its word.
+    section: SeenListSection | None
+    top: int
+    cut: SeenCut | None = None
+
+
+# A crop of the frame with text for the LLM. Equality is identity.
+@dataclass(frozen=True, eq=False)
+class SeenText:
+    image: np.ndarray
+    # True when the crop shows only '無'.
+    none: bool = False
+
+
+@dataclass(frozen=True)
+class SeenWeaponCard:
+    top: int
+    bottom: int
+    range: str | None
+    power: int | None
+    en: int | None
+    # A cut card carries no values.
+    cut: SeenCut | None = None
+
+
+@dataclass(frozen=True)
+class SeenSkillCard:
+    top: int
+    bottom: int
+    level: int | None
+    sp: int | None
+    name: SeenText
+    description: SeenText
+    cut: SeenCut | None = None
+
+
+# The '無' that a section shows when it has no card.
+@dataclass(frozen=True)
+class SeenEmptyMark:
+    top: int
+    bottom: int
+
+
+# One section slice visible in a single scroll frame. 'section' and 'header_top' are None
+# for items sitting above the first visible header.
+@dataclass(frozen=True)
+class SeenSectionSlice[Section: StrEnum, Item]:
+    section: Section | None
+    header_top: int | None
+    items: tuple[Item, ...]
+
+
+# The list of the '武裝、技能' tab as one frame shows it. Equality is identity: the view is an
+# image.
+@dataclass(frozen=True, eq=False)
+class SeenWeaponSkillList:
+    # Every item that the frame shows, from the top of the list area to its bottom.
+    items: tuple[SeenListHeader | SeenWeaponCard | SeenSkillCard | SeenEmptyMark, ...]
+    view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[SeenListHeader, ...]:
+        return tuple(item for item in self.items if isinstance(item, SeenListHeader))
+
+    @property
+    def weapons(self) -> tuple[SeenWeaponCard, ...]:
+        return tuple(item for item in self.items if isinstance(item, SeenWeaponCard))
+
+    @property
+    def skills(self) -> tuple[SeenSkillCard, ...]:
+        return tuple(item for item in self.items if isinstance(item, SeenSkillCard))
+
+    @property
+    def empty(self) -> tuple[SeenEmptyMark, ...]:
+        return tuple(item for item in self.items if isinstance(item, SeenEmptyMark))
+
+
+class SeenWeaponCategory(StrEnum):
+    RANGED = "射擊"
+    MELEE = "格鬥"
+    AWAKEN = "覺醒"
+
+
+class SeenDamageType(StrEnum):
+    BEAM = "光束"
+    PHYSICAL = "物理"
+    SPECIAL = "特殊"
+
+
+class SeenGridMark(StrEnum):
+    RANGE = "range"
+    EFFECT = "effect"
+    USE = "use"
+    SELECT = "select"
+    MOVE = "move"
+
+
+@dataclass(frozen=True)
+class SeenRangeGrid:
+    size: int
+    cells: Mapping[tuple[int, int], frozenset[SeenGridMark]]
+    origin: tuple[int, int] | None
+
+
+@dataclass(frozen=True)
+class SeenWeaponInfo:
+    level: int | None
+    ex: bool
+    categories: frozenset[SeenWeaponCategory] | None
+    range: str | None
+    power: int | None
+    en: int | None
+    hit: int | None
+    critical: int | None
+    ammo: int | None
+    damage_types: frozenset[SeenDamageType] | None
+    target: str | None
+    grid: SeenRangeGrid | None
+    name: SeenText
+    effect: SeenText
+    core: SeenText | None
+    limit: SeenText | None
+
+
+class SeenAbilitySection(StrEnum):
+    MECH_ABILITIES = "mech_abilities"
+    PILOT_ABILITIES = "pilot_abilities"
+    OPTIONAL_PARTS = "optional_parts"
+
+
+@dataclass(frozen=True)
+class SeenAbilityHeader:
+    section: SeenAbilitySection
+    top: int
+
+
+class SeenChipKind(StrEnum):
+    TAG = "tag"
+    SERIES = "series"
+
+
+@dataclass(frozen=True)
+class SeenAbilityChip:
+    kind: SeenChipKind | None
+    image: SeenText
+
+
+@dataclass(frozen=True)
+class SeenAbilityTitle:
+    top: int
+    bottom: int
+    level: int | None
+    group: bool
+    name: SeenText
+
+
+@dataclass(frozen=True)
+class SeenAbilityPanel:
+    top: int
+    bottom: int
+    chip: SeenAbilityChip | None
+    lines: SeenText
+
+
+# Equality is identity: the icon is an image.
+@dataclass(frozen=True, eq=False)
+class SeenAbilityIcon:
+    top: int
+    bottom: int
+    image: np.ndarray
+
+
+# The list of the '能力、OP' tab as one frame shows it. Equality is identity: the view is an
+# image.
+@dataclass(frozen=True, eq=False)
+class SeenAbilityList:
+    slices: tuple[
+        SeenSectionSlice[SeenAbilitySection, SeenAbilityTitle | SeenAbilityPanel | SeenAbilityIcon],
+        ...,
+    ]
+    none: tuple[SeenAbilitySection, ...]
+    view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[SeenAbilityHeader, ...]:
+        return tuple(
+            SeenAbilityHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def titles(self) -> tuple[SeenAbilityTitle, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenAbilityTitle)
+        )
+
+    @property
+    def panels(self) -> tuple[SeenAbilityPanel, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenAbilityPanel)
+        )
+
+    @property
+    def icons(self) -> tuple[SeenAbilityIcon, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenAbilityIcon)
+        )
+
+
+# Equality is identity: the icon is an image.
+@dataclass(frozen=True, eq=False)
+class SeenMechPropertyRow:
+    top: int
+    bottom: int
+    icon: np.ndarray
+    name: SeenText
+    description: SeenText
+
+
+@dataclass(frozen=True)
+class SeenMechPropertyList:
+    rows: tuple[SeenMechPropertyRow, ...]
+    cut: bool
+
+
+class SeenCombinationSection(StrEnum):
+    MODIFIER_EFFECTS = "modifier_effects"
+    MECH_TAGS = "mech_tags"
+    PILOT_TAGS = "pilot_tags"
+    MECH_SERIES = "mech_series"
+    PILOT_SERIES = "pilot_series"
+    MECH_PROPERTIES = "mech_properties"
+
+
+@dataclass(frozen=True)
+class SeenCombinationHeader:
+    section: SeenCombinationSection
+    top: int
+
+
+@dataclass(frozen=True)
+class SeenCombinationTag:
+    top: int
+    # 0 is the left column.
+    column: int
+    text: SeenText
+    # The green background with the up arrow. None when the mark is unread.
+    applied_bonus: bool | None
+
+
+@dataclass(frozen=True)
+class SeenCombinationSeries:
+    top: int
+    column: int
+    logo: SeenText
+
+
+class SeenModifierEffectState(StrEnum):
+    # The section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+# Equality is identity: the section is an image.
+@dataclass(frozen=True, eq=False)
+class SeenModifierEffects:
+    state: SeenModifierEffectState
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class SeenCombinationInfo:
+    # Only the elements that the frame shows whole, grouped by visible header.
+    slices: tuple[
+        SeenSectionSlice[SeenCombinationSection, SeenCombinationTag | SeenCombinationSeries], ...
+    ]
+    # None when the section is unread.
+    modifier_effects: SeenModifierEffects | None
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+    # True when the frame reading is unreliable and should not be adopted.
+    low_confidence: bool = False
+
+    @property
+    def headers(self) -> tuple[SeenCombinationHeader, ...]:
+        return tuple(
+            SeenCombinationHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def tags(self) -> tuple[SeenCombinationTag, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenCombinationTag)
+        )
+
+    @property
+    def series(self) -> tuple[SeenCombinationSeries, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, SeenCombinationSeries)
+        )
+
+
+@dataclass(frozen=True)
+class SeenUnitNames:
+    # The full names on the summary page.
+    mech: SeenText
+    pilot: SeenText
+
+
+@dataclass(frozen=True)
+class SeenTerrainAdaptability:
+    # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
+    grades: Mapping[SeenTerrain, int | None]
+    # The terrain inside the blue frame, where the unit is now.
+    current: SeenTerrain | None
+
+
+class SeenFactionLabel(StrEnum):
+    PLAYER = "我軍"
+    ENEMY = "敵軍"
+
+
+@dataclass(frozen=True)
+class SeenUnitDetail:
+    total_power: int | None = None
+    mech_condition: SeenMechCondition | None = None
+    pilot_condition: SeenPilotCondition | None = None
+    mech_parameters: SeenMechParameters | None = None
+    pilot_parameters: SeenPilotParameters | None = None
+    weapon_skill_list: SeenWeaponSkillList | None = None
+    weapon_info: SeenWeaponInfo | None = None
+    ability_list: SeenAbilityList | None = None
+    mech_property_list: SeenMechPropertyList | None = None
+    mech_property_slot: bool | None = None
+    terrain_adaptability: SeenTerrainAdaptability | None = None
+    # None also when the label is neither '我軍' nor '敵軍'.
+    faction_label: SeenFactionLabel | None = None
+    combination_info: SeenCombinationInfo | None = None
+    unit_names: SeenUnitNames | None = None
+
+
 @dataclass(frozen=True)
 class Situation:
     frame_seq: int
@@ -196,6 +621,7 @@ class Situation:
     unit_list: UnitList | None = None
     turn: int | None = None
     map: SeenMap | None = None
+    unit_detail: SeenUnitDetail | None = None
 
 
 class Interpreter(Protocol):

@@ -49,6 +49,12 @@
   **武裝、技能**(機體武裝＋機體/駕駛員技能，**顯示持有≠可用**、限制武裝不顯示剩餘次數)／
   **能力、OP**(能力＋選擇性零件，**數值影響已反映左欄**)。詳見 unit_detail_combined
   fixture 與 memory `llm-perception-unit-info`。
+- In the '組合資訊' tab, a tag of our unit can have a green background and
+  an up arrow. This mark means that the effect of the support crew is
+  active on the unit. The passive effect of a support crew applies to the
+  units of its squad with specified tags. Each unit of the squad can use
+  the active skill of the support crew, also when the passive effect is
+  not active. Source: the user, 2026-12-01.
 
 ## 3. 底部頭像列：攻擊順序＋命中率
 

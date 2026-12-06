@@ -30,7 +30,7 @@ from types import FrameType
 import anthropic
 
 from ggge_ai_2.actuator.adb import AdbActuator
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
+from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
 from ggge_ai_2.agent.runlog import RunLog
@@ -45,14 +45,19 @@ from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
 from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
+from ggge_ai_2.unitdetailparser.unmatched import UnmatchedFrameSaver
+from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.adb import AdbScreencapStream
+from ggge_ai_2.textreader.config import load_text_reader
 from ggge_ai_2.stream.contract import Stream
 from ggge_ai_2.stream.kept import KeptStream
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import Outcome, UiScreen, UiState
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.stages import load_chart
 
 SCREEN = (2340, 1080)
 PACKAGE = "com.bandainamcoent.gget_WW"
@@ -99,6 +104,12 @@ def parse_args() -> argparse.Namespace:
         "--auto-checked",
         action="store_true",
         help="start on the overview of a stage in progress; AUTO was turned off by hand",
+    )
+    parser.add_argument(
+        "--text-reader",
+        type=Path,
+        default=Path("config/text_reader.yaml"),
+        help="the local LLM that reads the weapon and skill text of the survey",
     )
     parser.add_argument(
         "--resurvey",
@@ -180,14 +191,21 @@ def main() -> int:
     args = parse_args()
     with args.stages.open(encoding="utf-8") as stages_file:
         raw_stages = json.load(stages_file)
-    uisim = StageUiSim(load_stages(args.stages))
+    uisim = ChartUiSim(load_chart(args.stages))
     client = anthropic.Anthropic()
     if client.api_key is None:
         print("ANTHROPIC_API_KEY is not set.", file=sys.stderr)
         return 2
+    run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
+    runlog = RunLog(run_dir)
     interpreter = PowerSaveCueInterpreter(
         LoggedInterpreter(
-            ElementFirstInterpreter(DETECTORS, DefinitionScreenModel(), OpenCvMapParser())
+            ElementFirstInterpreter(
+                DETECTORS,
+                DefinitionScreenModel(load_definitions(SCREENS)),
+                OpenCvMapParser(),
+                UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
+            )
         )
     )
     # Warning: the AUTO and unit list cues serve only the LLM interpreter. Remove them
@@ -204,12 +222,17 @@ def main() -> int:
             store,
             args.stage,
             *versions,
+            run_dir.name,
             args.resurvey,
             StitchMapGeometry(),
             Random(seed),
             args.auto_checked,
+            load_text_reader(args.text_reader),
+            run_dir,
         )
         return play(
+            run_dir,
+            runlog,
             args.serial,
             interpreter,
             fallback,
@@ -222,22 +245,23 @@ def main() -> int:
 
 
 def play(
+    run_dir: Path,
+    runlog: RunLog,
     serial: str,
     interpreter: Interpreter,
     fallback: Interpreter,
-    uisim: StageUiSim,
+    uisim: ChartUiSim,
     survey: StageSurvey,
     seed: int,
     trace_plans: bool,
     keep_frames: bool,
 ) -> int:
-    run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir.mkdir(parents=True)
     configure_logging(run_dir)
     if trace_plans:
         logging.getLogger("ggge_ai_2.agent.trace").setLevel(logging.DEBUG)
     stop = Event()
     stop_on_interrupt(stop)
+    search = BfsUiSearch(uisim)
     logging.getLogger(__name__).info(
         "stage",
         extra={
@@ -258,15 +282,16 @@ def play(
             interpreter=interpreter,
             fallback=fallback,
             uisim=uisim,
-            plan_controller=StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, SCREEN, survey),
+            plan_controller=StagePlanController(
+                UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey
+            ),
             belief=Belief(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
                 ui_basis=UiBasis(UiSource.ASSUMED),
                 domain=NullDomain(),
-                as_of=None,
             ),
             stop=stop,
-            runlog=RunLog(run_dir),
+            runlog=runlog,
         )
         clear = run_phase(agent)
         print(f"phase 1 (to {UiScreen.DROP_REWARD_RESULT}): {clear}")
@@ -274,7 +299,9 @@ def play(
         if clear is RunResult.DONE:
             agent = replace(
                 agent,
-                plan_controller=StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, SCREEN),
+                plan_controller=StagePlanController(
+                    UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN
+                ),
                 belief=agent.belief,
                 stop=agent.stop,
             )

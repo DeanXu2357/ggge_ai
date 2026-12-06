@@ -10,6 +10,11 @@ from tests.ggge_ai_2.dataset import Case, cases, load_image
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.unit.mapparser.test_lattice import GRID_CASES, NO_GRID_CASES
 
+GRID_PARAMS = [
+    pytest.param(case, id=case.id, marks=pytest.mark.xdist_group(f"units-{case.id}"))
+    for case in GRID_CASES
+]
+
 
 def _read(case: Case) -> tuple[tuple[UnitReading, ...], dict[ViewCell, CellReading]] | None:
     return _read_id(case.id)
@@ -46,7 +51,7 @@ def test_reads_no_unit_where_the_frame_shows_no_grid(case: Case) -> None:
     assert reading is None or reading[0] == ()
 
 
-@pytest.mark.parametrize("case", GRID_CASES, ids=[case.id for case in GRID_CASES])
+@pytest.mark.parametrize("case", GRID_PARAMS)
 def test_reads_every_frame_cell(case: Case) -> None:
     image = load_image(case)
     lattice = read_lattice(image)
@@ -65,14 +70,14 @@ def test_reads_every_frame_cell(case: Case) -> None:
     )
 
 
-@pytest.mark.parametrize("case", GRID_CASES, ids=[case.id for case in GRID_CASES])
+@pytest.mark.parametrize("case", GRID_PARAMS)
 def test_footprints_do_not_overlap(case: Case) -> None:
     footprints = [_footprint(unit) for unit in _units(case)]
 
     assert sum(len(footprint) for footprint in footprints) == len(set().union(*footprints))
 
 
-@pytest.mark.parametrize("case", GRID_CASES, ids=[case.id for case in GRID_CASES])
+@pytest.mark.parametrize("case", GRID_PARAMS)
 def test_occupied_cells_are_the_readable_footprint_cells(case: Case) -> None:
     reading = _read(case)
     assert reading is not None

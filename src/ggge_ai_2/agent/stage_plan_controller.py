@@ -3,26 +3,43 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from random import Random
 
-from ggge_ai_2.agent.belief import Belief, UiSource
-from ggge_ai_2.agent.contract import Evidence, Plan, Step
+from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPlan,
     PassingWaitPlan,
     PowerSaveLockPlan,
     TapToContinuePlan,
 )
-from ggge_ai_2.agent.stage_survey import differences, stage_data
-from ggge_ai_2.agent.ui_steps import first_move, operation_step
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.skill_texts import (
+    unit_abilities,
+    unit_combinations,
+    unit_lists,
+    unit_names,
+)
+from ggge_ai_2.agent.stage_survey import UnitData, sortie_units, stage_data
+from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
+from ggge_ai_2.agent.survey_check import missing_data, tag_spellings
+from ggge_ai_2.agent.survey_result import SurveyResult, write_result
+from ggge_ai_2.agent.ui_steps import any_operation, operation_step
+from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
-from ggge_ai_2.planner.map_sync import MapSyncPlanner
-from ggge_ai_2.stagedata.contract import StageData, StageStore
+from ggge_ai_2.planner.map_sync import MapSyncFactory, MapSyncPlanner
+from ggge_ai_2.stagedata.contract import StageStore
+from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
+from ggge_ai_2.textreader.contract import TextReader
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
 
 log = logging.getLogger(__name__)
+
+# The text and icon crops of the unit lists, under the run directory.
+CROPS = Path("crops")
 
 GREEDY_BUTTONS: Mapping[UiScreen, str] = {
     UiScreen.BATTLE_INFO_PREVIEW: "battle_info_preview__tap_next",
@@ -59,18 +76,26 @@ class StageSurvey:
     stage: str
     app_version: str
     code_version: str
+    # The name of the run directory. The store keeps the data of each run.
+    run_id: str
     resurvey: bool
     geometry: MapGeometry
     rng: Random
     # Warning: only for a run that starts on the overview of a stage in progress. The
     # caller checked by hand that AUTO is off and that no unit moved.
     auto_checked: bool = False
+    # The reader of the weapon and skill text. None leaves the texts None.
+    text_reader: TextReader | None = None
+    # The run directory that keeps the text crops. None keeps no crop.
+    run_dir: Path | None = None
+    map_sync: MapSyncFactory = MapSyncPlanner
 
 
 @dataclass(frozen=True)
 class StagePlan:
     goal: UiScreen
     uisim: UiSim
+    search: UiSearch
     screen: tuple[int, int]
     auto_off: AutoOffPlan
     tap_to_continue: TapToContinuePlan
@@ -78,72 +103,78 @@ class StagePlan:
     power_save: PowerSaveLockPlan = PowerSaveLockPlan()
     passing_wait: PassingWaitPlan = PassingWaitPlan()
     entry: StageEntry = StageEntry.PASSED
-    survey: MapSyncPlanner | None = None
+    survey: MapSyncPlan | None = None
 
-    def still_valid(self, belief: Belief, evidence: Evidence) -> bool:
+    def still_valid(self, belief: Belief) -> bool:
+        if self._generic(belief) is not None:
+            return True
         if self.auto_off.awaiting_confirmation(belief):
             return False
         if self.survey is not None:
-            return self.survey.still_valid(belief, evidence)
-        if self._generic(belief, evidence) is not None:
-            return True
-        if belief.ui.screen in ENTRY_HOLDS[self.entry]:
+            return self.survey.still_valid(belief)
+        if belief.ui is None or belief.ui.screen in ENTRY_HOLDS[self.entry]:
             return False
         return self._operation(belief) is not None
 
-    def next(self, belief: Belief, evidence: Evidence) -> Step:
-        generic = self._generic(belief, evidence)
+    def next(self, belief: Belief) -> Step:
+        generic = self._generic(belief)
         if generic is not None:
-            return generic.next(belief, evidence)
+            return generic.next(belief)
         if self.survey is not None:
-            return self.survey.next(belief, evidence)
+            return self.survey.next(belief)
         operation = self._operation(belief)
         assert operation is not None, "the main loop takes a step only from a valid plan"
         return operation_step(operation, belief, self.uisim, self.screen)
 
-    def _generic(self, belief: Belief, evidence: Evidence) -> Plan | None:
+    def _generic(self, belief: Belief) -> Plan | None:
         order: tuple[Plan, ...] = (
             self.power_save,
             self.passing_wait,
             self.tap_to_continue,
             self.auto_off,
         )
-        return next((plan for plan in order if plan.still_valid(belief, evidence)), None)
+        return next((plan for plan in order if plan.still_valid(belief)), None)
 
     def _operation(self, belief: Belief) -> Operation | None:
+        if belief.ui is None:
+            return None
         screen = belief.ui.screen
         if self.fallback and screen is not UiScreen.SELECT_WEAPON_IN_BATTLE:
             return None
         if screen in GREEDY_BUTTONS:
             operations = {
-                operation.name: operation for operation in self.uisim.successors(belief.ui)
+                operation.name: operation
+                for operation in self.uisim.successors(belief.ui, screen_history(belief))
             }
             if self.fallback:
                 return operations.get(FALLBACK_WEAPON_BUTTON)
             return operations.get(GREEDY_BUTTONS[screen])
-        if screen is self.goal:
-            return None
-        move = first_move(self.uisim, belief.ui, self.goal)
-        return None if move is None else move[0]
+        match self.search.first_move(belief.ui, screen_history(belief), self.goal, any_operation):
+            case UiMove(operation):
+                return operation
+            case AlreadyAtGoal():
+                return None
+            case Unreachable():
+                raise UnreachableGoal(belief, self.goal)
 
 
 @dataclass(frozen=True)
 class StagePlanController:
     goal: UiScreen
     uisim: UiSim
+    search: UiSearch
     screen: tuple[int, int]
     stage_survey: StageSurvey | None = None
 
     def goal_reached(self, belief: Belief) -> bool:
         return (
             belief.ui_basis.source is UiSource.SEEN
+            and belief.ui is not None
             and belief.ui.screen is self.goal
             and belief.passing is None
         )
 
-    def think(
-        self, belief: Belief, evidence: Evidence, history: Sequence[object]
-    ) -> StagePlan | None:
+    def think(self, belief: Belief, history: Sequence[object]) -> StagePlan | None:
         previous = history[-1] if history and isinstance(history[-1], StagePlan) else None
         if previous is None:
             auto_off = AutoOffPlan(self.uisim, self.screen)
@@ -153,17 +184,19 @@ class StagePlanController:
         # So a valid greedy plan on this screen means that '攻擊' did not change the
         # screen: no target is in range.
         fallback = (
-            belief.ui.screen is UiScreen.SELECT_WEAPON_IN_BATTLE
+            belief.ui is not None
+            and belief.ui.screen is UiScreen.SELECT_WEAPON_IN_BATTLE
             and previous is not None
             and not previous.fallback
-            and previous.still_valid(belief, evidence)
+            and previous.still_valid(belief)
         )
-        entry, survey = self._entry(previous, belief, evidence)
+        entry, survey = self._entry(previous, belief)
         # TODO: after CONFIRMED, think keeps the greedy plan. The strategy after AUTO is
         #     not decided.
         plan = StagePlan(
             self.goal,
             self.uisim,
+            self.search,
             self.screen,
             auto_off,
             TapToContinuePlan(self.screen),
@@ -171,14 +204,14 @@ class StagePlanController:
             entry=entry,
             survey=survey,
         )
-        return plan if plan.still_valid(belief, evidence) else None
+        return plan if plan.still_valid(belief) else None
 
     def review(self, plan: StagePlan, belief: Belief) -> object:
         return replace(plan, auto_off=copy.copy(plan.auto_off))
 
     def _entry(
-        self, previous: StagePlan | None, belief: Belief, evidence: Evidence
-    ) -> tuple[StageEntry, MapSyncPlanner | None]:
+        self, previous: StagePlan | None, belief: Belief
+    ) -> tuple[StageEntry, MapSyncPlan | None]:
         setup = self.stage_survey
         if setup is None:
             return StageEntry.PASSED, None
@@ -187,16 +220,14 @@ class StagePlanController:
             entry, survey = first, None
         else:
             entry, survey = previous.entry, previous.survey
-        screen = belief.ui.screen
         if survey is not None:
-            if not survey.finished(evidence):
+            if not survey.finished():
                 return entry, survey
-            judgment = survey.judgment(evidence)
-            assert judgment is not None, "a finished survey has a judgment"
-            self._settle(
-                setup, stage_data(judgment, setup.stage, setup.app_version, setup.code_version)
-            )
+            self._settle(setup, self._surveyed(setup, survey))
             return entry, None
+        if belief.ui is None:
+            return entry, None
+        screen = belief.ui.screen
         # A unit does not move while AUTO is off on the battle info preview. On the map
         # AUTO can move a unit before the plan turns AUTO off.
         if entry is StageEntry.AUTO_CHECK and screen is UiScreen.BATTLE_INFO_PREVIEW:
@@ -207,23 +238,82 @@ class StagePlanController:
             stored = setup.store.load(setup.stage, setup.app_version)
             if stored is not None and not setup.resurvey:
                 return StageEntry.PASSED, None
-            start = len(evidence.map_readings)
-            sync = MapSyncPlanner(
-                setup.stage, start, setup.geometry, self.uisim, self.screen, setup.rng
+            current = belief.current_still
+            start = 0 if current is None else current.frame_seq
+            sync = setup.map_sync(
+                setup.stage, start, setup.geometry, self.uisim, self.search, setup.rng
             )
-            return StageEntry.PASSED, sync
+            return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
 
-    def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
-        stored = setup.store.load(setup.stage, setup.app_version)
-        if stored is None:
-            setup.store.save(surveyed)
-            log.info("stage data saved", extra={"stage": setup.stage})
-            return
-        found = differences(stored, surveyed)
-        if found:
+    def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> SurveyResult:
+        judgment = survey.judgment
+        assert judgment is not None, "a finished survey has a judgment"
+        check_factions(judgment, survey.details)
+        terrain = cell_terrain(judgment, survey.terrain_boxes, survey.unit_terrain)
+        log.info(
+            "terrain survey",
+            extra={
+                "cells": len(judgment.cells),
+                "read": len(terrain),
+                "unread": [
+                    [*cell, reason] for cell, reason in sorted(survey.terrain_unread.items())
+                ],
+            },
+        )
+        reader, run_dir = setup.text_reader, setup.run_dir
+        units = UnitData(
+            details=survey.details,
+            lists=unit_lists(survey.lists, reader, run_dir, CROPS),
+            abilities=unit_abilities(
+                survey.abilities, survey.mech_properties, reader, run_dir, CROPS
+            ),
+            combinations=unit_combinations(survey.combinations, reader, run_dir, CROPS),
+            names=unit_names(survey.details, reader, run_dir, CROPS),
+        )
+        data = stage_data(
+            judgment, setup.stage, setup.app_version, setup.code_version, units, terrain
+        )
+        data = replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
+        sortie = sortie_units(judgment, units, survey.panels)
+        details = {unit.pos: unit.detail for unit in data.units}
+        return SurveyResult(
+            stage=data,
+            sortie=sortie,
+            missing=missing_data(
+                details,
+                sortie,
+                survey.gaps,
+                data.terrain,
+                data.columns,
+                data.rows,
+                survey.terrain_unread,
+            ),
+            tag_spellings=tag_spellings([*details.values(), *(unit.detail for unit in sortie)]),
+        )
+
+    def _settle(self, setup: StageSurvey, result: SurveyResult) -> None:
+        # The file comes first, so that a failure of the store does not lose the survey.
+        path = None if setup.run_dir is None else write_result(result, setup.run_dir)
+        log.info(
+            "survey result",
+            extra={
+                "path": None if path is None else str(path),
+                "complete": result.complete,
+                "units": len(result.stage.units),
+                "sortie": len(result.sortie),
+                "missing": len(result.missing),
+                "tag_spellings": result.tag_spellings,
+            },
+        )
+        if not result.complete:
             log.error(
-                "stage data differs", extra={"stage": setup.stage, "differences": list(found)}
+                "survey data incomplete",
+                extra={
+                    "stage": setup.stage,
+                    "missing": [asdict(missing) for missing in result.missing],
+                },
             )
-        else:
-            log.info("stage data matches", extra={"stage": setup.stage})
+            return
+        setup.store.save(result.stage)
+        log.info("stage data saved", extra={"stage": setup.stage, "run_id": setup.run_id})

@@ -7,7 +7,6 @@ import numpy as np
 from ggge_ai_2.mapgeom.contract import (
     CellContent,
     CellSeen,
-    Faction,
     MapCell,
     NameMask,
     Side,
@@ -194,8 +193,8 @@ def test_units_with_the_same_brief_do_not_join_sparse_views():
     # Generic enemies share the mech, the pilot and every value of the brief.
     same = brief(1)
     views = [
-        cut(SPARSE, 0, 0, 12, 6, units=(ViewUnit((10, 2), (1, 1), None, Faction.ENEMY, same),)),
-        cut(SPARSE, 8, 0, 12, 6, units=(ViewUnit((2, 2), (1, 1), None, Faction.ENEMY, same),)),
+        cut(SPARSE, 0, 0, 12, 6, units=(ViewUnit((10, 2), (1, 1), None, True, same),)),
+        cut(SPARSE, 8, 0, 12, 6, units=(ViewUnit((2, 2), (1, 1), None, True, same),)),
     ]
 
     judgment = StitchMapGeometry().judge(views)
@@ -270,3 +269,79 @@ def test_an_unreadable_cell_stays_uncertain_until_another_view_reads_it():
     assert joined.cells == {
         cell: content for cell, content in occupancy(BIG).items() if cell[0] < 12
     }
+
+
+def test_stationary_bad_frames_at_one_shift_count_as_one_vote():
+    bad_left = cut(BIG, 0, 0, 12, 6, flipped=[(5, 5)])
+    right = cut(BIG, 4, 0, 12, 6)
+    down = cut(BIG, 0, 2, 12, 6)
+
+    judgment = StitchMapGeometry().judge([*[bad_left] * 10, right, down])
+
+    assert judgment is not None
+    assert judgment.cells[(5, 5)] is occupancy(BIG)[(5, 5)]
+
+
+def test_stationary_tie_at_one_shift_abstains_without_blocking_other_shifts():
+    good_left = cut(BIG, 0, 0, 12, 6)
+    bad_left = cut(BIG, 0, 0, 12, 6, flipped=[(5, 5)])
+    right = cut(BIG, 4, 0, 12, 6)
+
+    alone = StitchMapGeometry().judge([good_left, bad_left])
+    with_right = StitchMapGeometry().judge([good_left, bad_left, right])
+
+    assert alone is not None and with_right is not None
+    assert (5, 5) in alone.uncertain
+    assert with_right.cells[(5, 5)] is occupancy(BIG)[(5, 5)]
+
+
+def test_stationary_conflict_below_threshold_stays_uncertain():
+    good_left = cut(BIG, 0, 0, 12, 6)
+    bad_left = cut(BIG, 0, 0, 12, 6, flipped=[(5, 5)])
+
+    judgment = StitchMapGeometry().judge([good_left, good_left, good_left, bad_left, bad_left])
+
+    assert judgment is not None
+    assert (5, 5) in judgment.uncertain
+    assert (5, 5) not in judgment.cells
+
+
+def test_a_tap_mark_shows_an_empty_cell_that_other_views_read_as_occupied():
+    # A tap on a cell without a unit leaves the mark. The cell reads occupied before the tap.
+    assert BIG[0][10] == "#"
+    marked = cut(BIG, 0, 0, 12, 6, tap_mark=TapMark((10, 0), 1))
+
+    judgment = StitchMapGeometry().judge([*quadrants(), marked])
+
+    assert judgment is not None
+    assert judgment.cells[(10, 0)] is CellContent.EMPTY
+
+
+def test_a_tap_mark_on_a_cell_out_of_the_view_adds_no_cell_to_the_map():
+    # A planner gives the view the mark of an earlier view of the same camera place.
+    marked = cut(BIG, 0, 0, 12, 6, tap_mark=TapMark((-3, 0), 1))
+
+    judgment = StitchMapGeometry().judge([marked])
+
+    assert judgment is not None
+    assert all(
+        0 <= x < judgment.columns.length and 0 <= y < judgment.rows.length
+        for x, y in judgment.cells
+    )
+
+
+def test_a_unit_with_its_panel_keeps_its_cell_occupied_when_a_view_on_its_edge_misses_it():
+    # Two camera places read the cell as occupied and two read it as empty, so the vote ties.
+    assert BIG[1][9] == "."
+    seen = [cut(BIG, 0, 0, 12, 6, flipped=[(9, 1)]), cut(BIG, 4, 0, 12, 6, flipped=[(5, 1)])]
+    missed = [cut(BIG, 8, 0, 12, 6), cut(BIG, 0, 1, 12, 6)]
+    unit = ViewUnit((9, 1), (1, 1), False, True, brief(2))
+    tapped = cut(BIG, 0, 0, 12, 6, flipped=[(9, 1)], units=(unit,))
+
+    tied = StitchMapGeometry().judge([*seen, *missed])
+    judgment = StitchMapGeometry().judge([*seen, *missed, tapped])
+
+    assert tied is not None and (9, 1) in tied.uncertain
+    assert judgment is not None
+    assert judgment.cells[(9, 1)] is CellContent.OCCUPIED
+    assert (9, 1) in judgment.unit_cells

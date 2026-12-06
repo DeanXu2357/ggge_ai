@@ -1,457 +1,485 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 from random import Random
+from typing import Any
 
-import numpy as np
-import pytest
-
-from ggge_ai_2.actuator.contract import Swipe
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord, MapTap, Step
-from ggge_ai_2.interpreter.contract import Phase
+from ggge_ai_2.belief.contract import Edge, MapReading, TapMarkReading, UnitPanel
 from ggge_ai_2.mapgeom.contract import (
-    CellSeen,
-    Faction,
-    PilotState,
-    Side,
-    TapMark,
-    UnitRole,
-    ViewPhase,
-    ViewUnit,
+    Axis,
+    CellContent,
+    MapCell,
+    MapJudgment,
+    MapUnit,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.mapparser.contract import (
-    CellPlace,
-    CellReading,
-    Edge,
-    MapReading,
-    MechPanel,
-    NameTemplate,
-    PanelIcon,
-    PilotPanel,
-    TapMarkReading,
-    UnitPanel,
-    UnitReading,
-)
-from ggge_ai_2.mapparser.contract import PilotState as PanelPilotState
-from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
-from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapEmpty, TapEnemy, UiAction, Wait
+from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
+from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.contract import UiScreen, UiState, UiUnitList
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
-from tests.ggge_ai_2.fakes.domain import FakeDomain
+from tests.ggge_ai_2.unit.planner.survey_scenes import (
+    BATTLE_SIM,
+    OVERVIEW,
+    STAGE,
+    board,
+    full_map,
+    given,
+    history,
+    on,
+    panel,
+    swipe_of,
+    unit,
+)
 
-REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
-BATTLE_SIM = StageUiSim(load_stages(REAL_STAGES))
-SCREEN = (2340, 1080)
-STAGE = "story-1-1-hard"
-OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
-
-
-def name(seed: int) -> NameTemplate:
-    return NameTemplate(np.random.default_rng(seed).integers(0, 2, (14, 60), np.uint8) * 255)
-
-
-def panel(seed: int, hp: int = 5000) -> UnitPanel:
-    return UnitPanel(
-        MechPanel(PanelIcon.RED, name(seed), hp, 120, None, None, None),
-        PilotPanel(PanelIcon.GRAY, name(seed + 1000), 30, 40, PanelPilotState.STRONG, None, None),
-    )
-
-
-def unit(
-    pos: tuple[int, int],
-    controllable: bool | None = False,
-    selected: bool = False,
-    enemy_selected: bool = False,
-    cropped: bool = False,
-) -> UnitReading:
-    return UnitReading(pos, (1, 1), controllable, selected, enemy_selected, cropped)
-
-
-def record(item: MapReading) -> MapReadingRecord:
-    return MapReadingRecord(still(1.0), item, None, None)
-
-
-def reading(
-    units: tuple[UnitReading, ...] = (),
-    panel_right: UnitPanel | None = None,
-    panel_left: UnitPanel | None = None,
-    width: int = 4,
-) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(3)}
-    for item in units:
-        cells[item.pos] = CellReading.OCCUPIED
-    cells[(3, 2)] = CellReading.UNREADABLE
-    return MapReading(
-        cells, frozenset({Edge.LEFT, Edge.TOP}), units, {}, {}, panel_right, panel_left
-    )
-
-
-def test_a_view_keeps_the_cells_the_borders_the_phase_and_the_turn_of_the_record():
-    view = view_of(MapReadingRecord(still(1.0), reading(), Phase.PLAYER, 1), STAGE)
-
-    assert (view.stage, view.turn, view.phase) == (STAGE, 1, ViewPhase.PLAYER)
-    assert view.borders == frozenset({Side.LEFT, Side.TOP})
-    assert view.cells[(0, 0)] is CellSeen.EMPTY
-    assert view.cells[(3, 2)] is CellSeen.UNREADABLE
-    assert len(view.cells) == 12
-    assert view.tap_mark is None
-
-
-def test_the_left_panel_goes_to_the_enemy_selected_unit_as_an_enemy_brief():
-    enemy = panel(1)
-    view = view_of(
-        record(reading((unit((1, 1), enemy_selected=True), unit((2, 0))), None, enemy)), STAGE
-    )
-
-    selected, other = view.units
-    assert (selected.pos, selected.faction) == ((1, 1), Faction.ENEMY)
-    assert selected.brief is not None
-    assert (selected.brief.mech_role, selected.brief.hp, selected.brief.en) == (
-        UnitRole.ATTACK,
-        5000,
-        120,
-    )
-    assert (selected.brief.pilot_role, selected.brief.mp, selected.brief.mp_max) == (
-        UnitRole.NO_ROLE,
-        30,
-        40,
-    )
-    assert selected.brief.state is PilotState.STRONG
-    assert selected.brief.mech_name is not None and enemy.mech.name is not None
-    assert selected.brief.mech_name.mask is enemy.mech.name.mask
-    assert other == ViewUnit((2, 0), (1, 1), False, None, None)
-
-
-def test_the_right_panel_goes_to_the_selected_unit_without_a_faction():
-    view = view_of(
-        record(reading((unit((0, 1), controllable=True, selected=True),), panel(2))), STAGE
-    )
-
-    [selected] = view.units
-    assert selected.faction is None
-    assert selected.brief is not None and selected.brief.hp == 5000
-
-
-def test_a_view_leaves_out_a_unit_that_the_frame_cuts():
-    view = view_of(record(reading((unit((2, 0)), unit((0, 1), cropped=True)))), STAGE)
-
-    assert view.units == (ViewUnit((2, 0), (1, 1), False, None, None),)
-
-
-def test_a_panel_without_its_unit_on_the_map_is_dropped():
-    view = view_of(record(reading((unit((2, 0)),), None, panel(3))), STAGE)
-
-    assert view.units == (ViewUnit((2, 0), (1, 1), False, None, None),)
-
-
-def still(at: float) -> StillWindow:
-    return StillWindow(at - 0.5, at, int(at))
-
-
-def on(screen: UiScreen, at: float) -> Belief:
-    return Belief(UiState(screen), UiBasis(UiSource.SEEN, int(at)), FakeDomain(), still(at))
-
-
-def evidence(*readings: tuple[float, MapReading]) -> Evidence:
-    return Evidence(tuple(MapReadingRecord(still(at), item, None, None) for at, item in readings))
-
-
-class MockRandom(Random):
-    def __init__(self, pick: Callable[[int, int], int]) -> None:
-        super().__init__()
-        self.pick = pick
-
-    def randint(self, a: int, b: int) -> int:
-        return self.pick(a, b)
+# The top, the left and the bottom border show, so the survey moves right.
+SIDES = frozenset({Edge.TOP, Edge.LEFT, Edge.BOTTOM})
 
 
 def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
-    return MapSyncPlanner(STAGE, start, StitchMapGeometry(), BATTLE_SIM, SCREEN, rng or Random())
+    return MapSyncPlanner(
+        STAGE,
+        start,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        rng or Random(0),
+    )
 
 
-def board(
-    width: int,
-    height: int,
-    units: tuple[UnitReading, ...] = (),
-    borders: frozenset[Edge] = frozenset(),
-    unreadable: tuple[tuple[int, int], ...] = (),
-    enemy_panel: UnitPanel | None = None,
-) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(height)}
-    for item in units:
-        cells[item.pos] = CellReading.OCCUPIED
-    for cell in unreadable:
-        cells[cell] = CellReading.UNREADABLE
-    return MapReading(cells, borders, units, {}, {}, None, enemy_panel)
+class Run:
+    """Give the planner one map reading at a time, on the overview."""
 
+    def __init__(self, plan: MapSyncPlanner | None = None) -> None:
+        self.plan = plan or planner()
+        self.at = 0.0
+        self.readings: list[tuple[float, MapReading]] = []
 
-def swipe_of(step: Step) -> tuple[int, int]:
-    assert isinstance(step.gesture, Swipe)
-    (start_x, start_y), (end_x, end_y) = step.gesture.start, step.gesture.end
-    return end_x - start_x, end_y - start_y
+    def see(self, item: MapReading) -> MapSyncAction:
+        self.at += 1.0
+        self.readings.append((self.at, item))
+        return self.plan.decide(given(on(OVERVIEW, self.at), history(*self.readings)))
 
-
-def survey_swipe(plan: MapSyncPlanner, *readings: tuple[float, MapReading]) -> Step:
-    """Return the swipe of the planner. A tap on an empty cell before it gets its mark."""
-    at = readings[-1][0]
-    step = plan.next(on(OVERVIEW, at), evidence(*readings))
-    if step.name != "map_sync_tap_empty":
-        return step
-    assert isinstance(step.gesture, MapTap)
-    marked = replace(readings[-1][1], tap_mark=TapMarkReading(step.gesture.cell, None))
-    return plan.next(on(OVERVIEW, at + 1), evidence(*readings, (at + 1, marked)))
-
-
-def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
-    for item in units:
-        cells[item.pos] = CellReading.OCCUPIED
-    borders = frozenset(Edge)
-    return MapReading(cells, borders, units, {}, {}, None, enemy_panel)
+    @property
+    def judgment(self) -> MapJudgment:
+        judgment = self.plan.judgment
+        assert judgment is not None
+        return judgment
 
 
 def test_on_another_screen_the_planner_goes_back_to_the_overview():
-    step = planner().next(on(UiScreen.SELECT_ACTION_IN_BATTLE, 1.0), evidence())
+    action = planner().decide(given(on(UiScreen.SELECT_ACTION_IN_BATTLE, 1.0), history()))
 
-    assert step.name == "select_action_in_battle__back"
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "select_action_in_battle__back"
+
+
+def test_the_planner_does_not_end_the_action_of_a_unit_to_reach_the_overview():
+    action = planner().decide(given(on(UiScreen.SELECT_WEAPON_IN_BATTLE, 1.0), history()))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "select_weapon_in_battle__back"
+
+
+def test_on_a_screen_without_a_way_back_the_planner_gives_up_the_survey():
+    action = planner().decide(given(on(UiScreen.STORY_STAGE_LIST, 1.0), history()))
+
+    assert action == Unreachable(OVERVIEW)
 
 
 def test_on_the_overview_the_planner_closes_an_open_unit_list_first():
-    belief = on(OVERVIEW, 1.0)
-    belief = replace(belief, ui=replace(belief.ui, unit_list=UiUnitList.OPEN))
+    belief = replace(on(OVERVIEW, 1.0), ui=UiState(OVERVIEW, unit_list=UiUnitList.OPEN))
 
-    step = planner().next(belief, evidence((1.0, reading((unit((1, 1)),)))))
+    action = planner().decide(given(belief, history((1.0, board(5, 3, (unit((1, 1)),))))))
 
-    assert step.name == "player_phase_overview__unit_list"
-    assert [expected.ui.unit_list for expected in step.expected] == [UiUnitList.CLOSED]
-
-
-def test_with_the_unit_list_closed_the_planner_surveys_the_map():
-    belief = on(OVERVIEW, 1.0)
-    belief = replace(belief, ui=replace(belief.ui, unit_list=UiUnitList.CLOSED))
-
-    step = planner().next(belief, evidence((1.0, reading((unit((1, 1)),)))))
-
-    assert step.gesture == MapTap((1, 1))
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__unit_list"
 
 
 def test_without_a_reading_of_this_cycle_the_planner_waits():
-    step = planner().next(on(OVERVIEW, 2.0), evidence((1.0, reading((unit((1, 1)),)))))
+    seen = history((1.0, board(5, 3, (unit((1, 1)),))))
 
-    assert (step.name, step.gesture, step.expected) == ("map_sync_wait", None, ())
+    action = planner().decide(given(on(OVERVIEW, 2.0), seen))
 
-
-def test_the_planner_taps_a_visible_enemy_without_a_brief():
-    belief = on(OVERVIEW, 1.0)
-
-    step = planner().next(belief, evidence((1.0, reading((unit((1, 1)),)))))
-
-    assert step.gesture == MapTap((1, 1))
-    assert (step.deadline, step.expected) == (MapSyncPlanner.TAP_DEADLINE, (belief,))
-
-
-def test_the_planner_does_not_tap_a_unit_that_it_controls():
-    ally = unit((1, 1), controllable=True)
-    step = planner().next(on(OVERVIEW, 1.0), evidence((1.0, reading((ally,)))))
-
-    assert step.name != "map_sync_tap_enemy"
-
-
-def test_the_planner_does_not_tap_a_unit_that_the_frame_cuts():
-    cut = unit((1, 1), cropped=True)
-    step = planner().next(on(OVERVIEW, 1.0), evidence((1.0, reading((cut,)))))
-
-    assert step.name != "map_sync_tap_enemy"
-
-
-def test_the_planner_taps_the_enemy_again_while_its_panel_has_not_shown():
-    plan = planner()
-    # The shape join needs 12 overlapping cells and 2 occupied cells.
-    units = (unit((1, 1)), unit((2, 0), True))
-    first = (1.0, reading(units, width=5))
-    plan.next(on(OVERVIEW, 1.0), evidence(first))
-
-    step = plan.next(on(OVERVIEW, 2.0), evidence(first, (2.0, reading(units, width=5))))
-
-    assert step.gesture == MapTap((1, 1))
-
-
-def test_with_every_visible_enemy_known_the_planner_swipes_toward_an_open_side():
-    known = reading((unit((1, 1), enemy_selected=True),), None, panel(4))
-
-    step = survey_swipe(planner(), (1.0, known))
-
-    assert isinstance(step.gesture, Swipe)
-    (start_x, start_y), (end_x, end_y) = step.gesture.start, step.gesture.end
-    assert end_x < start_x
-    assert end_y == start_y
-
-
-def test_a_survey_with_both_axes_closed_and_every_enemy_known_is_finished():
-    done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
-
-    assert not planner().still_valid(on(OVERVIEW, 1.0), evidence((1.0, done)))
-
-
-def test_a_survey_with_an_enemy_without_a_brief_is_not_finished():
-    open_enemy = full_map((unit((1, 1), enemy_selected=True), unit((3, 2))), panel(6))
-
-    assert planner().still_valid(on(OVERVIEW, 1.0), evidence((1.0, open_enemy)))
-
-
-def test_a_survey_with_a_unit_of_unknown_control_is_not_finished():
-    unknown = full_map((unit((1, 1), enemy_selected=True), unit((3, 2), None)), panel(7))
-
-    assert planner().still_valid(on(OVERVIEW, 1.0), evidence((1.0, unknown)))
-
-
-def test_on_a_screen_without_a_way_back_the_planner_waits():
-    step = planner().next(on(UiScreen.NON_PLAYER_PHASE_BATTLE_VIEW, 1.0), evidence())
-
-    assert step.name == "map_sync_wait"
+    assert action == Wait()
 
 
 def test_a_reading_without_cells_makes_the_planner_wait():
-    step = planner().next(on(OVERVIEW, 1.0), evidence((1.0, board(0, 0))))
+    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, board(0, 0)))))
 
-    assert step.name == "map_sync_wait"
+    assert action == Wait()
+
+
+def test_the_planner_taps_a_unit_candidate_without_a_chevron():
+    action = Run().see(board(5, 3, (unit((1, 1)),)))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_the_planner_taps_a_unit_candidate_of_unknown_control():
+    action = Run().see(board(5, 3, (unit((1, 1), controllable=None),)))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_the_planner_does_not_tap_a_unit_with_a_chevron():
+    action = Run().see(board(5, 3, (unit((1, 1), controllable=True),)))
+
+    assert not isinstance(action, TapEnemy)
+
+
+def test_the_planner_does_not_tap_a_unit_that_the_frame_cuts():
+    action = Run().see(board(5, 3, (unit((1, 1), cropped=True),)))
+
+    assert not isinstance(action, TapEnemy)
+
+
+# Two units with a chevron let the shape join the frames of one camera place.
+ANCHORS = (unit((3, 0), controllable=True), unit((0, 2), controllable=True))
+
+
+def test_the_left_panel_after_the_tap_makes_the_candidate_an_attackable_unit():
+    run = Run()
+    assert run.see(board(5, 3, (unit((1, 1)), *ANCHORS))) == TapEnemy((1, 1))
+
+    locked = unit((1, 1), enemy_selected=True)
+    action = run.see(board(5, 3, (locked, *ANCHORS), enemy_panel=panel(1)))
+
+    unit_id = run.judgment.unit_cells[(1, 1)]
+    assert run.judgment.units[unit_id].attackable is True
+    assert run.judgment.units[unit_id].brief is not None
+    assert action != TapEnemy((1, 1))
+
+
+def test_the_right_panel_after_the_tap_makes_the_candidate_a_unit_that_cannot_be_attacked():
+    run = Run()
+    run.see(board(5, 3, (unit((1, 1)), *ANCHORS)))
+
+    run.see(board(5, 3, (unit((1, 1), selected=True), *ANCHORS), ally_panel=panel(2)))
+
+    unit_id = run.judgment.unit_cells[(1, 1)]
+    assert run.judgment.units[unit_id].attackable is False
+
+
+def test_a_tap_mark_on_the_candidate_after_the_tap_makes_its_cell_empty():
+    run = Run()
+    candidate = board(5, 3, (unit((1, 1)), *ANCHORS))
+    assert run.see(candidate) == TapEnemy((1, 1))
+
+    # The parser still reads a unit on the cell.
+    action = run.see(replace(candidate, tap_mark=TapMarkReading((1, 1), None)))
+
+    assert run.judgment.cells[(1, 1)] is CellContent.EMPTY
+    assert (1, 1) not in run.judgment.unit_cells
+    assert action != TapEnemy((1, 1))
+
+
+def test_a_candidate_without_its_panel_or_a_mark_after_the_tap_is_tapped_again():
+    run = Run()
+    candidate = board(5, 3, (unit((1, 1)), *ANCHORS))
+    run.see(candidate)
+
+    assert run.see(candidate) == TapEnemy((1, 1))
+
+
+def test_the_planner_does_not_tap_the_selected_unit_again():
+    unread = UnitPanel(panel(3).mech, replace(panel(3).pilot, mp=None))
+    locked = unit((1, 1), enemy_selected=True)
+
+    action = Run().see(board(5, 3, (locked, *ANCHORS), enemy_panel=unread))
+
+    assert action != TapEnemy((1, 1))
+
+
+def test_a_unit_with_part_of_its_brief_unread_is_tapped_again():
+    run = Run()
+    unread = UnitPanel(panel(3).mech, replace(panel(3).pilot, mp=None))
+    run.see(board(5, 3, (unit((1, 1), enemy_selected=True), *ANCHORS), enemy_panel=unread))
+
+    action = run.see(board(5, 3, (unit((1, 1)), *ANCHORS)))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view_after_the_move():
+    action = Run().see(board(10, 6, ANCHORS, SIDES))
+
+    assert isinstance(action, TapEmpty)
+    reach = 4
+    assert action.cell[0] - reach >= 0
+
+
+def test_after_the_tap_for_the_mark_the_planner_swipes_without_waiting_for_the_mark():
+    run = Run()
+    run.see(board(10, 6, ANCHORS, SIDES))
+
+    action = run.see(board(10, 6, ANCHORS, SIDES))
+
+    drag_x, drag_y = swipe_of(action)
+    assert drag_x < 0
+    assert drag_y == 0
+
+
+def test_with_a_live_mark_that_stays_in_view_the_planner_swipes_without_a_new_tap():
+    run = Run()
+    mark = run.see(board(10, 6, ANCHORS, SIDES))
+    assert isinstance(mark, TapEmpty)
+    marked = replace(board(10, 6, ANCHORS, SIDES), tap_mark=TapMarkReading(mark.cell, None))
+    run.see(marked)
+
+    action = run.see(marked)
+
+    assert isinstance(action, SwipeMap)
+
+
+def test_a_live_mark_that_one_more_cell_of_the_move_takes_out_of_view_gets_a_new_mark():
+    # In run 20261204-235128 a swipe of three rows moved the camera four rows (frame 219).
+    run = Run()
+    mark = run.see(board(10, 6, ANCHORS, SIDES))
+    assert isinstance(mark, TapEmpty)
+    run.see(replace(board(10, 6, ANCHORS, SIDES), tap_mark=TapMarkReading(mark.cell, None)))
+
+    # The move of two columns to the right puts the mark on the left column.
+    edge = replace(board(10, 6, ANCHORS, SIDES), tap_mark=TapMarkReading((2, 3), None))
+    action = run.see(edge)
+
+    assert isinstance(action, TapEmpty)
+
+
+def test_the_views_hold_each_overview_frame_of_the_exploration_in_order():
+    run = Run()
+    first, second = board(10, 6, ANCHORS, SIDES), board(3, 3)
+
+    run.see(first)
+    run.see(second)
+
+    assert [set(view.cells) for view in run.plan.views] == [set(first.cells), set(second.cells)]
+
+
+def test_a_frame_that_joins_nothing_keeps_the_map_of_the_earlier_frames():
+    run = Run()
+    run.see(board(10, 6, ANCHORS, SIDES))
+
+    run.see(board(3, 3))
+
+    assert (run.judgment.columns.length, run.judgment.rows.length) == (10, 6)
+    assert run.judgment.current is None
+
+
+# A sparse map of 16 columns, as in run 20261205-000256 (frames 164 to 168): one unit with a
+# chevron and one unit candidate. The frames show 10 columns and 6 rows, and only the top
+# border and the map's left border join them, so only a tap mark can join two frames.
+SPARSE = {(2, 1): True, (10, 4): False}
+
+
+def sparse(left: int, mark: tuple[int, int] | None = None, locked: bool = False) -> MapReading:
+    """Return the frame whose first column is the map column 'left'. With 'locked', the
+    candidate shows its panel, which covers the cells in the top left corner."""
+    hidden = {(x, y) for x in range(4) for y in range(3)} if locked else set[tuple[int, int]]()
+    units = tuple(
+        unit((x - left, y), controllable, enemy_selected=locked and not controllable)
+        for (x, y), controllable in SPARSE.items()
+        if 0 <= x - left < 10 and (x - left, y) not in hidden
+    )
+    borders = frozenset({Edge.TOP, Edge.LEFT}) if left == 0 else frozenset({Edge.TOP})
+    frame = board(10, 6, units, borders, enemy_panel=panel(1) if locked else None)
+    cells = {cell: seen for cell, seen in frame.cells.items() if cell not in hidden}
+    return replace(
+        frame, cells=cells, tap_mark=None if mark is None else TapMarkReading(mark, None)
+    )
+
+
+def to_the_candidate(run: Run) -> tuple[int, int]:
+    """Move the camera two columns to the right with a mark, and return the cell of the mark
+    in the new frame."""
+    tap = run.see(sparse(0))
+    assert isinstance(tap, TapEmpty)
+    assert isinstance(run.see(sparse(0, tap.cell)), SwipeMap)
+    moved = (tap.cell[0] - 2, tap.cell[1])
+    assert run.see(sparse(2, moved)) == TapEnemy((8, 4))
+    return moved
+
+
+def test_the_frame_after_a_tap_on_a_candidate_joins_the_map_while_the_camera_stays():
+    run = Run()
+    to_the_candidate(run)
+
+    run.see(sparse(2, locked=True))
+
+    assert run.judgment.columns.length == 12
+    unit_id = run.judgment.unit_cells[(10, 4)]
+    assert run.judgment.units[unit_id].attackable is True
+
+
+def test_a_new_mark_of_a_camera_place_joins_the_frame_after_the_next_swipe():
+    run = Run()
+    to_the_candidate(run)
+    tap = run.see(sparse(2, locked=True))
+    assert isinstance(tap, TapEmpty)
+    assert isinstance(run.see(sparse(2, tap.cell)), SwipeMap)
+
+    run.see(sparse(4, (tap.cell[0] - 2, tap.cell[1])))
+
+    assert run.judgment.columns.length == 14
+    assert run.judgment.current is not None
+
+
+class PickDown(Random):
+    """Pick the move that takes the camera down."""
+
+    def choice(self, seq: Any) -> Any:
+        return next(move for move in seq if move[1] > 0)
+
+
+def test_after_three_exploration_actions_without_new_data_the_planner_moves_to_an_open_side():
+    run = Run(planner(rng=PickDown()))
+    # The top and the bottom stay open; the camera does not move.
+    stuck = board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.RIGHT}))
+    drags = [
+        swipe_of(action)
+        for action in (run.see(stuck) for _ in range(8))
+        if isinstance(action, SwipeMap)
+    ]
+
+    assert drags[0][1] > 0
+    assert any(drag_y < 0 for _, drag_y in drags)
+    # Only the move out of a stall uses the whole limit of the camera.
+    assert max(abs(drag_y) for _, drag_y in drags if drag_y < 0) > drags[0][1]
+
+
+def test_with_every_border_closed_and_every_unit_known_the_planner_starts_the_harvest():
+    done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
+
+    action = Run().see(done)
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
+
+
+def test_a_survey_with_an_unconfirmed_unit_candidate_is_not_finished():
+    run = Run()
+
+    action = run.see(full_map((unit((1, 1)), unit((2, 0), True)), None))
+
+    assert action == TapEnemy((1, 1))
+    assert not run.plan.finished()
 
 
 def test_a_survey_without_a_reading_is_not_finished():
-    assert planner().still_valid(on(OVERVIEW, 1.0), evidence())
+    assert not planner().finished()
 
 
 def test_the_planner_judges_only_the_readings_after_the_survey_start():
     every_side = frozenset(Edge)
     before = board(4, 3, (unit((1, 1)), unit((0, 2))), every_side)
     after = board(4, 3, (unit((1, 1), enemy_selected=True),), every_side, enemy_panel=panel(8))
-    both = evidence((1.0, before), (2.0, after))
+    both = given(on(OVERVIEW, 2.0), history((1.0, before), (2.0, after)))
+    from_start, after_start = planner(start=0), planner(start=1)
+    from_start.decide(both)
+    after_start.decide(both)
 
-    assert planner(start=0).still_valid(on(OVERVIEW, 2.0), both)
-    assert not planner(start=1).still_valid(on(OVERVIEW, 2.0), both)
-
-
-def test_the_planner_does_not_tap_the_selected_enemy_again():
-    unread = UnitPanel(panel(9).mech, replace(panel(9).pilot, mp=None))
-    selected = reading((unit((1, 1), enemy_selected=True),), None, unread)
-
-    step = planner().next(on(OVERVIEW, 1.0), evidence((1.0, selected)))
-
-    assert step.name != "map_sync_tap_enemy"
-
-
-def test_the_planner_swipes_toward_a_known_enemy_out_of_view():
-    side = frozenset({Edge.TOP, Edge.BOTTOM})
-    allies = (unit((4, 0), True), unit((5, 3), True))
-    left = board(7, 4, (unit((0, 1)), *allies), side | {Edge.LEFT})
-    right = board(7, 4, (unit((1, 0), True), unit((2, 3), True)), side | {Edge.RIGHT})
-
-    step = survey_swipe(planner(), (1.0, left), (2.0, right))
-
-    move_x, move_y = swipe_of(step)
-    assert move_x > 0
-    assert move_y == 0
-
-
-def test_with_both_axes_closed_the_planner_swipes_toward_an_uncertain_cell():
-    hidden = board(4, 3, (unit((0, 0), True),), frozenset(Edge), unreadable=((3, 2),))
-
-    step = survey_swipe(planner(), (1.0, hidden))
-
-    move_x, move_y = swipe_of(step)
-    assert move_x < 0
-    assert move_y < 0
-
-
-def test_a_long_swipe_stays_inside_the_swipe_area():
-    wide = board(30, 3, (unit((0, 0), True), unit((1, 2), True)), frozenset({Edge.LEFT}))
-
-    step = survey_swipe(planner(), (1.0, wide))
-
-    assert isinstance(step.gesture, Swipe)
-    assert step.gesture.end[0] == MapSyncPlanner.SWIPE_AREA.left
-
-
-@pytest.mark.parametrize("pick", [min, max])
-def test_after_a_view_that_joins_nothing_the_planner_swipes_back_within_the_jitter(
-    pick: Callable[[int, int], int],
-):
-    plan = planner(rng=MockRandom(pick))
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    first = survey_swipe(plan, (1.0, start))
-    marked = replace(start, tap_mark=TapMarkReading((5, 2), None))
-    lost = board(6, 3, (unit((5, 1), True),))
-
-    back = plan.next(on(OVERVIEW, 3.0), evidence((1.0, start), (2.0, marked), (3.0, lost)))
-
-    jitter = pick(-MapSyncPlanner.SWIPE_JITTER, MapSyncPlanner.SWIPE_JITTER)
-    assert swipe_of(back) == (-swipe_of(first)[0] + jitter, -swipe_of(first)[1] + jitter)
-
-
-def test_a_view_that_joins_nothing_before_any_swipe_makes_the_planner_wait():
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    lost = board(6, 3, (unit((5, 1), True),))
-
-    step = planner().next(on(OVERVIEW, 2.0), evidence((1.0, start), (2.0, lost)))
-
-    assert step.name == "map_sync_wait"
-
-
-def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view():
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-
-    step = planner().next(on(OVERVIEW, 1.0), evidence((1.0, start)))
-
-    assert step.name == "map_sync_tap_empty"
-    assert isinstance(step.gesture, MapTap)
-    assert start.cells[step.gesture.cell] is CellReading.EMPTY
-    assert step.expected[0].ui.screen is OVERVIEW
-
-
-def test_a_view_without_units_joins_by_the_mark_of_the_numbered_tap():
-    plan = planner()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    tap = plan.next(on(OVERVIEW, 1.0), evidence((1.0, start)))
-    assert isinstance(tap.gesture, MapTap)
-    marked = replace(start, tap_mark=TapMarkReading(tap.gesture.cell, None))
-    moved = board(6, 3)
-    moved = replace(moved, tap_mark=TapMarkReading((0, 1), None))
-
-    swipe = plan.next(on(OVERVIEW, 2.0), evidence((1.0, start), (2.0, marked)))
-    judgment = plan.judgment(evidence((1.0, start), (2.0, marked), (3.0, moved)))
-
-    assert isinstance(swipe.gesture, Swipe)
-    assert judgment is not None and judgment.current is not None
-    assert view_of(record(marked), STAGE, 1).tap_mark == TapMark(tap.gesture.cell, 1)
-
-
-def test_a_swipe_starts_on_the_empty_cell_nearest_the_centre():
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    places = {
-        cell: CellPlace(
-            (1170 + 125 * (cell[0] - 2), 450 + 125 * (cell[1] - 1)),
-            ((0, 0), (0, 0), (0, 0), (0, 0)),
-        )
-        for cell in start.cells
-    }
-    occupied_centre = replace(
-        start,
-        units=(*start.units, unit((2, 1), True)),
-        cells={**start.cells, (2, 1): CellReading.OCCUPIED},
-        places=places,
+    assert from_start.judgment is not None and after_start.judgment is not None
+    assert (from_start.judgment.uncertain, after_start.judgment.uncertain) == (
+        frozenset({(0, 2)}),
+        frozenset(),
     )
 
-    step = survey_swipe(planner(), (1.0, occupied_centre))
 
-    assert isinstance(step.gesture, Swipe)
-    # (2, 1) holds a unit and (2, 2) another; the empty cells next to the centre are nearest.
-    assert step.gesture.start in {
-        places[(1, 1)].center,
-        places[(3, 1)].center,
-        places[(2, 0)].center,
+def test_a_unit_with_a_chevron_is_tapped_after_the_other_units_in_view():
+    # On a 4x3 map the centre is (1, 1), so the unit with a chevron there is nearer.
+    locked = full_map((unit((3, 2), enemy_selected=True), unit((1, 1), True)), panel(5))
+    unlocked = full_map((unit((3, 2)), unit((1, 1), True)), None)
+
+    action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, locked), (2.0, unlocked))))
+
+    assert action == TapEnemy((3, 2))
+
+
+def judged(
+    width: int,
+    height: int,
+    closed: frozenset[Edge],
+    view: tuple[int, int, int, int],
+    unknown: Sequence[MapCell] = (),
+    candidates: Sequence[MapCell] = (),
+) -> MapJudgment:
+    """Return a judgment of empty cells. 'view' is the left, top, right and bottom of the
+    current range; 'candidates' are occupied cells without a unit."""
+    cells = {
+        (x, y): CellContent.OCCUPIED if (x, y) in candidates else CellContent.EMPTY
+        for x in range(width)
+        for y in range(height)
+        if (x, y) not in unknown
     }
+    left, top, right, bottom = view
+    return MapJudgment(
+        None,
+        None,
+        None,
+        Axis(width, Edge.LEFT in closed, Edge.RIGHT in closed),
+        Axis(height, Edge.TOP in closed, Edge.BOTTOM in closed),
+        cells,
+        frozenset(unknown),
+        {},
+        dict[int, MapUnit](),
+        frozenset((x, y) for x in range(left, right + 1) for y in range(top, bottom + 1)),
+    )
+
+
+def move(judgment: MapJudgment) -> Move | None:
+    return planner().exploration_move(judgment)
+
+
+# The view of 19 by 13 cells lets the camera move 9 columns and 6 rows with the mark in view:
+# a move of a third to two thirds of that limit is 3 to 6 columns and 2 to 4 rows.
+WIDE = (0, 0, 18, 12)
+
+
+def test_with_the_top_open_the_survey_moves_up():
+    assert move(judged(40, 30, frozenset({Edge.LEFT}), WIDE)) == (0, -4)
+
+
+def test_with_the_top_closed_and_the_left_open_the_survey_moves_left():
+    assert move(judged(40, 30, frozenset({Edge.TOP}), WIDE)) == (-6, 0)
+
+
+def test_with_the_right_open_the_survey_moves_right_along_the_rows_in_view():
+    assert move(judged(40, 13, frozenset({Edge.TOP, Edge.LEFT}), WIDE)) == (6, 0)
+
+
+def test_with_the_rows_in_view_known_the_survey_moves_down():
+    closed = frozenset({Edge.TOP, Edge.LEFT, Edge.RIGHT})
+
+    assert move(judged(19, 20, closed, WIDE)) == (0, 4)
+
+
+def test_after_a_move_down_the_survey_first_sweeps_the_unseen_cells_of_the_rows_in_view():
+    closed = frozenset({Edge.TOP, Edge.LEFT, Edge.RIGHT})
+    unseen = [(x, y) for x in range(19) for y in (18, 19)]
+
+    assert move(judged(38, 20, closed, (19, 7, 37, 19), unseen)) == (-6, 0)
+
+
+def test_with_every_border_closed_the_survey_moves_to_the_nearest_uncertain_cell():
+    far, near = (39, 0), (30, 8)
+
+    assert move(judged(40, 13, frozenset(Edge), WIDE, [far, near])) == (6, 2)
+
+
+def test_with_every_border_closed_the_survey_moves_to_a_candidate_out_of_view():
+    found = judged(40, 13, frozenset(Edge), WIDE, candidates=[(30, 8)])
+
+    assert move(found) == (6, 2)
+
+
+def test_with_nothing_left_to_explore_the_survey_does_not_move():
+    assert move(judged(10, 6, frozenset(Edge), (0, 0, 9, 5))) is None
+
+
+def test_toward_a_near_cell_the_survey_moves_at_least_a_third_of_the_limit():
+    assert move(judged(40, 30, frozenset(Edge), WIDE, [(10, 7)])) == (3, 2)
+
+
+def test_toward_a_far_cell_the_survey_moves_at_most_two_thirds_of_the_limit():
+    assert move(judged(40, 30, frozenset(Edge), WIDE, [(35, 25)])) == (6, 4)

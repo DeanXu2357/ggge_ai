@@ -20,6 +20,7 @@ from tests.ggge_ai_2.unit.mapparser.tolerance import Tally, check_against_baseli
 
 PARSER = OpenCvMapParser()
 MAP_CASES = [case for case in cases() if case.map is not None]
+pytestmark = pytest.mark.xdist_group("map_tolerance")
 
 
 # Keyed by the case ID because a Case holds a dict and does not hash.

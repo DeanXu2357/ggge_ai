@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from ggge_ai_2.agent.loop import (
     PASSING_SCREENS,
-    _situation_to_observed,
+    _situation_to_ui,
 )
 from ggge_ai_2.interpreter.contract import AutoMode, Screen, Situation, UnitList
-from ggge_ai_2.uisim.contract import Observed, UiAutoMode, UiScreen, UiUnitList
+from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState, UiUnitList
 
 
-def observed(situation: Situation) -> Observed:
-    converted = _situation_to_observed(situation)
+def observed(situation: Situation) -> UiState:
+    converted = _situation_to_ui(situation)
     assert converted is not None
     return converted
 
@@ -50,4 +50,4 @@ def test_every_unit_list_state_of_the_interpreter_converts_to_the_same_state_of_
 
 
 def test_unread_frame_converts_to_nothing():
-    assert _situation_to_observed(None) is None
+    assert _situation_to_ui(None) is None

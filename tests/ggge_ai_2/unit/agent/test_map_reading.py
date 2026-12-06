@@ -1,54 +1,60 @@
 import numpy as np
 
 from ggge_ai_2.agent.map_reading import map_reading
+from ggge_ai_2.belief import contract as belief
 from ggge_ai_2.interpreter.seen_map import seen_map
-from ggge_ai_2.mapparser.contract import (
-    CellPlace,
-    CellReading,
-    Edge,
-    MapReading,
-    Marker,
-    MechPanel,
-    NameTemplate,
-    PanelIcon,
-    PilotPanel,
-    PilotState,
-    TapMarkReading,
-    Terrain,
-    UnitPanel,
-    UnitReading,
-)
+from ggge_ai_2.mapparser import contract as parsed
 
 
 def test_a_map_reading_comes_back_whole_from_the_map_of_the_interpreter() -> None:
-    reading = MapReading(
-        cells={(0, 0): CellReading.OCCUPIED, (1, 0): CellReading.UNREADABLE},
-        borders=frozenset({Edge.TOP, Edge.LEFT}),
-        units=(UnitReading((0, 0), (2, 1), None, True, False, cropped=True),),
-        markers={(1, 0): frozenset({Marker.MOVE_RANGE, Marker.THREAT})},
-        places={(0, 0): CellPlace((700, 400), ((660, 370), (742, 370), (746, 432), (655, 432)))},
-        panel=UnitPanel(
-            MechPanel(PanelIcon.BLUE, None, 20000, 20, None, -5, None),
-            PilotPanel(PanelIcon.BLUE, None, 3, 12, PilotState.SUPER_STRIKE, None, 2),
+    reading = parsed.MapReading(
+        cells={(0, 0): parsed.CellReading.OCCUPIED, (1, 0): parsed.CellReading.UNREADABLE},
+        borders=frozenset({parsed.Edge.TOP, parsed.Edge.LEFT}),
+        units=(parsed.UnitReading((0, 0), (2, 1), None, True, False, cropped=True),),
+        markers={(1, 0): frozenset({parsed.Marker.MOVE_RANGE, parsed.Marker.THREAT})},
+        places={
+            (0, 0): parsed.CellPlace((700, 400), ((660, 370), (742, 370), (746, 432), (655, 432)))
+        },
+        panel=parsed.UnitPanel(
+            parsed.MechPanel(parsed.PanelIcon.BLUE, None, 20000, 20, None, -5, None),
+            parsed.PilotPanel(parsed.PanelIcon.BLUE, None, 3, 12, parsed.PilotState.SUPER_STRIKE, None, 2),
         ),
-        enemy_panel=UnitPanel(
-            MechPanel(PanelIcon.RED, None, 9000, 30, -1500, None, "KILL"),
-            PilotPanel(PanelIcon.RED, None, 0, 10, PilotState.NORMAL, 300, None),
+        enemy_panel=parsed.UnitPanel(
+            parsed.MechPanel(parsed.PanelIcon.RED, None, 9000, 30, -1500, None, "KILL"),
+            parsed.PilotPanel(parsed.PanelIcon.RED, None, 0, 10, parsed.PilotState.NORMAL, 300, None),
         ),
-        tap_mark=TapMarkReading((1, 0), (Terrain.GROUND, Terrain.UNDERWATER)),
+        tap_mark=parsed.TapMarkReading((1, 0), (parsed.Terrain.GROUND, parsed.Terrain.UNDERWATER)),
+    )
+    expected = belief.MapReading(
+        cells={(0, 0): belief.CellReading.OCCUPIED, (1, 0): belief.CellReading.UNREADABLE},
+        borders=frozenset({belief.Edge.TOP, belief.Edge.LEFT}),
+        units=(belief.UnitReading((0, 0), (2, 1), None, True, False, cropped=True),),
+        markers={(1, 0): frozenset({belief.Marker.MOVE_RANGE, belief.Marker.THREAT})},
+        places={
+            (0, 0): belief.CellPlace((700, 400), ((660, 370), (742, 370), (746, 432), (655, 432)))
+        },
+        panel=belief.UnitPanel(
+            belief.MechPanel(belief.PanelIcon.BLUE, None, 20000, 20, None, -5, None),
+            belief.PilotPanel(belief.PanelIcon.BLUE, None, 3, 12, belief.PilotState.SUPER_STRIKE, None, 2),
+        ),
+        enemy_panel=belief.UnitPanel(
+            belief.MechPanel(belief.PanelIcon.RED, None, 9000, 30, -1500, None, "KILL"),
+            belief.PilotPanel(belief.PanelIcon.RED, None, 0, 10, belief.PilotState.NORMAL, 300, None),
+        ),
+        tap_mark=belief.TapMarkReading((1, 0), (belief.Terrain.GROUND, belief.Terrain.UNDERWATER)),
     )
 
-    assert map_reading(seen_map(reading)) == reading
+    assert map_reading(seen_map(reading)) == expected
 
 
 def test_the_masks_of_the_names_come_back_unchanged() -> None:
     mech_name, pilot_name = np.ones((14, 60), np.uint8), np.zeros((14, 40), np.uint8)
-    panel = UnitPanel(
-        MechPanel(None, NameTemplate(mech_name), None, None, None, None, None),
-        PilotPanel(None, NameTemplate(pilot_name), None, None, None, None, None),
+    panel = parsed.UnitPanel(
+        parsed.MechPanel(None, parsed.NameTemplate(mech_name), None, None, None, None, None),
+        parsed.PilotPanel(None, parsed.NameTemplate(pilot_name), None, None, None, None, None),
     )
 
-    back = map_reading(seen_map(MapReading({}, frozenset(), (), {}, {}, panel, None))).panel
+    back = map_reading(seen_map(parsed.MapReading({}, frozenset(), (), {}, {}, panel, None))).panel
 
     assert back is not None and back.mech.name is not None and back.pilot.name is not None
     assert back.mech.name.mask is mech_name

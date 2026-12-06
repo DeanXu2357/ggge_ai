@@ -26,11 +26,13 @@ class UiScreen(StrEnum):
     SERIES_LIST = "series_list"
     SERIES_STAGE_INFO = "series_stage_info"
     STORY_STAGE_LIST = "story_stage_list"
+    HEADQUARTER = "headquarter"
     ETERNAL_STAGE_LIST = "eternal_stage_list"
     EVENT_STAGE_LIST = "event_stage_list"
     SKIP_STAGE_OVERLAY = "skip_stage_overlay"
     SKIP_RESULT_LIST = "skip_result_list"
     SORTIE_PREP = "sortie_prep"
+    OPTIONAL_PART_LIST = "optional_part_list"
     ROSTER_ALL_EDIT = "roster_all_edit"
     TRAINING_STAGE_LIST = "training_stage_list"
     BATCH_SKIP_OVERLAY = "batch_skip_overlay"
@@ -39,6 +41,8 @@ class UiScreen(StrEnum):
     STAGE_ALLOW_LIST = "stage_allow_list"
     DROP_REWARD_RESULT = "drop_reward_result"
     REWARD_DETAIL = "reward_detail"
+    DAMAGE_REPORT = "damage_report"
+    EVENT_LOGIN_PAGE = "event_login_page"
     PLAYER_PHASE_OVERVIEW = "player_phase_overview"
     SELECT_ACTION_IN_BATTLE = "select_action_in_battle"
     SELECT_SKILL_IN_BATTLE = "select_skill_in_battle"
@@ -70,6 +74,8 @@ class UiScreen(StrEnum):
     MECH_NORMAL_INFO = "mech_normal_info"
     PILOT_NORMAL_INFO = "pilot_normal_info"
     WEAPON_INFO = "weapon_info"
+    WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
+    MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
 
 
 class UiAutoMode(StrEnum):
@@ -83,30 +89,36 @@ class UiUnitList(StrEnum):
     CLOSED = "closed"
 
 
-@dataclass(frozen=True)
-class OpenGroup:
-    group: str
-    caller: UiScreen | None
+class UiOperation(StrEnum):
+    OVERVIEW_UNIT_LIST = "player_phase_overview__unit_list"
+    OVERVIEW_ENEMY_PANEL_TAP = "player_phase_overview__enemy_panel_tap"
+    OVERVIEW_ALLY_PANEL_TAP = "player_phase_overview__ally_panel_tap"
+    SELECT_ACTION_ALLY_PANEL_TAP = "select_action_in_battle__ally_panel_tap"
+    UNIT_DETAIL_ACTION_SCROLL = "unit_detail_action__scroll"
+    UNIT_DETAIL_ACTION_WEAPON_CARD = "unit_detail_action__weapon_card"
+    UNIT_DETAIL_ABILITY_SCROLL = "unit_detail_ability__scroll"
+    UNIT_DETAIL_STATE_SCROLL = "unit_detail_state__scroll"
+    UNIT_DETAIL_SUMMARY_MECH_PROPERTY = "unit_detail_summary__mech_property"
 
 
 @dataclass(frozen=True)
 class UiState:
     screen: UiScreen
-    stack: tuple[OpenGroup, ...] = ()
     auto: UiAutoMode | None = None
     unit_list: UiUnitList | None = None
 
 
-@dataclass(frozen=True)
-class Observed:
-    screen: UiScreen
-    auto: UiAutoMode | None = None
-    unit_list: UiUnitList | None = None
+# The screens seen before the current screen, oldest first. A screen that stays on view has one
+# entry.
+ScreenHistory = tuple[UiScreen, ...]
 
 
 @dataclass(frozen=True)
 class UiTap:
     point: RatioPoint
+    # The area of a button whose place the screen content gives, such as one card of a
+    # list. The planner picks the point inside the area. None for a fixed button.
+    area: RatioRect | None = None
 
 
 @dataclass(frozen=True)
@@ -141,10 +153,6 @@ class Operation:
 
 
 class UiSim(Protocol):
-    def successors(self, state: UiState) -> Sequence[Operation]: ...
-
-    def advance(self, state: UiState, outcome: Outcome) -> UiState: ...
-
-    def sync(self, state: UiState, observed: Observed) -> UiState: ...
+    def successors(self, state: UiState, history: ScreenHistory) -> Sequence[Operation]: ...
 
     def danger_band(self, state: UiState) -> DangerBand: ...

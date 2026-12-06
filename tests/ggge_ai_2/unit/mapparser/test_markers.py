@@ -60,7 +60,14 @@ def _marked(case: Case, marker: Marker) -> set[ViewCell]:
     return {cell for cell, found in _read(case).items() if marker in found}
 
 
-@pytest.mark.parametrize("case", GRID_CASES, ids=[case.id for case in GRID_CASES])
+def _params(cases_list: list[Case]) -> list[object]:
+    return [
+        pytest.param(case, id=case.id, marks=pytest.mark.xdist_group(f"markers-{case.id}"))
+        for case in cases_list
+    ]
+
+
+@pytest.mark.parametrize("case", _params(GRID_CASES))
 def test_reads_each_given_cell(case: Case) -> None:
     lattice = read_lattice(load_image(case))
     assert lattice is not None
@@ -68,22 +75,22 @@ def test_reads_each_given_cell(case: Case) -> None:
     assert set(_read(case)) == _given(case, lattice)
 
 
-@pytest.mark.parametrize("case", MOVE_CASES, ids=[case.id for case in MOVE_CASES])
+@pytest.mark.parametrize("case", _params(MOVE_CASES))
 def test_reads_a_move_range_on_the_move_screen(case: Case) -> None:
     assert _marked(case, Marker.MOVE_RANGE)
 
 
-@pytest.mark.parametrize("case", NO_UNIT_CASES, ids=[case.id for case in NO_UNIT_CASES])
+@pytest.mark.parametrize("case", _params(NO_UNIT_CASES))
 def test_reads_no_move_range_and_no_threat_where_no_unit_is_selected(case: Case) -> None:
     assert not _marked(case, Marker.MOVE_RANGE)
     assert not _marked(case, Marker.THREAT)
 
 
-@pytest.mark.parametrize("case", NO_WEAPON_CASES, ids=[case.id for case in NO_WEAPON_CASES])
+@pytest.mark.parametrize("case", _params(NO_WEAPON_CASES))
 def test_reads_no_weapon_range_outside_the_weapon_screens(case: Case) -> None:
     assert not _marked(case, Marker.WEAPON_RANGE)
 
 
-@pytest.mark.parametrize("case", GRID_CASES, ids=[case.id for case in GRID_CASES])
+@pytest.mark.parametrize("case", _params(GRID_CASES))
 def test_a_threat_is_inside_the_move_range(case: Case) -> None:
     assert _marked(case, Marker.THREAT) <= _marked(case, Marker.MOVE_RANGE)

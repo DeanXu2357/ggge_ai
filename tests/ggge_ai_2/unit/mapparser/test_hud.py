@@ -7,10 +7,12 @@ from ggge_ai_2.mapparser.contract import Rect, ScreenPoint
 from ggge_ai_2.mapparser.units import covered
 from ggge_ai_2.screenmodel.contract import ModelElement, SeenElement
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 from tests.ggge_ai_2.unit.mapparser.test_lattice import GRID_CASES
 
-MODEL = DefinitionScreenModel()
+MODEL = DefinitionScreenModel(load_definitions(SCREENS))
+pytestmark = pytest.mark.xdist_group("map_hud")
 
 MENU_BUTTON = (2170, 56)
 TURN_BOX = (300, 60)

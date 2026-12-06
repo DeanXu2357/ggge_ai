@@ -32,22 +32,36 @@ from ggge_ai_2.interpreter.elements.choice_button import choice_buttons
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.elements.description_panel import description_panel
 from ggge_ai_2.interpreter.elements.fast_forward import has_fast_forward
+from ggge_ai_2.interpreter.elements.mech_property_list import CORNER_BOX as MECH_PROPERTY_CORNER_BOX
+from ggge_ai_2.interpreter.elements.mech_property_list import TITLE_BOX as MECH_PROPERTY_TITLE_BOX
+from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
-from ggge_ai_2.interpreter.elements.top_left_title import top_left_title
-from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, has_turn_box
+from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
+from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, turn_box_shift
 from ggge_ai_2.interpreter.elements.unit_detail import (
-    BLOCK_REGIONS,
-    BUTTON_REGIONS,
+    MECH_PANEL_REGION,
+    BOTTOM_REGION,
+    SHAPE_REGIONS,
+    TAB_BAR_REGION,
+    UnitDetailBottom,
+    UnitDetailTab,
+    has_mech_panel,
     has_unit_detail_shape,
     has_unit_detail_title,
+    unit_detail_bottom,
+    unit_detail_tab,
 )
 from ggge_ai_2.interpreter.elements.unit_card import unit_cards
 from ggge_ai_2.interpreter.elements.unit_detail import TITLE_REGION as UNIT_DETAIL_TITLE_REGION
 from ggge_ai_2.interpreter.elements.unit_list import UnitListButton, unit_list
 from ggge_ai_2.interpreter.elements.unit_panel import left_unit_panel, right_unit_panel
+from ggge_ai_2.interpreter.elements.weapon_info import LEGEND_BOX as WEAPON_INFO_LEGEND_BOX
+from ggge_ai_2.interpreter.elements.weapon_info import SCORE as WEAPON_INFO_SCORE
+from ggge_ai_2.interpreter.elements.weapon_info import TITLE_BOX as WEAPON_INFO_TITLE_BOX
+from ggge_ai_2.interpreter.elements.weapon_info import element_box, search
 from ggge_ai_2.interpreter.phase_cue import TITLE_BAND, phase
 from ggge_ai_2.screenmodel.contract import ModelElement, Rect, SeenElement
 
@@ -145,9 +159,35 @@ class UnitListDetector:
         return (SeenElement(ModelElement.UNIT_LIST_BUTTON, state.value, box),)
 
 
-def _title(image: np.ndarray) -> str | None:
-    title = top_left_title(image)
-    return None if title is None else title.value
+def _shifted_box(image: np.ndarray, region: Region, dx: int) -> Rect:
+    left, top, right, bottom = pixel_box(image, region)
+    width = image.shape[1]
+    return max(0, left + dx), top, min(width, right + dx), bottom
+
+
+@dataclass(frozen=True)
+class TurnBoxDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        dx = turn_box_shift(image)
+        if dx is None:
+            return ()
+        return (SeenElement(ModelElement.TURN_BOX, None, _shifted_box(image, TURN_BOX_REGION, dx)),)
+
+
+@dataclass(frozen=True)
+class TopLeftTitleDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        found = top_left_title_match(image)
+        if found is None:
+            return ()
+        title, dx = found
+        return (
+            SeenElement(
+                ModelElement.TOP_LEFT_TITLE,
+                title.value,
+                _shifted_box(image, TITLE_PANEL, dx),
+            ),
+        )
 
 
 def _phase(image: np.ndarray) -> str | None:
@@ -164,32 +204,47 @@ def _unit_detail_shape(name: str) -> Callable[[np.ndarray], bool]:
     return lambda image: has_unit_detail_shape(image, name)
 
 
+def _unit_detail_tab(image: np.ndarray) -> str | None:
+    tab = unit_detail_tab(image)
+    return None if tab is UnitDetailTab.ABSENT else tab.value
+
+
+def _unit_detail_bottom(image: np.ndarray) -> str | None:
+    bottom = unit_detail_bottom(image)
+    return None if bottom is UnitDetailBottom.ABSENT else bottom.value
+
+
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "detail_button": ModelElement.UNIT_DETAIL_DETAIL_BUTTON,
     "close_button": ModelElement.UNIT_DETAIL_CLOSE_BUTTON,
-    "mech_panel": ModelElement.UNIT_DETAIL_MECH_PANEL,
     "pilot_panel": ModelElement.UNIT_DETAIL_PILOT_PANEL,
     "box_weapons": ModelElement.UNIT_DETAIL_BOX_WEAPONS,
     "box_abilities": ModelElement.UNIT_DETAIL_BOX_ABILITIES,
     "box_parts": ModelElement.UNIT_DETAIL_BOX_PARTS,
     "box_pilot_skills": ModelElement.UNIT_DETAIL_BOX_PILOT_SKILLS,
     "box_pilot_abilities": ModelElement.UNIT_DETAIL_BOX_PILOT_ABILITIES,
+    "mech_card": ModelElement.UNIT_DETAIL_MECH_CARD,
+    "pilot_card": ModelElement.UNIT_DETAIL_PILOT_CARD,
 }
 
 DETECTORS: tuple[ElementDetector, ...] = (
-    ShapeDetector(ModelElement.TURN_BOX, TURN_BOX_REGION, has_turn_box),
-    ContentDetector(ModelElement.TOP_LEFT_TITLE, TITLE_PANEL, _title),
+    TurnBoxDetector(),
+    TopLeftTitleDetector(),
     ContentDetector(ModelElement.TITLE_BAND, TITLE_BAND_REGION, _phase),
     ContentDetector(ModelElement.ROUND_BUTTON, ROUND_BOX, _round),
     ShapeDetector(ModelElement.FAST_FORWARD, FAST_FORWARD_CAPSULE, has_fast_forward),
     ShapeDetector(ModelElement.TAP_TO_NEXT, TAP_TO_NEXT_REGION, has_tap_to_next),
     ContentDetector(ModelElement.AUTO_KEY, AUTO_RECT, lambda image: auto_mode(image).value),
     UnitListDetector(),
+    ShapeDetector(ModelElement.OVERLAY_FRAME, OVERLAY_FRAME_REGION, has_overlay_frame),
     ShapeDetector(ModelElement.UNIT_DETAIL_TITLE, UNIT_DETAIL_TITLE_REGION, has_unit_detail_title),
+    ShapeDetector(ModelElement.UNIT_DETAIL_MECH_PANEL, MECH_PANEL_REGION, has_mech_panel),
     *(
-        ShapeDetector(element, {**BUTTON_REGIONS, **BLOCK_REGIONS}[name], _unit_detail_shape(name))
+        ShapeDetector(element, SHAPE_REGIONS[name], _unit_detail_shape(name))
         for name, element in UNIT_DETAIL_PARTS.items()
     ),
+    ContentDetector(ModelElement.UNIT_DETAIL_TABS, TAB_BAR_REGION, _unit_detail_tab),
+    ContentDetector(ModelElement.UNIT_DETAIL_BOTTOM, BOTTOM_REGION, _unit_detail_bottom),
     TemplateDetector(
         ModelElement.MENU_KEY, "key_menu", MENU_KEY_SEARCH, TEMPLATE_SCORE, MENU_KEY_BOX
     ),
@@ -231,4 +286,32 @@ DETECTORS: tuple[ElementDetector, ...] = (
     PlaceDetector(ModelElement.LEFT_UNIT_PANEL, left_unit_panel),
     PlaceDetector(ModelElement.RIGHT_UNIT_PANEL, right_unit_panel),
     PlaceDetector(ModelElement.DESCRIPTION_PANEL, description_panel),
+    TemplateDetector(
+        ModelElement.WEAPON_INFO_TITLE,
+        "weapon_info_title",
+        search(WEAPON_INFO_TITLE_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(WEAPON_INFO_TITLE_BOX),
+    ),
+    TemplateDetector(
+        ModelElement.WEAPON_INFO_LEGEND,
+        "weapon_info_legend",
+        search(WEAPON_INFO_LEGEND_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(WEAPON_INFO_LEGEND_BOX),
+    ),
+    TemplateDetector(
+        ModelElement.MECH_PROPERTY_LIST_CORNER,
+        "mech_property_list_corner",
+        search(MECH_PROPERTY_CORNER_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(MECH_PROPERTY_CORNER_BOX),
+    ),
+    TemplateDetector(
+        ModelElement.MECH_PROPERTY_LIST_TITLE,
+        "mech_property_list_title",
+        search(MECH_PROPERTY_TITLE_BOX),
+        WEAPON_INFO_SCORE,
+        element_box(MECH_PROPERTY_TITLE_BOX),
+    ),
 )
