@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
-
-import numpy as np
 
 from ggge_ai_2.belief.contract import (
     ListSection,
@@ -12,7 +9,11 @@ from ggge_ai_2.belief.contract import (
     WeaponCard,
     WeaponInfo,
     WeaponSkillList,
+    slice_by_headers,
 )
+from ggge_ai_2.planner.list_scroll import ListDone, ScrollAction, SectionedScroll
+from ggge_ai_2.screenmodel.contract import ModelScreen, ScrollStructure
+from ggge_ai_2.screenmodel.screens import scroll_structure
 
 
 @dataclass(frozen=True)
@@ -43,61 +44,11 @@ class TapCard:
     row: int
 
 
-@dataclass(frozen=True)
-class Scroll:
-    pass
+ListAction = TapCard | ScrollAction
 
 
-@dataclass(frozen=True)
-class ListDone:
-    pass
-
-
-ListAction = TapCard | Scroll | ListDone
-
-# Two views must share this many rows to give a shift.
-LEAST_OVERLAP = 150
-# The views downscale by this factor for the coarse search of the shift.
-COARSE = 4
-# The mean gray difference of the shared rows of two views of one list. A swipe that is
-# still in motion gave up to 4.9 on the test phone.
-MAX_RESIDUAL = 8.0
-# A close of '武裝詳情' can leave the list a few rows off.
-BACK_ROWS = 12
-
-
-def list_shift(previous: np.ndarray, current: np.ndarray) -> int | None:
-    """Return how many rows the content moved up from the previous view to the current
-    view, or None when the two views share no rows of one list."""
-    height = previous.shape[0]
-    if current.shape != previous.shape:
-        return None
-    small_previous = _small(previous)
-    small_current = _small(current)
-    coarse = range(-BACK_ROWS // COARSE, (height - LEAST_OVERLAP) // COARSE)
-    best = min(coarse, key=lambda shift: _residual(small_previous, small_current, shift))
-    fine = range(best * COARSE - COARSE, best * COARSE + COARSE + 1)
-    shift = min(fine, key=lambda rows: _residual(previous, current, rows))
-    if _residual(previous, current, shift) > MAX_RESIDUAL:
-        return None
-    return shift
-
-
-def _small(view: np.ndarray) -> np.ndarray:
-    rows, columns = view.shape[0] // COARSE, view.shape[1] // COARSE
-    cut = view[: rows * COARSE, : columns * COARSE].astype(np.float32)
-    return cut.reshape(rows, COARSE, columns, COARSE).mean(axis=(1, 3))
-
-
-def _residual(previous: np.ndarray, current: np.ndarray, shift: int) -> float:
-    height = previous.shape[0]
-    if shift >= 0:
-        upper, lower = previous[shift:], current[: height - shift]
-    else:
-        upper, lower = previous[: height + shift], current[-shift:]
-    if upper.shape[0] == 0:
-        return float("inf")
-    return float(np.abs(upper.astype(np.float32) - lower.astype(np.float32)).mean())
+# The item kind of each card type, as the screen model names it in 'scroll.sections'.
+ITEM_KINDS: dict[type[WeaponCard | SkillCard], str] = {WeaponCard: "weapon", SkillCard: "skill"}
 
 
 @dataclass
@@ -110,71 +61,77 @@ class ListSurvey:
 
     # The rows of one card in two frames can differ by the shadow edge.
     SAME_ROWS: ClassVar[int] = 6
-    # A list longer than this many scrolls is not a list of one unit.
-    MAX_SCROLLS: ClassVar[int] = 30
 
-    _view: np.ndarray | None = field(default=None, init=False)
-    _offset: int = field(default=0, init=False)
-    _last_frame: int | None = field(default=None, init=False)
-    _cards: dict[int, WeaponCard | SkillCard] = field(
-        default_factory=lambda: dict[int, WeaponCard | SkillCard](), init=False
+    # The rules of the list: the order of the sections and the kind of card under each.
+    structure: ScrollStructure = field(
+        default_factory=lambda: scroll_structure(ModelScreen.UNIT_DETAIL_ACTION)
     )
-    _headers: dict[int, ListSection] = field(
-        default_factory=lambda: dict[int, ListSection](), init=False
-    )
+    _scroll: SectionedScroll[ListSection, WeaponCard | SkillCard] = field(init=False)
+    # The list rows of the '無' that the frames showed.
+    _empty: list[int] = field(default_factory=lambda: list[int](), init=False)
     _infos: dict[int, WeaponInfo | None] = field(
         default_factory=lambda: dict[int, WeaponInfo | None](), init=False
     )
     _pending: int | None = field(default=None, init=False)
-    _scrolled: bool = field(default=False, init=False)
-    _scrolls: int = field(default=0, init=False)
-    _moved: int | None = field(default=None, init=False)
     _current: WeaponSkillList | None = field(default=None, init=False)
-    _failure: str | None = field(default=None, init=False)
-    _done: bool = field(default=False, init=False)
+
+    def __post_init__(self) -> None:
+        self._scroll = SectionedScroll(
+            structure=self.structure,
+            section_type=ListSection,
+            same_rows=self.SAME_ROWS,
+            header_conflict="one header reads in two ways",
+            item_conflict="one card reads in two ways",
+        )
 
     @property
     def finished(self) -> bool:
-        return self._done or self._failure is not None
+        return self._scroll.finished
 
     @property
     def failure(self) -> str | None:
         """Why the list is unread, or None while the list is not unread."""
-        return self._failure
+        failure = self._scroll.failure
+        if failure is None and self._scroll.done:
+            return self._section_failure()
+        return failure
 
     def observe(self, listing: WeaponSkillList, frame_seq: int) -> None:
-        if self._last_frame is not None and frame_seq <= self._last_frame:
-            return
-        self._last_frame = frame_seq
         if self.finished:
+            return
+        # A header gives its section when the frame shows its icon and its word, also when the
+        # list edge cuts it. A cut card shows only part of its values, so the survey keeps only
+        # whole cards; a later frame shows each of them whole.
+        slices = slice_by_headers(
+            [
+                (header.section, header.top)
+                for header in listing.headers
+                if header.section is not None
+            ],
+            sorted(
+                (card for card in (*listing.weapons, *listing.skills) if card.cut is None),
+                key=lambda card: card.top,
+            ),
+            lambda card: card.top,
+        )
+        if not self._scroll.observe(
+            slices,
+            listing.view,
+            frame_seq,
+            top_of=lambda card: card.top,
+            key_of=lambda _card: None,
+            shift_by=lambda card, _offset: card,
+            resolve=_merged,
+        ):
             return
         if self._pending is not None:
             self._infos.setdefault(self._pending, None)
             self._pending = None
-        if self._view is None:
-            if not any(header.section is ListSection.WEAPONS for header in listing.headers):
-                self._failure = "the first frame shows no weapons header"
-                return
-            self._moved = None
-        else:
-            shift = list_shift(self._view, listing.view)
-            if shift is None:
-                self._failure = "a frame does not register with the frame before"
-                return
-            self._offset += shift
-            self._moved = shift
-        self._view = listing.view
+        for mark in listing.empty:
+            position = self._scroll.offset + mark.top
+            if all(abs(position - known) > self.SAME_ROWS for known in self._empty):
+                self._empty.append(position)
         self._current = listing
-        for header in listing.headers:
-            self._headers[self._find(self._headers, self._offset + header.top)] = header.section
-        for card in (*listing.weapons, *listing.skills):
-            position = self._find(self._cards, self._offset + card.top)
-            known = self._cards.get(position)
-            merged = card if known is None else _merged(known, card)
-            if merged is None:
-                self._failure = "one card reads in two ways"
-                return
-            self._cards[position] = merged
 
     def observe_info(self, info: WeaponInfo) -> None:
         """Keep the info for the tapped card. 'result' checks it against the card."""
@@ -186,34 +143,27 @@ class ListSurvey:
     def next(self) -> ListAction:
         if self.finished:
             return ListDone()
-        if self._scrolled and self._moved is not None and abs(self._moved) <= 2:
-            self._done = True
-            return ListDone()
+        if self._scroll.rising or self._scroll.at_end:
+            return self._scroll.next()
         current = self._current
         if current is not None:
-            for card in current.weapons:
-                position = self._find(self._cards, self._offset + card.top)
+            for card in (card for card in current.weapons if card.cut is None):
+                position = self._scroll.find_position(None, card.top)
+                if self._kind(self._scroll.section_of(position)) != ITEM_KINDS[WeaponCard]:
+                    continue
                 if position not in self._infos:
                     self._pending = position
-                    self._scrolled = False
+                    self._scroll.stay()
                     return TapCard((card.top + card.bottom) // 2)
-        if self._scrolls >= self.MAX_SCROLLS:
-            self._done = True
-            return ListDone()
-        self._scrolls += 1
-        self._scrolled = True
-        return Scroll()
+        return self._scroll.next()
 
     def result(self) -> SurveyedList | None:
-        if self._failure is not None:
+        if self.failure is not None or self._section_failure() is not None:
             return None
-        headers = sorted(self._headers.items())
         weapons: list[SurveyedWeapon] = []
         mech: list[SurveyedSkill] = []
         pilot: list[SurveyedSkill] = []
-        for position, card in sorted(self._cards.items()):
-            above = [section for top, section in headers if top < position]
-            section = above[-1] if above else None
+        for section, position, card in self._scroll.records():
             if isinstance(card, WeaponCard):
                 info = self._infos.get(position)
                 matches = info is not None and (card.range, card.power, card.en) == (
@@ -228,9 +178,28 @@ class ListSurvey:
                 pilot.append(SurveyedSkill(position, card))
         return SurveyedList(tuple(weapons), tuple(mech), tuple(pilot))
 
-    def _find(self, known: Mapping[int, object], position: int) -> int:
-        """Return the known position within SAME_ROWS of the position, or the position."""
-        return next((seen for seen in known if abs(seen - position) <= self.SAME_ROWS), position)
+    def _section_failure(self) -> str | None:
+        order_error = self._scroll.header_order_error()
+        if order_error is not None:
+            return order_error
+        records = self._scroll.records()
+        for section, _, card in records:
+            if section is None:
+                return "a card shows no header above it"
+            kind = ITEM_KINDS[type(card)]
+            if self._kind(section) != kind:
+                return f"a {kind} card is in the {section.value} section"
+        cards = {section for section, _, _ in records}
+        if any(self._scroll.section_of(position) in cards for position in self._empty):
+            return "a section shows '無' and a card"
+        return None
+
+    def _kind(self, section: ListSection | None) -> str | None:
+        """Return the kind of card that the screen model puts under 'section'."""
+        return next(
+            (item.item for item in self.structure.sections if item.name == section),
+            None,
+        )
 
 
 def _merged(

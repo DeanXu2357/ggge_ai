@@ -43,7 +43,6 @@ def _terrains(terrains: Iterable[read.Terrain]) -> frozenset[Terrain]:
 def check_factions(
     judgment: geo.MapJudgment,
     details: Mapping[geo.MapCell, Sequence[read.UnitDetailReading]],
-    controlled: Mapping[geo.MapCell, read.UnitDetailReading | None],
 ) -> None:
     """Log each unit whose faction label does not agree with the classification.
 
@@ -53,21 +52,20 @@ def check_factions(
     anchors = unit_anchors(judgment)
     for unit_id, unit in judgment.units.items():
         anchor = anchors[unit_id]
+        pages = details.get(anchor, ())
         if unit.controllable:
-            page = controlled.get(anchor)
-            label = None if page is None else page.faction_label
+            label = next(
+                (page.faction_label for page in reversed(pages) if page.faction_label is not None),
+                None,
+            )
             if label is not read.FactionLabel.PLAYER:
                 log.error(
                     "controlled unit not classified",
                     extra={"anchor": anchor, "label": None if label is None else label.value},
                 )
             continue
-        labels = {
-            reading.faction_label
-            for reading in details.get(anchor, ())
-            if reading.faction_label is not None
-        }
-        enemy = unit.faction is geo.Faction.ENEMY
+        labels = {reading.faction_label for reading in pages if reading.faction_label is not None}
+        enemy = unit.attackable is True
         if labels != {read.FactionLabel.ENEMY} or not enemy:
             log.warning(
                 "faction label differs",

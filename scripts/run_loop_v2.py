@@ -222,6 +222,7 @@ def main() -> int:
             store,
             args.stage,
             *versions,
+            run_dir.name,
             args.resurvey,
             StitchMapGeometry(),
             Random(seed),

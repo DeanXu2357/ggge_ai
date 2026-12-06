@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
@@ -97,6 +98,8 @@ class PilotCondition:
     sp: int | None
     mp: int | None
     mp_max: int | None
+    # Kept temporarily to avoid changing the PostgreSQL schema; summary parsing no longer reads
+    # state or damage because battle modeling derives them from mp (see issue-109-loop-plan.md).
     state: PilotState | None
     damage: int | None
     power: int | None
@@ -247,6 +250,56 @@ class StageTextItem:
     crops: Mapping[str, str]
 
 
+class ModifierEffectState(StrEnum):
+    # The '修正效果' section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+@dataclass(frozen=True)
+class StageModifierEffects:
+    state: ModifierEffectState
+    # The crop of the section. No reader reads the effects yet.
+    crops: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class StageTag:
+    text: Text
+    # The green background with the up arrow (docs/reference/battle-prep-ui.md). None is a
+    # mark that the survey did not read.
+    applied_bonus: bool | None
+    crops: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class StageSeries:
+    # The text of the logo in its own language.
+    logo: Text
+    # The name that the text reader made from 'logo'. It can be wrong, and the user corrects
+    # it later.
+    chinese: str | None
+    crops: Mapping[str, str]
+
+
+# The '組合資訊' tab, with each list in the order of the page.
+@dataclass(frozen=True)
+class StageCombination:
+    modifier_effects: StageModifierEffects
+    mech_tags: tuple[StageTag, ...]
+    pilot_tags: tuple[StageTag, ...]
+    mech_series: tuple[StageSeries, ...]
+    pilot_series: tuple[StageSeries, ...]
+
+
+# The full names on the summary page.
+@dataclass(frozen=True)
+class StageNames:
+    mech: Text
+    pilot: Text
+    crops: Mapping[str, str]
+
+
 # The conditions come from the summary page and the parameters from the tabs. A number is
 # None when the survey did not read it. A list is None when the survey did not read the
 # page of the list.
@@ -265,6 +318,9 @@ class UnitDetail:
     optional_parts: tuple[StageTextItem, ...] | None = None
     mech_properties: tuple[StageTextItem, ...] | None = None
     terrain_adaptability: TerrainAdaptability = TerrainAdaptability()
+    # None when the survey did not read the whole tab.
+    combination: StageCombination | None = None
+    names: StageNames | None = None
 
 
 @dataclass(frozen=True)
@@ -277,6 +333,24 @@ class StageUnit:
     detail: UnitDetail
 
 
+# One unit that the player controls. A sortie belongs to one survey run and not to the stage,
+# so the stage store does not hold it.
+@dataclass(frozen=True)
+class SortieUnit:
+    pos: StageCell
+    size: tuple[int, int]
+    # ALLY when the label is '我軍'. Each other label leaves the faction open (user ruling,
+    # 2026-12-01).
+    faction: Faction | None
+    # The faction label of the summary page, or None when it is unread.
+    label: str | None
+    # From the panel in the command menu. None is a value that the survey did not read.
+    mech_role: UnitRole | None
+    pilot_role: UnitRole | None
+    state: PilotState | None
+    detail: UnitDetail
+
+
 @dataclass(frozen=True)
 class VictoryCondition:
     pass
@@ -285,6 +359,10 @@ class VictoryCondition:
 @dataclass(frozen=True)
 class StageEvent:
     pass
+
+
+# The run of the data that the store held before it kept the run.
+LEGACY_RUN = "legacy"
 
 
 @dataclass(frozen=True)
@@ -306,11 +384,21 @@ class StageData:
     units: tuple[StageUnit, ...]
     victory: tuple[VictoryCondition, ...]
     events: tuple[StageEvent, ...]
+    # The name of the run directory of the survey. The data of two runs live side by side.
+    run_id: str = LEGACY_RUN
+    # None only in the data of LEGACY_RUN, which is older than the data of each other run.
+    surveyed_at: datetime | None = None
 
 
 class StageStore(Protocol):
-    def load(self, stage: str, app_version: str) -> StageData | None:
-        """Return None when the store has no data of this app version of the stage."""
+    def load(self, stage: str, app_version: str, run_id: str | None = None) -> StageData | None:
+        """Return the data of the run, or of the newest run when 'run_id' is None.
+
+        Return None when the store has no such data of this app version of the stage.
+        """
         ...
 
-    def save(self, data: StageData) -> None: ...
+    def save(self, data: StageData) -> None:
+        """Add the data of a run. Do not replace stored data: raise an error for a run that
+        the store has, and a ValueError for data without 'surveyed_at'."""
+        ...

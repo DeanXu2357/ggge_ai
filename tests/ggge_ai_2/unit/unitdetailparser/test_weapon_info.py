@@ -2,11 +2,23 @@ from __future__ import annotations
 
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import GridMark, ReadingBlock, WeaponInfoReading
+from ggge_ai_2.unitdetailparser.glyphs import templates
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
+from ggge_ai_2.unitdetailparser.weapon_info import (
+    CATEGORY_LABEL,
+    DAMAGE,
+    GRID,
+    TARGET_VALUE,
+    read_grid,
+    read_weapon_info,
+)
+from ggge_ai_2.unitdetailparser.weapon_list import read_table_value, table_int
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
 RULED = [case for case in cases() if case.weapon_info is not None]
@@ -101,3 +113,79 @@ def test_marks_a_section_that_shows_only_none(case: Case) -> None:
     ruled = _ruling(case)
     assert info.effect.none == (ruled["effect"] == ["無"])
     assert info.limit is not None and info.limit.none == (ruled["limit"] == ["無"])
+
+
+def _paint_template(image: np.ndarray, box: tuple[int, int, int, int], mask: np.ndarray) -> None:
+    left, top, right, bottom = box
+    image[top:bottom, left:right] = (215, 200, 194)
+    y0 = top + (bottom - top - mask.shape[0]) // 2
+    x0 = left + (right - left - mask.shape[1]) // 2
+    patch = image[y0 : y0 + mask.shape[0], x0 : x0 + mask.shape[1]]
+    patch[mask > 127] = (60, 50, 45)
+
+
+def test_reads_a_supply_map_weapon_without_attack_fields() -> None:
+    base = next(case for case in cases() if case.id == "v2tab20261126-info-w1")
+    image = load_image(base).copy()
+
+    # Replace 武器類型 with 補給類型, clear DAMAGE (leaving a 1 px bottom rule), replace 敵方
+    # with 己方, and draw a single horizontal '-' in the POWER cell.
+    _paint_template(image, CATEGORY_LABEL, templates("categorylabel")["補給類型"])
+    left, top, right, bottom = DAMAGE
+    image[top:bottom, left:right] = (215, 200, 194)
+    image[bottom - 1 : bottom, left + 20 : right - 20] = (140, 130, 125)
+    _paint_template(image, TARGET_VALUE, templates("target")["己方"])
+    image[306:356, 610:745] = (215, 200, 194)
+    image[332:335, 680:687] = (60, 50, 45)
+
+    unmatched: list[str] = []
+    info = read_weapon_info(image, unmatched)
+
+    assert unmatched == []
+    assert info.categories == frozenset()
+    assert info.damage_types == frozenset()
+    assert info.power == 0
+    assert info.target == "己方"
+
+
+def test_reads_a_dash_table_value_as_zero() -> None:
+    image = np.full((40, 140, 3), (215, 200, 194), np.uint8)
+    image[20:23, 66:73] = (60, 50, 45)
+    unmatched: list[str] = []
+
+    text = read_table_value(image, (0, 0, 140, 40), "weapon_info.power", unmatched)
+
+    assert text == "-"
+    assert table_int(text) == 0
+    assert unmatched == []
+
+
+def test_reads_a_19x19_grid_with_a_white_use_icon_on_an_effect_cell() -> None:
+    image = np.full((1080, 2400, 3), (215, 200, 194), np.uint8)
+    left, top, right, bottom = GRID
+    area = image[top:bottom, left:right]
+    area[:] = (235, 220, 211)
+    size = 19
+    width = area.shape[1]
+    side = width / size
+    for index in range(1, size):
+        pos = round(index * width / size)
+        area[pos - 1 : pos + 1, :] = (165, 155, 150)
+        area[:, pos - 1 : pos + 1] = (165, 155, 150)
+    # Fill (9, 9) with cyan EFFECT and paint a white use_triangle on it.
+    x0, x1 = round(9 * side) + 2, round(10 * side) - 2
+    y0, y1 = round(9 * side) + 2, round(10 * side) - 2
+    area[y0:y1, x0:x1] = (251, 240, 123)
+    icon = cv2.resize(
+        templates("grid")["use_triangle"],
+        (x1 - x0 - 6, y1 - y0 - 6),
+        interpolation=cv2.INTER_AREA,
+    )
+    area[y0 + 3 : y1 - 3, x0 + 3 : x1 - 3][icon > 127] = (255, 255, 255)
+
+    grid = read_grid(image, 0)
+
+    assert grid is not None
+    assert grid.size == 19
+    assert grid.origin == (9, 9)
+    assert grid.cells[(9, 9)] == frozenset({GridMark.EFFECT, GridMark.USE})

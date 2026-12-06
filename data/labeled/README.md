@@ -243,15 +243,28 @@ come from device runs in `data/runs/` and from device screenshots in
   with the bonus) or `bonus` (+: the bonus only). A number that fades in or
   out is read as the frame shows it.
 
-  - `weapon_skill_list`: the list of the '武裝、技能' tab. Only the items
-    that the frame shows whole are in the lists. `top` and `bottom` are
-    frame rows.
+  - `weapon_skill_list`: the list of the '武裝、技能' tab. `top` and
+    `bottom` are frame rows.
     - `headers`: the section headers whose blue bar the frame shows whole:
       `section` (`weapons`, `mech_skills` or `pilot_skills`) and `top`, the
       top row of the bar.
     - `weapons`: the weapon cards: `range`, `power` and `en` of the card.
     - `skills`: the skill cards: `level` and `sp`, or `null` when the card
       does not show them.
+    - `cut`: in a header, a weapon card or a skill card, `top` or `bottom`
+      when the list edge cuts the item on that side. Then `top` or `bottom`
+      is the first or the last row that the frame shows, and the values are
+      the values that the frame shows. An item without `cut` shows whole.
+      A cut header whose icon and word the frame does not show has
+      `section` `null`. The case records only what the frame shows; the
+      section of an item comes from the planner, not from the case.
+    - `empty`: the '無' text that a section shows when it has no card:
+      `top` and `bottom` of the text.
+    - `order`: the items of the lists from the top of the frame to the
+      bottom, as references such as `headers[0]` or `skills[1]`.
+
+    A case without `order` lists only the items that the frame shows
+    whole, and has no `cut` and `empty`.
   - `weapon_info`: the content of the '武裝詳情' page: `name`,
     `damage_types`, `categories`, `level`, `ex` (the EX badge), `range`,
     `power`, `en`, `hit`, `critical`, `ammo`, `target`, and the text lines

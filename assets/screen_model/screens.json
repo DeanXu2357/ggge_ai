@@ -91,7 +91,7 @@
         {"element": "unit_detail_box_pilot_skills"},
         {"element": "unit_detail_box_pilot_abilities"}
       ],
-      "reading_blocks": ["mech_condition", "pilot_condition", "mech_property_slot", "terrain_adaptability", "faction_label"],
+      "reading_blocks": ["mech_condition", "pilot_condition", "mech_property_slot", "terrain_adaptability", "faction_label", "unit_names"],
       "note": "The buttons also match the other tabs of the unit detail and 'mech_normal_info'. The title also matches the other tabs. Only the blocks are particular to the summary tab."
     },
     {
@@ -104,7 +104,24 @@
         {"element": "unit_detail_tabs", "content": "state"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "combination_info"],
+      "scroll": {
+        "sections": [
+          {"name": "modifier_effects", "item": "modifier_effects"},
+          {"name": "mech_tags", "item": "tag"},
+          {"name": "pilot_tags", "item": "tag"},
+          {"name": "mech_series", "item": "series"},
+          {"name": "pilot_series", "item": "series"},
+          {"name": "mech_properties", "item": "property"}
+        ],
+        "required": [
+          "modifier_effects",
+          "mech_tags",
+          "pilot_tags",
+          "mech_series",
+          "pilot_series"
+        ]
+      }
     },
     {
       "screen": "unit_detail_action",
@@ -116,7 +133,14 @@
         {"element": "unit_detail_tabs", "content": "action"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "weapon_skill_list"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "weapon_skill_list"],
+      "scroll": {
+        "sections": [
+          {"name": "weapons", "item": "weapon"},
+          {"name": "mech_skills", "item": "skill"},
+          {"name": "pilot_skills", "item": "skill"}
+        ]
+      }
     },
     {
       "screen": "unit_detail_ability",
@@ -128,7 +152,14 @@
         {"element": "unit_detail_tabs", "content": "ability"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
-      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"]
+      "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"],
+      "scroll": {
+        "sections": [
+          {"name": "mech_abilities", "item": "ability"},
+          {"name": "pilot_abilities", "item": "ability"},
+          {"name": "optional_parts", "item": "part"}
+        ]
+      }
     },
     {
       "screen": "unit_detail_state_roster",

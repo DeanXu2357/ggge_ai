@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol, Self
@@ -205,11 +205,20 @@ class ListSection(StrEnum):
     PILOT_SKILLS = "pilot_skills"
 
 
+# The side where the list edge cuts an item.
+class Cut(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
 @dataclass(frozen=True)
 class ListHeader:
-    section: ListSection
-    # The frame row of the top of the header bar.
+    # None when the frame cuts the header and shows neither its icon nor its word.
+    section: ListSection | None
+    # The frame row of the top of the header, or the first row that shows when the top edge
+    # of the list cuts the header.
     top: int
+    cut: Cut | None = None
 
 
 # A crop of the frame with text for the LLM. Equality is identity.
@@ -228,6 +237,9 @@ class WeaponCard:
     range: str | None
     power: int | None
     en: int | None
+    # A cut card carries no values. 'top' or 'bottom' is then the first or the last row that
+    # the frame shows.
+    cut: Cut | None = None
 
 
 @dataclass(frozen=True)
@@ -238,17 +250,78 @@ class SkillCard:
     sp: int | None
     name: TextCrop
     description: TextCrop
+    cut: Cut | None = None
 
 
-# The list of the '武裝、技能' tab as one frame shows it: only the headers and the cards that
-# the frame shows whole. Equality is identity: the view is an image.
+# The '無' that a section shows when it has no card.
+@dataclass(frozen=True)
+class EmptyMark:
+    top: int
+    bottom: int
+
+
+@dataclass(frozen=True)
+class SectionSlice[Section: StrEnum, Item]:
+    """One section slice visible in a single scroll frame.
+
+    'section' and 'header_top' are None for items sitting above the first visible header.
+    """
+
+    section: Section | None
+    header_top: int | None
+    items: tuple[Item, ...]
+
+
+def slice_by_headers[Section: StrEnum, Item](
+    headers: Sequence[tuple[Section, int]],
+    items: Sequence[Item],
+    top_of: Callable[[Item], int],
+) -> tuple[SectionSlice[Section, Item], ...]:
+    """Partition 'items' into ordered section slices bounded by 'headers'."""
+    ordered = sorted(headers, key=lambda header: header[1])
+    slices: list[SectionSlice[Section, Item]] = []
+    if ordered:
+        leading = tuple(item for item in items if top_of(item) < ordered[0][1])
+        if leading:
+            slices.append(SectionSlice(None, None, leading))
+        for index, (section, top) in enumerate(ordered):
+            next_top = ordered[index + 1][1] if index + 1 < len(ordered) else None
+            own = tuple(
+                item
+                for item in items
+                if top <= top_of(item) and (next_top is None or top_of(item) < next_top)
+            )
+            slices.append(SectionSlice(section, top, own))
+    elif items:
+        slices.append(SectionSlice(None, None, tuple(items)))
+    return tuple(slices)
+
+
+# The list of the '武裝、技能' tab as one frame shows it. Equality is identity: the view is an
+# image.
 @dataclass(frozen=True, eq=False)
 class WeaponSkillList:
-    headers: tuple[ListHeader, ...]
-    weapons: tuple[WeaponCard, ...]
-    skills: tuple[SkillCard, ...]
+    # Every item that the frame shows, from the top of the list area to its bottom. The
+    # planner finds the section of each card from the headers.
+    items: tuple[ListHeader | WeaponCard | SkillCard | EmptyMark, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[ListHeader, ...]:
+        return tuple(item for item in self.items if isinstance(item, ListHeader))
+
+    @property
+    def weapons(self) -> tuple[WeaponCard, ...]:
+        return tuple(item for item in self.items if isinstance(item, WeaponCard))
+
+    @property
+    def skills(self) -> tuple[SkillCard, ...]:
+        return tuple(item for item in self.items if isinstance(item, SkillCard))
+
+    @property
+    def empty(self) -> tuple[EmptyMark, ...]:
+        return tuple(item for item in self.items if isinstance(item, EmptyMark))
 
 
 class WeaponCategory(StrEnum):
@@ -359,14 +432,35 @@ class AbilityIcon:
 # from the elements of several frames. Equality is identity: the view is an image.
 @dataclass(frozen=True, eq=False)
 class AbilityList:
-    headers: tuple[AbilityHeader, ...]
+    slices: tuple[SectionSlice[AbilitySection, AbilityTitle | AbilityPanel | AbilityIcon], ...]
     # The sections that show only a centered '無'.
     none: tuple[AbilitySection, ...]
-    titles: tuple[AbilityTitle, ...]
-    panels: tuple[AbilityPanel, ...]
-    icons: tuple[AbilityIcon, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[AbilityHeader, ...]:
+        return tuple(
+            AbilityHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def titles(self) -> tuple[AbilityTitle, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, AbilityTitle)
+        )
+
+    @property
+    def panels(self) -> tuple[AbilityPanel, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, AbilityPanel)
+        )
+
+    @property
+    def icons(self) -> tuple[AbilityIcon, ...]:
+        return tuple(item for s in self.slices for item in s.items if isinstance(item, AbilityIcon))
 
 
 @dataclass(frozen=True)
@@ -409,6 +503,90 @@ class MechPropertyList:
     cut: bool
 
 
+class CombinationSection(StrEnum):
+    MODIFIER_EFFECTS = "modifier_effects"
+    MECH_TAGS = "mech_tags"
+    PILOT_TAGS = "pilot_tags"
+    MECH_SERIES = "mech_series"
+    PILOT_SERIES = "pilot_series"
+    MECH_PROPERTIES = "mech_properties"
+
+
+@dataclass(frozen=True)
+class CombinationHeader:
+    section: CombinationSection
+    top: int
+
+
+@dataclass(frozen=True)
+class CombinationTag:
+    top: int
+    # 0 is the left column.
+    column: int
+    text: TextCrop
+    # The green background with the up arrow. None when the mark is unread.
+    applied_bonus: bool | None
+
+
+@dataclass(frozen=True)
+class CombinationSeries:
+    top: int
+    column: int
+    logo: TextCrop
+
+
+class ModifierEffectState(StrEnum):
+    # The section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+# Equality is identity: the section is an image.
+@dataclass(frozen=True, eq=False)
+class ModifierEffects:
+    state: ModifierEffectState
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class CombinationInfo:
+    # Only the elements that the frame shows whole, grouped by visible header.
+    slices: tuple[SectionSlice[CombinationSection, CombinationTag | CombinationSeries], ...]
+    # None when the section is unread.
+    modifier_effects: ModifierEffects | None
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+    # True when the frame reading is unreliable and should not be adopted.
+    low_confidence: bool = False
+
+    @property
+    def headers(self) -> tuple[CombinationHeader, ...]:
+        return tuple(
+            CombinationHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def tags(self) -> tuple[CombinationTag, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, CombinationTag)
+        )
+
+    @property
+    def series(self) -> tuple[CombinationSeries, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, CombinationSeries)
+        )
+
+
+@dataclass(frozen=True)
+class UnitNames:
+    # The full names on the summary page.
+    mech: TextCrop
+    pilot: TextCrop
+
+
 @dataclass(frozen=True)
 class TerrainAdaptability:
     # ○ is 3, △ is 2 and － is 1. None is a symbol that the parser did not read.
@@ -438,6 +616,8 @@ class UnitDetailReading:
     terrain_adaptability: TerrainAdaptability | None = None
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: FactionLabel | None = None
+    combination_info: CombinationInfo | None = None
+    unit_names: UnitNames | None = None
 
 
 class DomainState(Protocol):

@@ -4,7 +4,14 @@ from typing import Any
 
 import pytest
 
-from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelReadingBlock, ModelScreen
+from ggge_ai_2.screenmodel.contract import (
+    MapRequest,
+    ModelElement,
+    ModelReadingBlock,
+    ModelScreen,
+    ScrollSection,
+    ScrollStructure,
+)
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 from ggge_ai_2.screenmodel.screens import (
     SCREENS,
@@ -12,6 +19,7 @@ from ggge_ai_2.screenmodel.screens import (
     check_screens,
     definitions_from_screens,
     load_definitions,
+    scroll_structure,
 )
 
 OVERVIEW = ModelScreen.PLAYER_PHASE_OVERVIEW
@@ -136,3 +144,67 @@ def test_real_file_defines_every_model_screen() -> None:
     definitions = load_definitions(SCREENS)
 
     assert {definition.screen for definition in definitions} == set(ModelScreen)
+
+
+def test_real_file_declares_scroll_structures_for_the_three_unit_detail_tabs() -> None:
+    assert scroll_structure(ModelScreen.UNIT_DETAIL_ACTION) == ScrollStructure(
+        sections=(
+            ScrollSection("weapons", "weapon"),
+            ScrollSection("mech_skills", "skill"),
+            ScrollSection("pilot_skills", "skill"),
+        ),
+    )
+    assert scroll_structure(ModelScreen.UNIT_DETAIL_ABILITY) == ScrollStructure(
+        sections=(
+            ScrollSection("mech_abilities", "ability"),
+            ScrollSection("pilot_abilities", "ability"),
+            ScrollSection("optional_parts", "part"),
+        ),
+    )
+    assert scroll_structure(ModelScreen.UNIT_DETAIL_STATE) == ScrollStructure(
+        sections=(
+            ScrollSection("modifier_effects", "modifier_effects"),
+            ScrollSection("mech_tags", "tag"),
+            ScrollSection("pilot_tags", "tag"),
+            ScrollSection("mech_series", "series"),
+            ScrollSection("pilot_series", "series"),
+            ScrollSection("mech_properties", "property"),
+        ),
+        required=(
+            "modifier_effects",
+            "mech_tags",
+            "pilot_tags",
+            "mech_series",
+            "pilot_series",
+        ),
+    )
+
+
+def test_check_rejects_malformed_scroll_declarations() -> None:
+    data = _every_screen(
+        _screen(
+            ModelScreen.UNIT_DETAIL_ACTION,
+            scroll={
+                "sections": [
+                    {"name": "weapons", "item": "weapon"},
+                    {"name": "weapons", "item": "weapon"},
+                ],
+                "required": ["missing"],
+                "extra": 1,
+            },
+        ),
+        _screen(ModelScreen.UNIT_DETAIL_ABILITY, scroll={"sections": ["mech_abilities"]}),
+        _screen(ModelScreen.UNIT_DETAIL_STATE, scroll="bad"),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "unit_detail_action: 'scroll' has unknown key 'extra'",
+        "unit_detail_action: 'scroll.sections' has duplicate sections",
+        "unit_detail_action: 'scroll.required' contains unknown section 'missing'",
+        "unit_detail_ability: 'scroll.sections' must be a non-empty list of objects with"
+        " a 'name' and an 'item'",
+        "unit_detail_state: 'scroll' is not an object",
+    )

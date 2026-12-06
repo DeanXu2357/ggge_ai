@@ -1,4 +1,5 @@
-"""Turn the surveyed '武裝、技能', '能力、OP' and '裝置一覽' lists into stage data, with the text that the LLM reads.
+"""Turn the surveyed lists, tabs and names of the units into stage data, with the text that
+the LLM reads.
 
 The planner keeps the crops of the text, and this module reads them after the survey, so
 a slow LLM does not stall the survey. Each crop is bound to its item from the start, so
@@ -8,7 +9,7 @@ nothing needs to relate an answer back to its unit.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import cv2
@@ -18,14 +19,18 @@ from ggge_ai_2.agent.stage_survey import UnitAbilities, UnitLists
 from ggge_ai_2.belief.contract import (
     AbilityCard,
     AbilityChip,
+    CombinationSeries,
+    CombinationTag,
     MechPropertyRow,
     RangeGrid,
     SkillCard,
     TextCrop,
+    UnitDetailReading,
     WeaponInfo,
 )
 from ggge_ai_2.mapgeom.contract import MapCell
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
+from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedSkill, SurveyedWeapon
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.textreader.contract import TextKind, TextReader
@@ -34,6 +39,8 @@ log = logging.getLogger(__name__)
 
 # The text of a section that shows only '無'. OpenCV gives it, so the LLM does not read it.
 NONE = "無"
+# The reads of one crop before its text stays unread. A new visit would give the same text.
+TEXT_READS = 3
 
 
 def unit_lists(
@@ -115,6 +122,71 @@ def unit_abilities(
     return found
 
 
+def unit_combinations(
+    combinations: Mapping[MapCell, SurveyedCombination | None],
+    reader: TextReader | None,
+    run_dir: Path | None,
+    crops: Path,
+) -> dict[MapCell, stage.StageCombination | None]:
+    """Read the '組合資訊' tabs as 'unit_lists' reads its lists."""
+    if run_dir is not None:
+        (run_dir / crops).mkdir(parents=True, exist_ok=True)
+    found: dict[MapCell, stage.StageCombination | None] = {}
+    for anchor, surveyed in sorted(combinations.items()):
+        if surveyed is None:
+            found[anchor] = None
+            continue
+        texts = _Texts(reader, run_dir, crops / f"unit-{anchor[0]}-{anchor[1]}")
+        effects = texts.item("modifiereffects")
+        effects.save("section", surveyed.modifier_effects.image)
+        found[anchor] = stage.StageCombination(
+            modifier_effects=stage.StageModifierEffects(
+                stage.ModifierEffectState(surveyed.modifier_effects.state.value), effects.crops
+            ),
+            mech_tags=tuple(
+                _tag(tag, texts.item(f"mechtag{index}"))
+                for index, tag in enumerate(surveyed.mech_tags)
+            ),
+            pilot_tags=tuple(
+                _tag(tag, texts.item(f"pilottag{index}"))
+                for index, tag in enumerate(surveyed.pilot_tags)
+            ),
+            mech_series=tuple(
+                _series(item, texts.item(f"mechseries{index}"))
+                for index, item in enumerate(surveyed.mech_series)
+            ),
+            pilot_series=tuple(
+                _series(item, texts.item(f"pilotseries{index}"))
+                for index, item in enumerate(surveyed.pilot_series)
+            ),
+        )
+    return found
+
+
+def unit_names(
+    details: Mapping[MapCell, Sequence[UnitDetailReading]],
+    reader: TextReader | None,
+    run_dir: Path | None,
+    crops: Path,
+) -> dict[MapCell, stage.StageNames | None]:
+    """Read the full names of each unit from its last summary page."""
+    if run_dir is not None:
+        (run_dir / crops).mkdir(parents=True, exist_ok=True)
+    found: dict[MapCell, stage.StageNames | None] = {}
+    for anchor, pages in sorted(details.items()):
+        names = next((page.unit_names for page in reversed(pages) if page.unit_names), None)
+        if names is None:
+            found[anchor] = None
+            continue
+        texts = _Texts(reader, run_dir, crops / f"unit-{anchor[0]}-{anchor[1]}").item("name")
+        found[anchor] = stage.StageNames(
+            mech=texts.read("mech", names.mech, TextKind.NAME),
+            pilot=texts.read("pilot", names.pilot, TextKind.NAME),
+            crops=texts.crops,
+        )
+    return found
+
+
 class _Texts:
     def __init__(self, reader: TextReader | None, run_dir: Path | None, prefix: Path) -> None:
         self.reader = reader
@@ -132,7 +204,12 @@ class _ItemTexts:
         self.crops: dict[str, str] = {}
 
     def save(self, field: str, image: np.ndarray | None) -> None:
-        if self.texts.run_dir is None or image is None:
+        if image is None:
+            return
+        if image.size == 0:
+            log.warning("empty crop", extra={"item": self.name, "field": field})
+            return
+        if self.texts.run_dir is None:
             return
         path = Path(f"{self.texts.prefix}-{self.name}-{field}.png")
         cv2.imwrite(str(self.texts.run_dir / path), image)
@@ -142,12 +219,41 @@ class _ItemTexts:
         self.save(field, crop.image)
         if crop.none:
             return (NONE,)
+        if crop.image.size == 0 or self.texts.reader is None:
+            return None
+        for _ in range(TEXT_READS):
+            lines = self.texts.reader.read(crop.image, kind)
+            if lines is not None:
+                return lines
+        log.warning("text unread", extra={"item": self.name, "field": field})
+        return None
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
         if self.texts.reader is None:
             return None
-        lines = self.texts.reader.read(crop.image, kind)
-        if lines is None:
-            log.warning("text unread", extra={"item": self.name, "field": field})
-        return lines
+        for _ in range(TEXT_READS):
+            name = self.texts.reader.to_chinese(lines)
+            if name is not None:
+                return name
+        log.warning("chinese name unread", extra={"item": self.name, "lines": lines})
+        return None
+
+
+def _tag(tag: CombinationTag, texts: _ItemTexts) -> stage.StageTag:
+    return stage.StageTag(
+        text=texts.read("text", tag.text, TextKind.NAME),
+        applied_bonus=tag.applied_bonus,
+        crops=texts.crops,
+    )
+
+
+def _series(item: CombinationSeries, texts: _ItemTexts) -> stage.StageSeries:
+    logo = texts.read("logo", item.logo, TextKind.LOGO)
+    return stage.StageSeries(
+        logo=logo,
+        chinese=None if logo is None else texts.to_chinese(logo),
+        crops=texts.crops,
+    )
 
 
 def _weapon(item: SurveyedWeapon, texts: _ItemTexts) -> stage.StageWeapon:

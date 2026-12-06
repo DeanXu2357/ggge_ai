@@ -97,6 +97,7 @@ class UiOperation(StrEnum):
     UNIT_DETAIL_ACTION_SCROLL = "unit_detail_action__scroll"
     UNIT_DETAIL_ACTION_WEAPON_CARD = "unit_detail_action__weapon_card"
     UNIT_DETAIL_ABILITY_SCROLL = "unit_detail_ability__scroll"
+    UNIT_DETAIL_STATE_SCROLL = "unit_detail_state__scroll"
     UNIT_DETAIL_SUMMARY_MECH_PROPERTY = "unit_detail_summary__mech_property"
 
 

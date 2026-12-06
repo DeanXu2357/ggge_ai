@@ -19,8 +19,9 @@ from ggge_ai_2.unitdetailparser.glyphs import (
     glyph_image,
     ink_mask,
     ink_score,
-    similarity,
+    shows_none,
     templates,
+    text_ink,
 )
 from ggge_ai_2.unitdetailparser.weapon_list import (
     best_label,
@@ -46,6 +47,8 @@ LEVEL_WHITE = 235
 # The EX badge is a purple disc on the top right of the icon.
 EX = (355, 205, 450, 265)
 EX_PIXELS = 50
+# The chip row starts with either '武器類型' (attack categories) or '補給類型' (supply weapon).
+CATEGORY_LABEL = (455, 210, 605, 252)
 # Each chip holds a colored icon at its left: gold for 射擊, red for 格鬥, purple for 覺醒.
 CHIP_ICONS = (611, 788, 963, 1138)
 CHIP_ICON_WIDTH = 37
@@ -64,24 +67,18 @@ TEXT = (305, 1325)
 TEXT_PAD = 10
 TEXT_BOTTOM = 925
 WORD_SCORE = 0.8
-# The ink of a '無' area is one glyph: an area with more ink is text.
-NONE_SIZE = 1.5
-# A thin or a long part of the ink is a rule of the page, not a glyph.
-RULE_HEIGHT = 4
-RULE_WIDTH = 120
-# The two labeled '無' score 0.74 against each other, and the other sections at most 0.18.
-NONE_SCORE = 0.6
 # Ink wider than this outside the brackets and the known words is an unknown damage type.
 UNKNOWN_WORD = 15
 # A wider gap ends the damage text; other ink of the page can stand further right.
 TEXT_GAP = 40
 GRID = (1392, 187, 1985, 780)
-GRID_SIZES = (5, 7, 9, 11, 13, 15)
+GRID_SIZES = (5, 7, 9, 11, 13, 15, 17, 19)
 # A cell inside this share of its side is the fill; the grid lines and the borders stay out.
 CELL_INSET = 0.15
-# The icons are dark navy, about (128, 64, 32) in BGR. The fills and the empty cells are
-# lighter than FILL_LIGHT in their brightest channel.
+# The icons on unfilled cells are dark navy, about (128, 64, 32) in BGR; on a filled cell
+# (such as a self-centered map weapon's cyan EFFECT origin) the same icon is drawn in white.
 ICON_DARK = 160
+ICON_WHITE = 240
 FILL_LIGHT = 170
 # The 效果範圍 fill is cyan, about (250, 240, 125). An empty cell has a red channel above 200.
 EFFECT_RED = 200
@@ -179,6 +176,14 @@ def _ex(image: np.ndarray, dx: int) -> bool:
 
 
 def _categories(image: np.ndarray, dx: int) -> frozenset[WeaponCategory] | None:
+    label = ink_mask(ink_score(crop(image, _shift(CATEGORY_LABEL, dx))))
+    if label is None:
+        return None
+    hits = _word_hits(label, "categorylabel")
+    if any(word == "補給類型" for word, _, _ in hits):
+        return frozenset()
+    if not any(word == "武器類型" for word, _, _ in hits):
+        return None
     found: set[WeaponCategory] = set()
     for left in CHIP_ICONS:
         box = (left + dx, CHIP_ROWS[0], left + dx + CHIP_ICON_WIDTH, CHIP_ROWS[1])
@@ -215,9 +220,12 @@ def _word_hits(mask: np.ndarray, font: str) -> list[tuple[str, int, int]]:
 
 
 def _damage_types(image: np.ndarray, dx: int, unmatched: list[str]) -> frozenset[DamageType] | None:
-    mask = ink_mask(ink_score(crop(image, _shift(DAMAGE, dx))))
+    area = crop(image, _shift(DAMAGE, dx))
+    if text_ink(area) is None:
+        return frozenset()
+    mask = ink_mask(ink_score(area))
     if mask is None:
-        return None
+        return frozenset()
     hits = _word_hits(mask, "dmgword")
     glyphs = glyph_boxes(mask, split=False)
     text = glyphs[:1]
@@ -275,36 +283,6 @@ def _text(image: np.ndarray, dx: int, header: int | None, end: int | None) -> Te
     return TextImage(area, shows_none(area))
 
 
-def shows_none(area: np.ndarray) -> bool:
-    """True when the only text of the area is one '無'."""
-    template = templates("none").get("無")
-    word = text_ink(area)
-    if template is None or word is None:
-        return False
-    height, width = template.shape
-    if word.shape[0] > NONE_SIZE * height or word.shape[1] > NONE_SIZE * width:
-        return False
-    resized = cv2.resize(word, (width, height), interpolation=cv2.INTER_AREA)
-    return similarity(resized, template) >= NONE_SCORE
-
-
-def text_ink(area: np.ndarray) -> np.ndarray | None:
-    """Return the ink mask cut to the box around the text, without the rules of the page."""
-    mask = ink_mask(ink_score(area))
-    if mask is None:
-        return None
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    kept = np.zeros_like(mask)
-    for index in range(1, count):
-        width, height = stats[index, cv2.CC_STAT_WIDTH], stats[index, cv2.CC_STAT_HEIGHT]
-        if height >= RULE_HEIGHT and width <= RULE_WIDTH:
-            kept[labels == index] = 255
-    rows, columns = np.nonzero(kept)
-    if rows.size == 0:
-        return None
-    return kept[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1]
-
-
 def read_grid(image: np.ndarray, dx: int) -> RangeGrid | None:
     left, top, right, bottom = _shift(GRID, dx)
     area = image[top:bottom, left:right]
@@ -325,7 +303,7 @@ def read_grid(image: np.ndarray, dx: int) -> RangeGrid | None:
                 marks.add(fill)
             if fill is GridMark.EFFECT and _moves(cell):
                 marks.add(GridMark.MOVE)
-            icon = _icon(cell, icons)
+            icon = _icon(cell, icons, fill)
             if icon is not None:
                 marks.add(icon)
             if marks:
@@ -347,7 +325,7 @@ def grid_size(gray: np.ndarray) -> int:
 
 
 def _fill(cell: np.ndarray) -> GridMark | None:
-    light = cell.max(axis=2) >= FILL_LIGHT
+    light = (cell.max(axis=2) >= FILL_LIGHT) & (cell.min(axis=2) < ICON_WHITE)
     pixels = cell[light]
     if pixels.size == 0:
         return None
@@ -365,17 +343,20 @@ def _moves(cell: np.ndarray) -> bool:
     return bool(path.mean() >= MOVE_SHARE)
 
 
-def _icon(cell: np.ndarray, icons: dict[str, np.ndarray]) -> GridMark | None:
-    dark = cell.max(axis=2) < ICON_DARK
-    if dark.mean() < ICON_SHARE:
-        return None
-    mask = cv2.resize(
-        (dark * 255).astype(np.uint8), (ICON_SIZE, ICON_SIZE), interpolation=cv2.INTER_AREA
-    )
-    label = best_label(mask, icons)
-    if label is None:
-        return None
-    return GridMark.SELECT if label == "select" else GridMark.USE
+def _icon(cell: np.ndarray, icons: dict[str, np.ndarray], fill: GridMark | None) -> GridMark | None:
+    candidates = [cell.max(axis=2) < ICON_DARK]
+    if fill is not None:
+        candidates.append(cell.min(axis=2) >= ICON_WHITE)
+    for pixels in candidates:
+        if pixels.mean() < ICON_SHARE:
+            continue
+        mask = cv2.resize(
+            (pixels * 255).astype(np.uint8), (ICON_SIZE, ICON_SIZE), interpolation=cv2.INTER_AREA
+        )
+        label = best_label(mask, icons)
+        if label is not None:
+            return GridMark.SELECT if label == "select" else GridMark.USE
+    return None
 
 
 def _origin(cells: dict[GridCell, frozenset[GridMark]]) -> GridCell | None:

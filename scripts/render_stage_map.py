@@ -37,7 +37,7 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
-from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
@@ -92,6 +92,7 @@ def main() -> int:
         print(f"render_stage_map: {run_dir} has no traced survey", file=sys.stderr)
         return 2
     planner = replay.plan.planner
+    assert isinstance(planner, MapSyncPlanner)
     add_last_reading(run_dir, rows, replay.records)
     surveyed = Belief(
         UiState(UiScreen.PLAYER_PHASE_OVERVIEW),
@@ -113,7 +114,11 @@ def main() -> int:
     replayed = None
     if judgment.columns.size() is not None and judgment.rows.size() is not None:
         replayed = stage_data(
-            judgment, planner.details, replay.stage, header["app_version"], header["code_version"]
+            judgment,
+            replay.stage,
+            header["app_version"],
+            header["code_version"],
+            UnitData(details=planner.details),
         )
 
     mosaic, pasted = paste(run_dir, records, placement, width, height)

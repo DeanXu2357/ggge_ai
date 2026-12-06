@@ -11,31 +11,25 @@ unread.
 
 ## Needs
 
-- A run directory `data/runs/<timestamp>` with a finished survey. The run
-  used `--trace-plans` and `--keep-frames`.
-- The text reader of `config/text_reader.yaml`. For `anthropic`, set
-  `ANTHROPIC_API_KEY`. The script sends each text crop to the reader
-  again (121 crops for UC HARD 1).
+- A run directory `data/runs/<timestamp>` with `survey_result.json`. Each
+  finished survey writes this file, also when its data is not complete.
+- The directory `crops/` of the same run. An unread text shows its crop.
+
+The script reads only these files. It uses no text reader, no key, no
+database and no kept frame.
 
 ## Steps
 
-1. Build the page. UC HARD 1 takes about 2.5 minutes.
+1. Build the page.
 
    ```sh
    uv run python .claude/skills/survey-map/build_survey_page.py data/runs/<timestamp>
    ```
 
-   When the key is in the sops file as `MY_ANTHROPIC_API_KEY`:
-
-   ```sh
-   sops exec-env ~/.config/.gks/all-keys.yaml 'ANTHROPIC_API_KEY="$MY_ANTHROPIC_API_KEY" \
-     uv run python .claude/skills/survey-map/build_survey_page.py data/runs/<timestamp>'
-   ```
-
-   The step is complete when the script prints `survey page:`. The script
-   reads the kept frames again and stops when a planner step is not the
-   logged step. Then the code is not the code of the run. Tell the user
-   the two steps and the code version from the message, and show no page.
+   The step is complete when the script prints `survey page:`. When the
+   script says that the run has no `survey_result.json`, the survey did not
+   finish, or the run is older than this file. Tell the user, and show no
+   page.
 
 2. Show the page. The files are in `data/runs/<timestamp>/survey_page/`.
 
@@ -54,20 +48,17 @@ unread.
      device on Tailscale, bind to the address from `tailscale ip -4`.
      The server has no password.
 
-3. Give the user the link and each item that the page lists under
-   「這次沒讀到的資料」. Tell the user the limits below.
+3. Give the user the link, the result (complete or not complete) and each
+   item that the page lists under 「這次沒讀到的資料」. Tell the user the
+   limits below.
 
 ## Limits of the data
 
-- The run does not keep the answers of the text reader. The page shows
-  new answers for the crops of the run. They can be different from the
-  answers in the run. A text that the run did not read stays unread. An
-  unread text shows its crop.
-- The run compares the names of the units as images. The page shows those
-  images.
-- For a unit that the player controls, the survey reads only the summary
-  page. It has no name, parameters or weapons.
+- A complete survey has each required value of
+  `docs/spec/battle-input-data.md`. That document also lists the known
+  gaps. A complete survey does not make a simulation exact.
+- Only the result file holds our units. The database does not hold them.
 - 「—」 is a value that the run did not read or that the game did not
-  show.
+  show. Only the list of the missing data tells which values are required.
 - The terrain from the blue frame of a unit is experimental. The cell can
   have more terrains.

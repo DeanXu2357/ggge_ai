@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from ggge_ai_2.belief.contract import (
     AbilityChip,
-    AbilityHeader,
     AbilityIcon,
     AbilityList,
     AbilityPanel,
     AbilitySection,
     AbilityTitle,
     ChipKind,
+    CombinationInfo,
+    CombinationSection,
+    CombinationSeries,
+    CombinationTag,
+    Cut,
     DamageType,
+    EmptyMark,
     FactionLabel,
     GridMark,
     ListHeader,
@@ -18,17 +23,21 @@ from ggge_ai_2.belief.contract import (
     MechParameters,
     MechPropertyList,
     MechPropertyRow,
+    ModifierEffects,
+    ModifierEffectState,
     Parameter,
     ParameterKind,
     PilotCondition,
     PilotParameters,
     PilotState,
     RangeGrid,
+    SectionSlice,
     SkillCard,
     Terrain,
     TerrainAdaptability,
     TextCrop,
     UnitDetailReading,
+    UnitNames,
     WeaponCard,
     WeaponCategory,
     WeaponInfo,
@@ -36,7 +45,15 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.interpreter.contract import (
     SeenAbilityChip,
+    SeenAbilityIcon,
     SeenAbilityList,
+    SeenAbilityPanel,
+    SeenAbilityTitle,
+    SeenCombinationInfo,
+    SeenCombinationSeries,
+    SeenCombinationTag,
+    SeenEmptyMark,
+    SeenListHeader,
     SeenMechCondition,
     SeenMechParameters,
     SeenMechPropertyList,
@@ -44,9 +61,12 @@ from ggge_ai_2.interpreter.contract import (
     SeenPilotCondition,
     SeenPilotParameters,
     SeenRangeGrid,
+    SeenSkillCard,
     SeenTerrainAdaptability,
     SeenText,
     SeenUnitDetail,
+    SeenUnitNames,
+    SeenWeaponCard,
     SeenWeaponInfo,
     SeenWeaponSkillList,
 )
@@ -68,6 +88,8 @@ def unit_detail_reading(seen: SeenUnitDetail) -> UnitDetailReading:
         faction_label=(
             None if seen.faction_label is None else FactionLabel(seen.faction_label.value)
         ),
+        combination_info=_combination_info(seen.combination_info),
+        unit_names=_unit_names(seen.unit_names),
     )
 
 
@@ -141,25 +163,30 @@ def _weapon_skill_list(seen: SeenWeaponSkillList | None) -> WeaponSkillList | No
     if seen is None:
         return None
     return WeaponSkillList(
-        headers=tuple(
-            ListHeader(ListSection(header.section.value), header.top) for header in seen.headers
-        ),
-        weapons=tuple(
-            WeaponCard(card.top, card.bottom, card.range, card.power, card.en)
-            for card in seen.weapons
-        ),
-        skills=tuple(
-            SkillCard(
-                card.top,
-                card.bottom,
-                card.level,
-                card.sp,
-                _crop(card.name),
-                _crop(card.description),
-            )
-            for card in seen.skills
-        ),
+        items=tuple(_list_item(item) for item in seen.items),
         view=seen.view,
+    )
+
+
+def _list_item(
+    seen: SeenListHeader | SeenWeaponCard | SeenSkillCard | SeenEmptyMark,
+) -> ListHeader | WeaponCard | SkillCard | EmptyMark:
+    if isinstance(seen, SeenEmptyMark):
+        return EmptyMark(seen.top, seen.bottom)
+    cut = None if seen.cut is None else Cut(seen.cut.value)
+    if isinstance(seen, SeenListHeader):
+        section = None if seen.section is None else ListSection(seen.section.value)
+        return ListHeader(section, seen.top, cut)
+    if isinstance(seen, SeenWeaponCard):
+        return WeaponCard(seen.top, seen.bottom, seen.range, seen.power, seen.en, cut)
+    return SkillCard(
+        seen.top,
+        seen.bottom,
+        seen.level,
+        seen.sp,
+        _crop(seen.name),
+        _crop(seen.description),
+        cut,
     )
 
 
@@ -211,22 +238,29 @@ def _ability_list(seen: SeenAbilityList | None) -> AbilityList | None:
     if seen is None:
         return None
     return AbilityList(
-        headers=tuple(
-            AbilityHeader(AbilitySection(header.section.value), header.top)
-            for header in seen.headers
+        slices=tuple(
+            SectionSlice(
+                None if s.section is None else AbilitySection(s.section.value),
+                s.header_top,
+                tuple(_ability_element(item) for item in s.items),
+            )
+            for s in seen.slices
         ),
         none=tuple(AbilitySection(section.value) for section in seen.none),
-        titles=tuple(
-            AbilityTitle(title.top, title.bottom, title.level, title.group, _crop(title.name))
-            for title in seen.titles
-        ),
-        panels=tuple(
-            AbilityPanel(panel.top, panel.bottom, _chip(panel.chip), _crop(panel.lines))
-            for panel in seen.panels
-        ),
-        icons=tuple(AbilityIcon(icon.top, icon.bottom, icon.image) for icon in seen.icons),
         view=seen.view,
     )
+
+
+def _ability_element(
+    element: SeenAbilityTitle | SeenAbilityPanel | SeenAbilityIcon,
+) -> AbilityTitle | AbilityPanel | AbilityIcon:
+    if isinstance(element, SeenAbilityTitle):
+        return AbilityTitle(
+            element.top, element.bottom, element.level, element.group, _crop(element.name)
+        )
+    if isinstance(element, SeenAbilityPanel):
+        return AbilityPanel(element.top, element.bottom, _chip(element.chip), _crop(element.lines))
+    return AbilityIcon(element.top, element.bottom, element.image)
 
 
 def _chip(seen: SeenAbilityChip | None) -> AbilityChip | None:
@@ -245,3 +279,38 @@ def _mech_property_list(seen: SeenMechPropertyList | None) -> MechPropertyList |
         ),
         cut=seen.cut,
     )
+
+
+def _combination_info(
+    seen: SeenCombinationInfo | None,
+) -> CombinationInfo | None:
+    if seen is None:
+        return None
+    effects = seen.modifier_effects
+    return CombinationInfo(
+        slices=tuple(
+            SectionSlice(
+                None if s.section is None else CombinationSection(s.section.value),
+                s.header_top,
+                tuple(_combination_item(item) for item in s.items),
+            )
+            for s in seen.slices
+        ),
+        modifier_effects=None
+        if effects is None
+        else ModifierEffects(ModifierEffectState(effects.state.value), effects.image),
+        view=seen.view,
+        low_confidence=seen.low_confidence,
+    )
+
+
+def _combination_item(
+    item: SeenCombinationTag | SeenCombinationSeries,
+) -> CombinationTag | CombinationSeries:
+    if isinstance(item, SeenCombinationTag):
+        return CombinationTag(item.top, item.column, _crop(item.text), item.applied_bonus)
+    return CombinationSeries(item.top, item.column, _crop(item.logo))
+
+
+def _unit_names(names: SeenUnitNames | None) -> UnitNames | None:
+    return None if names is None else UnitNames(_crop(names.mech), _crop(names.pilot))

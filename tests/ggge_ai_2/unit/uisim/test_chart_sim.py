@@ -351,6 +351,18 @@ def test_ability_tab_scroll_stays_on_the_tab_with_a_slow_swipe() -> None:
     assert round((start[1] - end[1]) * 1080) == 250
 
 
+def test_combination_tab_scroll_stays_on_the_tab_with_a_slow_swipe() -> None:
+    tab = UiScreen.UNIT_DETAIL_STATE
+    operation = _operation(UiState(tab), UiOperation.UNIT_DETAIL_STATE_SCROLL)
+
+    assert [outcome.then.screen for outcome in operation.outcomes] == [tab]
+    assert isinstance(operation.gesture, UiSwipe)
+    assert operation.gesture.duration == 2.0
+    start, end = operation.gesture.start, operation.gesture.end
+    assert start[0] == end[0]
+    assert round((start[1] - end[1]) * 1080) == 250
+
+
 def test_mech_property_slot_opens_the_mech_property_list() -> None:
     operation = _operation(UiState(SUMMARY), UiOperation.UNIT_DETAIL_SUMMARY_MECH_PROPERTY)
 

@@ -103,6 +103,41 @@ def test_an_answer_that_breaks_the_contract_gives_no_lines(response: Response) -
     assert reader(Messages(response)).read(IMAGE, TextKind.TEXT) is None
 
 
+def test_a_logo_keeps_its_japanese_text() -> None:
+    messages = Messages(answer(["機動戦士ガンダム", "STARDUST MEMORY"]))
+
+    lines = reader(messages).read(IMAGE, TextKind.LOGO)
+
+    assert lines == ("機動戦士ガンダム", "STARDUST MEMORY")
+    _, text = messages.calls[0]["messages"][0]["content"]
+    assert "日文" in text["text"] and "只用繁體中文" not in text["text"]
+
+
+@pytest.mark.parametrize("kind", [kind for kind in TextKind if kind is not TextKind.LOGO])
+def test_only_a_logo_can_hold_japanese_text(kind: TextKind) -> None:
+    assert reader(Messages(answer(["機動戦士"]))).read(IMAGE, kind) is None
+
+
+def test_the_chinese_form_of_a_logo_comes_from_its_text_without_an_image() -> None:
+    messages = Messages(answer(["機動戰士鋼彈0083 STARDUST MEMORY"]))
+
+    name = reader(messages).to_chinese(("機動戦士ガンダム0083", "STARDUST MEMORY"))
+
+    assert name == "機動戰士鋼彈0083 STARDUST MEMORY"
+    (part,) = messages.calls[0]["messages"][0]["content"]
+    assert part["type"] == "text"
+    assert "機動戦士ガンダム0083\nSTARDUST MEMORY" in part["text"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [answer([]), answer(["機動戦士"]), answer(["机动战士"]), answer(["機動戰士", "鋼彈"])],
+    ids=["no_line", "japanese", "simplified", "two_lines"],
+)
+def test_a_chinese_form_that_breaks_the_contract_gives_none(response: Response) -> None:
+    assert reader(Messages(response)).to_chinese(("機動戦士",)) is None
+
+
 def test_a_failed_request_gives_no_lines() -> None:
     request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     messages = Messages(error=anthropic.APITimeoutError(request=request))

@@ -4,13 +4,18 @@ from dataclasses import dataclass
 
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.ability_list import read_ability_list
+from ggge_ai_2.unitdetailparser.combination_info import read_combination_info
 from ggge_ai_2.unitdetailparser.contract import BlocksNotShown, ReadingBlock, UnitDetailReading
 from ggge_ai_2.unitdetailparser.mech_property import (
     read_mech_property_list,
     read_mech_property_slot,
 )
 from ggge_ai_2.unitdetailparser.shown import block_shifts
-from ggge_ai_2.unitdetailparser.summary import read_mech_condition, read_pilot_condition
+from ggge_ai_2.unitdetailparser.summary import (
+    read_mech_condition,
+    read_pilot_condition,
+    read_unit_names,
+)
 from ggge_ai_2.unitdetailparser.tabs import (
     read_mech_parameters,
     read_pilot_parameters,
@@ -90,6 +95,16 @@ class OpenCvUnitDetailParser:
             faction_label=(
                 read_faction_label(image, unmatched, shifts[ReadingBlock.FACTION_LABEL])
                 if ReadingBlock.FACTION_LABEL in blocks
+                else None
+            ),
+            combination_info=(
+                read_combination_info(image, shifts[ReadingBlock.COMBINATION_INFO])
+                if ReadingBlock.COMBINATION_INFO in blocks
+                else None
+            ),
+            unit_names=(
+                read_unit_names(image, shifts[ReadingBlock.UNIT_NAMES])
+                if ReadingBlock.UNIT_NAMES in blocks
                 else None
             ),
             unmatched=tuple(unmatched),

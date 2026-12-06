@@ -58,9 +58,11 @@ def _empty_reading(**blocks: object) -> parsed.UnitDetailReading:
 def test_the_weapon_skill_list_comes_back_whole_and_keeps_its_images() -> None:
     name, text, view = np.zeros((30, 80, 3)), np.zeros((60, 900, 3)), np.zeros((688, 1180))
     listing = parsed.WeaponSkillList(
-        headers=(parsed.ListHeader(parsed.ListSection.PILOT_SKILLS, 622),),
-        weapons=(parsed.WeaponCard(293, 518, "MAP", 4200, 54),),
-        skills=(parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),),
+        items=(
+            parsed.WeaponCard(293, 518, "MAP", 4200, 54),
+            parsed.ListHeader(parsed.ListSection.PILOT_SKILLS, 622),
+            parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),
+        ),
         view=view,
     )
 
@@ -134,18 +136,21 @@ def test_every_layer_has_every_grid_mark() -> None:
 def test_the_ability_list_comes_back_whole_and_keeps_its_images() -> None:
     name, lines, chip, icon, view = (np.zeros((30, 80, 3)) for _ in range(5))
     listing = parsed.AbilityList(
-        headers=(parsed.AbilityHeader(parsed.AbilitySection.MECH_ABILITIES, 243),),
-        none=(parsed.AbilitySection.OPTIONAL_PARTS,),
-        titles=(parsed.AbilityTitle(293, 349, 3, False, parsed.TextImage(name)),),
-        panels=(
-            parsed.AbilityPanel(
-                366,
-                520,
-                parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),
-                parsed.TextImage(lines),
+        slices=parsed.slice_by_headers(
+            ((parsed.AbilitySection.MECH_ABILITIES, 243),),
+            (
+                parsed.AbilityTitle(293, 349, 3, False, parsed.TextImage(name)),
+                parsed.AbilityPanel(
+                    366,
+                    520,
+                    parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),
+                    parsed.TextImage(lines),
+                ),
+                parsed.AbilityIcon(305, 405, icon),
             ),
+            lambda element: element.top,
         ),
-        icons=(parsed.AbilityIcon(305, 405, icon),),
+        none=(parsed.AbilitySection.OPTIONAL_PARTS,),
         view=view,
     )
 
@@ -203,3 +208,53 @@ def test_the_terrain_adaptability_and_the_faction_label_come_back_whole() -> Non
         {belief.Terrain(terrain.value): grade for terrain, grade in grades.items()},
         belief.Terrain.SPACE,
     )
+
+
+def test_the_combination_info_comes_back_whole_and_keeps_its_images() -> None:
+    images = [np.full((2, 2, 3), value, np.uint8) for value in range(3)]
+    view = np.zeros((4, 4), np.uint8)
+    info = parsed.CombinationInfo(
+        slices=parsed.slice_by_headers(
+            tuple((section, top) for top, section in enumerate(parsed.CombinationSection)),
+            (
+                *(
+                    parsed.CombinationTag(10, column, parsed.TextImage(images[0]), mark)
+                    for column, mark in enumerate((True, False, None))
+                ),
+                parsed.CombinationSeries(20, 1, parsed.TextImage(images[1])),
+            ),
+            lambda item: item.top,
+        ),
+        modifier_effects=parsed.ModifierEffects(parsed.ModifierEffectState.PRESENT, images[2]),
+        view=view,
+    )
+
+    read = unit_detail_reading(seen_unit_detail(_empty_reading(combination_info=info)))
+
+    found = read.combination_info
+    assert found is not None
+    assert [(header.section.value, header.top) for header in found.headers] == [
+        (section.value, top) for top, section in enumerate(parsed.CombinationSection)
+    ]
+    assert [(tag.top, tag.column, tag.applied_bonus) for tag in found.tags] == [
+        (10, 0, True),
+        (10, 1, False),
+        (10, 2, None),
+    ]
+    assert all(tag.text.image is images[0] for tag in found.tags)
+    ((top, column, logo),) = [(item.top, item.column, item.logo) for item in found.series]
+    assert (top, column) == (20, 1) and logo.image is images[1]
+    assert found.modifier_effects is not None
+    assert found.modifier_effects.state.value == "present"
+    assert found.modifier_effects.image is images[2]
+    assert found.view is view
+
+
+def test_the_unit_names_come_back_whole_and_keep_their_images() -> None:
+    mech, pilot = (np.zeros((47, 785, 3), np.uint8) for _ in range(2))
+    names = parsed.UnitNames(parsed.TextImage(mech), parsed.TextImage(pilot))
+
+    read = unit_detail_reading(seen_unit_detail(_empty_reading(unit_names=names)))
+
+    assert read.unit_names is not None
+    assert read.unit_names.mech.image is mech and read.unit_names.pilot.image is pilot

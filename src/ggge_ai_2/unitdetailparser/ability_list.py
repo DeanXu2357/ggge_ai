@@ -7,15 +7,15 @@ from ggge_ai_2.unitdetailparser.contract import (
     AbilityChip,
     AbilityHeader,
     AbilityIcon,
-    AbilityPanel,
-    AbilityTitle,
     AbilityList,
+    AbilityPanel,
     AbilitySection,
+    AbilityTitle,
     ChipKind,
     TextImage,
+    slice_by_headers,
 )
-from ggge_ai_2.unitdetailparser.glyphs import similarity, templates
-from ggge_ai_2.unitdetailparser.weapon_info import shows_none
+from ggge_ai_2.unitdetailparser.glyphs import shows_none, similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_list import (
     BAND,
     BLUE_LEAD,
@@ -85,21 +85,27 @@ def read_ability_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> A
     headers = _headers(image, dx)
     card_rows = _card_rows(pixels, dx)
     outside = _outside_rows(pixels, headers, dx)
-    return AbilityList(
-        headers=tuple(header for header, _ in headers),
-        none=_none_sections(image, card_rows, headers, dx),
-        titles=tuple(
+    elements: list[AbilityTitle | AbilityPanel | AbilityIcon] = [
+        *(
             _title(image, pixels, top, bottom, dx, unmatched)
             for top, bottom in _whole_titles(pixels, card_rows, dx)
         ),
-        panels=tuple(
+        *(
             _panel(image, top, bottom, dx, unmatched)
             for top, bottom in _whole_panels(pixels, outside, dx)
         ),
-        icons=tuple(
+        *(
             AbilityIcon(top, bottom, image[top : bottom + 1, left:right].copy())
             for top, bottom, left, right in _whole_icons(pixels, outside, dx)
         ),
+    ]
+    return AbilityList(
+        slices=slice_by_headers(
+            [(header.section, header.top) for header, _ in headers],
+            elements,
+            lambda element: element.top,
+        ),
+        none=_none_sections(image, card_rows, headers, dx),
         view=_view(image, dx),
     )
 

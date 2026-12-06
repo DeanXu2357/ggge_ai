@@ -4022,6 +4022,18 @@
           "deadline": 15.0
         },
         {
+          "name": "unit_detail_state__scroll",
+          "zh": "組合資訊捲動",
+          "description": "右側的組合資訊清單，上下慢速滑動露出其他區塊。［假設］滑動範圍與時間和 unit_detail_ability__scroll 相同，清單的移動距離還沒在實機量過",
+          "gesture": "swipe_y",
+          "duration": 2.0,
+          "to": [
+            "unit_detail_state"
+          ],
+          "rect": [0.3419, 0.4093, 0.8547, 0.7944],
+          "deadline": 3.0
+        },
+        {
           "name": "unit_detail_state__close",
           "zh": "關閉",
           "description": "底部「關閉」",

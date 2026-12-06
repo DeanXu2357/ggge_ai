@@ -5,16 +5,18 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ggge_ai_2.unitdetailparser.contract import MechCondition, PilotCondition, PilotState
+from ggge_ai_2.unitdetailparser.contract import (
+    MechCondition,
+    PilotCondition,
+    TextImage,
+    UnitNames,
+)
 from ggge_ai_2.unitdetailparser.glyphs import (
-    GLYPH_MIN_AREA,
     Box,
     crop,
     ink_mask,
     ink_score,
     read_glyphs,
-    similarity,
-    templates,
     white_score,
 )
 
@@ -64,6 +66,12 @@ STATE: Box = (1880, 612, 2000, 648)
 DAMAGE: Box = (1726, 692, 1984, 725)
 CHANCE_STEP: Box = (1830, 180, 2045, 212)
 
+# A name starts 457 to 460 columns (mech) or 1512 to 1514 columns (pilot) from the left
+# edge of the frame, and the badges before the mech name end at column 434. The magnifier
+# button of a unit of the player stands right of each box.
+MECH_NAME: Box = (450, 545, 1235, 592)
+PILOT_NAME: Box = (1505, 545, 1950, 592)
+
 # OpenCV hues (0 to 179) of the icons. The support attack icon has a red ring, the support
 # defense icon a blue ring, and the chance step icon is an orange disc.
 SUPPORT_ATTACK_HUES = ((170, 179), (0, 10))
@@ -76,7 +84,6 @@ CHANCE_ICON_HEIGHT = 15
 STATE_HUES = (40, 80)
 STATE_SATURATION = 100
 STATE_VALUE = 120
-STATE_SCORE = 0.6
 # The damage text is a light gray on a darker gray box: brighter than the middle of the box.
 DAMAGE_LIFT = 12
 
@@ -95,6 +102,11 @@ def layout(image: np.ndarray, dx: int = 0) -> SummaryLayout:
         & (hsv[:, :, 2] >= BAR_VALUE)
     )
     return ENEMY if bar.mean() >= HP_BAR_SHARE else PLAYER
+
+
+def read_unit_names(image: np.ndarray, dx: int = 0) -> UnitNames:
+    mech, pilot = (crop(image, _shift(box, dx)).copy() for box in (MECH_NAME, PILOT_NAME))
+    return UnitNames(TextImage(mech), TextImage(pilot))
 
 
 def _digits(labels: list[str] | None) -> int | None:
@@ -166,36 +178,9 @@ def state_mask(image: np.ndarray, dx: int = 0) -> np.ndarray:
     return (mask * 255).astype(np.uint8)
 
 
-def read_state(image: np.ndarray, unmatched: list[str], dx: int = 0) -> PilotState | None:
-    found = state_mask(image, dx)
-    if np.count_nonzero(found) < GLYPH_MIN_AREA:
-        return None
-    scores = {
-        state: similarity(found, template)
-        for state in PilotState
-        if (template := templates("state").get(state.name.lower())) is not None
-    }
-    best = max(scores, key=lambda state: scores[state], default=None)
-    state = best if best is not None and scores[best] >= STATE_SCORE else None
-    return _matched(state, "pilot_condition.state", unmatched)
-
-
 def damage_mask(image: np.ndarray, dx: int = 0) -> np.ndarray | None:
     value = crop(image, _shift(DAMAGE, dx)).max(axis=2).astype(np.int32)
     return ink_mask(np.clip(value - int(np.median(value)) - DAMAGE_LIFT, 0, None))
-
-
-def read_damage(image: np.ndarray, unmatched: list[str], dx: int = 0) -> int | None:
-    mask = damage_mask(image, dx)
-    if mask is None:
-        return None
-    labels = read_glyphs(mask, "damage", split=False)
-    damage = (
-        None
-        if not labels or "plus" not in labels or labels[-1] != "percent"
-        else _digits(labels[labels.index("plus") + 1 : -1])
-    )
-    return _matched(damage, "pilot_condition.damage", unmatched)
 
 
 def read_mech_condition(image: np.ndarray, unmatched: list[str], dx: int = 0) -> MechCondition:
@@ -217,8 +202,10 @@ def read_pilot_condition(image: np.ndarray, unmatched: list[str], dx: int = 0) -
         sp=_dark_number(image, found.sp, "pilot_condition.sp", unmatched, dx),
         mp=mp,
         mp_max=mp_max,
-        state=read_state(image, unmatched, dx),
-        damage=read_damage(image, unmatched, dx),
+        # Battle modeling derives tension state and damage bonus from numeric MP, so summary
+        # parsing records only mp/mp_max and skips color/text recognition on state and damage.
+        state=None,
+        damage=None,
         power=_power(image, PILOT_POWER, "pilot_condition.power", unmatched, dx),
         support_attack=icon_count(
             image, found.support, SUPPORT_ATTACK_HUES, SUPPORT_ICON_HEIGHT, dx

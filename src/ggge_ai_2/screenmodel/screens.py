@@ -2,17 +2,27 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from ggge_ai_2.screenmodel.contract import MapRequest, ModelElement, ModelReadingBlock, ModelScreen
+from ggge_ai_2.screenmodel.contract import (
+    MapRequest,
+    ModelElement,
+    ModelReadingBlock,
+    ModelScreen,
+    ScrollSection,
+    ScrollStructure,
+)
 from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 
 SCREENS = Path(__file__).resolve().parents[3] / "assets" / "screen_model" / "screens.json"
 FLAGS = ("phase", "auto", "unit_list")
-SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "reading_blocks", "note"})
+SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "reading_blocks", "scroll", "note"})
 NEED_KEYS = frozenset({"element", "content"})
 MAP_KEYS = frozenset({"chevrons"})
+SCROLL_KEYS = frozenset({"sections", "required"})
+SECTION_KEYS = frozenset({"name", "item"})
 
 Raw = Mapping[str, Any]
 
@@ -77,6 +87,11 @@ def check_screens(data: Raw) -> None:
                 for block in sorted(set(blocks))
                 if blocks.count(block) > 1
             ]
+        if "scroll" in raw:
+            if not isinstance(raw["scroll"], Mapping):
+                problems.append(f"{name}: 'scroll' is not an object")
+            else:
+                problems += _check_scroll(str(name), raw["scroll"])
     problems += [
         f"'{name}' has more than one definition"
         for name in sorted(screens)
@@ -103,4 +118,64 @@ def _definition(raw: Raw) -> ScreenDefinition:
         reading_blocks=frozenset(
             ModelReadingBlock(block) for block in raw.get("reading_blocks", ())
         ),
+        scroll=_scroll(raw["scroll"]) if "scroll" in raw else None,
     )
+
+
+def _check_scroll(name: str, scroll: Raw) -> list[str]:
+    problems = [
+        f"{name}: 'scroll' has unknown key '{key}'" for key in sorted(scroll.keys() - SCROLL_KEYS)
+    ]
+    raw_sections: Any = scroll.get("sections")
+    entries = cast(list[Any], raw_sections) if isinstance(raw_sections, list) else []
+    if not entries or not all(
+        isinstance(section, Mapping)
+        and frozenset(cast(Raw, section)) == SECTION_KEYS
+        and all(isinstance(cast(Raw, section)[key], str) for key in SECTION_KEYS)
+        for section in entries
+    ):
+        return [
+            *problems,
+            f"{name}: 'scroll.sections' must be a non-empty list of objects with"
+            " a 'name' and an 'item'",
+        ]
+    sections: list[str] = [cast(Raw, section)["name"] for section in entries]
+    if len(set(sections)) != len(sections):
+        problems.append(f"{name}: 'scroll.sections' has duplicate sections")
+    if "required" in scroll:
+        required: Any = scroll["required"]
+        if not isinstance(scroll["required"], list) or not all(
+            isinstance(item, str) for item in required
+        ):
+            problems.append(f"{name}: 'scroll.required' must be a list of strings")
+        else:
+            problems += [
+                f"{name}: 'scroll.required' contains unknown section '{item}'"
+                for item in required
+                if item not in sections
+            ]
+    return problems
+
+
+def _scroll(raw: Raw) -> ScrollStructure:
+    return ScrollStructure(
+        sections=tuple(
+            ScrollSection(section["name"], section["item"]) for section in raw["sections"]
+        ),
+        required=tuple(raw.get("required", ())),
+    )
+
+
+@cache
+def scroll_structures(path: Path = SCREENS) -> Mapping[ModelScreen, ScrollStructure]:
+    """Return the declared scroll structure of each scrollable screen in 'path'."""
+    return {
+        definition.screen: definition.scroll
+        for definition in load_definitions(path)
+        if definition.scroll is not None
+    }
+
+
+def scroll_structure(screen: ModelScreen, path: Path = SCREENS) -> ScrollStructure:
+    """Return the declared scroll structure of 'screen'."""
+    return scroll_structures(path)[screen]

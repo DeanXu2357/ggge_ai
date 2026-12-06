@@ -24,6 +24,7 @@ from ggge_ai_2.stagedata.contract import (
     GridMark,
     MechCondition,
     MechParameters,
+    ModifierEffectState,
     NameMask,
     Parameter,
     PilotCondition,
@@ -34,8 +35,13 @@ from ggge_ai_2.stagedata.contract import (
     StageAbilityEntry,
     StageCell,
     StageChip,
+    StageCombination,
     StageData,
+    StageModifierEffects,
+    StageNames,
+    StageSeries,
     StageSkill,
+    StageTag,
     StageTextItem,
     StageUnit,
     StageWeapon,
@@ -71,6 +77,8 @@ PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.n
 DETAIL_COLUMNS = (
     "total_power",
     *(f"mech_condition_{item.name}" for item in fields(MechCondition)),
+    # Includes pilot_condition_state and pilot_condition_damage for now to leave the PostgreSQL
+    # schema untouched; summary parsing writes None until a follow-up migration drops them.
     *(f"pilot_condition_{item.name}" for item in fields(PilotCondition)),
     "mech_parameters_level",
     *(f"mech_parameters_{name}_{part}" for name in MECH_PARAMETERS for part in ("total", "bonus")),
@@ -93,7 +101,9 @@ LIST_COLUMNS = (
     "optional_parts",
     "mech_properties",
 )
-KEY = "stage_id = %s AND stage_app_version = %s"
+# One JSON object for each unit.
+OBJECT_COLUMNS = ("combination", "names")
+KEY = "stage_id = %s AND stage_app_version = %s AND stage_run_id = %s"
 
 
 class PostgresStageStore:
@@ -114,16 +124,18 @@ class PostgresStageStore:
     ) -> None:
         self.close()
 
-    def load(self, stage: str, app_version: str) -> StageData | None:
-        key = (stage, app_version)
+    def load(self, stage: str, app_version: str, run_id: str | None = None) -> StageData | None:
         with self._connection.cursor() as cursor:
             head = cursor.execute(
-                "SELECT code_version, column_count, row_count FROM stage"
-                " WHERE id = %s AND app_version = %s",
-                key,
+                "SELECT run_id, surveyed_at, code_version, column_count, row_count FROM stage"
+                " WHERE id = %s AND app_version = %s AND (%s::text IS NULL OR run_id = %s)"
+                " ORDER BY surveyed_at DESC NULLS LAST, run_id DESC LIMIT 1",
+                (stage, app_version, run_id, run_id),
             ).fetchone()
             if head is None:
                 return None
+            found_run, surveyed_at, code_version, columns, rows = head
+            key = (stage, app_version, found_run)
             terrain: defaultdict[StageCell, set[Terrain]] = defaultdict(set)
             sources: dict[StageCell, TerrainSource] = {}
             for column, row, name, source in cursor.execute(
@@ -144,12 +156,17 @@ class PostgresStageStore:
                 _unit(row)
                 for row in cursor.execute(
                     sql.SQL("SELECT {} FROM stage_unit WHERE " + KEY + " ORDER BY sort").format(
-                        _names(UNIT_COLUMNS + DETAIL_COLUMNS + ADAPTABILITY_COLUMNS + LIST_COLUMNS)
+                        _names(
+                            UNIT_COLUMNS
+                            + DETAIL_COLUMNS
+                            + ADAPTABILITY_COLUMNS
+                            + LIST_COLUMNS
+                            + OBJECT_COLUMNS
+                        )
                     ),
                     key,
                 )
             )
-        code_version, columns, rows = head
         return StageData(
             stage=stage,
             app_version=app_version,
@@ -164,20 +181,24 @@ class PostgresStageStore:
             units=units,
             victory=(),
             events=(),
+            run_id=found_run,
+            surveyed_at=surveyed_at,
         )
 
     def save(self, data: StageData) -> None:
-        key = (data.stage, data.app_version)
+        if data.surveyed_at is None:
+            raise ValueError("stage data needs 'surveyed_at' to be newer than the legacy data")
+        key = (data.stage, data.app_version, data.run_id)
         with self._connection.transaction(), self._connection.cursor() as cursor:
             cursor.execute(
-                "INSERT INTO stage (id, app_version, code_version, column_count, row_count)"
-                " VALUES (%s, %s, %s, %s, %s)",
-                (*key, data.code_version, data.columns, data.rows),
+                "INSERT INTO stage (id, app_version, run_id, surveyed_at, code_version,"
+                " column_count, row_count) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (*key, data.surveyed_at, data.code_version, data.columns, data.rows),
             )
             cursor.executemany(
                 "INSERT INTO stage_terrain"
-                " (stage_id, stage_app_version, cell_column, cell_row, terrain, source)"
-                " VALUES (%s, %s, %s, %s, %s, %s)",
+                " (stage_id, stage_app_version, stage_run_id, cell_column, cell_row, terrain,"
+                " source) VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 [
                     (*key, column, row, terrain.value, cell.source.value)
                     for (column, row), cell in data.terrain.items()
@@ -186,17 +207,19 @@ class PostgresStageStore:
             )
             cursor.executemany(
                 "INSERT INTO stage_deploy_cell"
-                " (stage_id, stage_app_version, slot, cell_column, cell_row)"
-                " VALUES (%s, %s, %s, %s, %s)",
+                " (stage_id, stage_app_version, stage_run_id, slot, cell_column, cell_row)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
                 [(*key, slot, column, row) for slot, (column, row) in enumerate(data.deploy_cells)],
             )
             columns = (
                 "stage_id",
                 "stage_app_version",
+                "stage_run_id",
                 *UNIT_COLUMNS,
                 *DETAIL_COLUMNS,
                 *ADAPTABILITY_COLUMNS,
                 *LIST_COLUMNS,
+                *OBJECT_COLUMNS,
             )
             cursor.executemany(
                 sql.SQL("INSERT INTO stage_unit ({}) VALUES ({})").format(
@@ -209,6 +232,7 @@ class PostgresStageStore:
                         *_detail_row(unit.detail),
                         *_adaptability_row(unit.detail.terrain_adaptability),
                         *_list_row(unit.detail),
+                        *_object_row(unit.detail),
                     )
                     for sort, unit in enumerate(data.units)
                 ],
@@ -285,6 +309,49 @@ def _list_row(detail: UnitDetail) -> tuple[Jsonb | None, ...]:
         None if value is None else Jsonb([writers[column](item) for item in value])
         for column, value in items.items()
     )
+
+
+def _object_row(detail: UnitDetail) -> tuple[Jsonb | None, ...]:
+    combination, names = detail.combination, detail.names
+    return (
+        None if combination is None else Jsonb(_combination_json(combination)),
+        None
+        if names is None
+        else Jsonb(
+            {
+                "mech": _text_json(names.mech),
+                "pilot": _text_json(names.pilot),
+                "crops": dict(names.crops),
+            }
+        ),
+    )
+
+
+def _combination_json(combination: StageCombination) -> dict[str, object]:
+    effects = combination.modifier_effects
+    return {
+        "modifier_effects": {"state": effects.state.value, "crops": dict(effects.crops)},
+        "mech_tags": [_tag_json(tag) for tag in combination.mech_tags],
+        "pilot_tags": [_tag_json(tag) for tag in combination.pilot_tags],
+        "mech_series": [_series_json(item) for item in combination.mech_series],
+        "pilot_series": [_series_json(item) for item in combination.pilot_series],
+    }
+
+
+def _tag_json(tag: StageTag) -> dict[str, object]:
+    return {
+        "text": _text_json(tag.text),
+        "applied_bonus": tag.applied_bonus,
+        "crops": dict(tag.crops),
+    }
+
+
+def _series_json(item: StageSeries) -> dict[str, object]:
+    return {
+        "logo": _text_json(item.logo),
+        "chinese": item.chinese,
+        "crops": dict(item.crops),
+    }
 
 
 def _text_json(text: tuple[str, ...] | None) -> list[str] | None:
@@ -445,6 +512,40 @@ def _text_item(item: dict[str, Any]) -> StageTextItem:
     )
 
 
+def _combination(item: dict[str, Any] | None) -> StageCombination | None:
+    if item is None:
+        return None
+
+    def tags(name: str) -> tuple[StageTag, ...]:
+        return tuple(
+            StageTag(_text(tag["text"]), tag["applied_bonus"], dict(tag["crops"]))
+            for tag in item[name]
+        )
+
+    def series(name: str) -> tuple[StageSeries, ...]:
+        return tuple(
+            StageSeries(_text(one["logo"]), one["chinese"], dict(one["crops"]))
+            for one in item[name]
+        )
+
+    effects = item["modifier_effects"]
+    return StageCombination(
+        modifier_effects=StageModifierEffects(
+            ModifierEffectState(effects["state"]), dict(effects["crops"])
+        ),
+        mech_tags=tags("mech_tags"),
+        pilot_tags=tags("pilot_tags"),
+        mech_series=series("mech_series"),
+        pilot_series=series("pilot_series"),
+    )
+
+
+def _stage_names(item: dict[str, Any] | None) -> StageNames | None:
+    if item is None:
+        return None
+    return StageNames(_text(item["mech"]), _text(item["pilot"]), dict(item["crops"]))
+
+
 def _lists(values: Sequence[object]) -> dict[str, Any]:
     readers: dict[str, Callable[[dict[str, Any]], object]] = {
         "weapons": _weapon,
@@ -475,6 +576,8 @@ def _detail(values: Sequence[object]) -> UnitDetail:
             for name in names
         }
 
+    lists = values[len(numbers) : -len(OBJECT_COLUMNS)]
+    combination, names = cast(list[dict[str, Any] | None], values[-len(OBJECT_COLUMNS) :])
     state = named["pilot_condition_state"]
     return UnitDetail(
         total_power=number("total_power"),
@@ -501,7 +604,9 @@ def _detail(values: Sequence[object]) -> UnitDetail:
                 for item in fields(TerrainAdaptability)
             }
         ),
-        **_lists(values[len(numbers) :]),
+        combination=_combination(combination),
+        names=_stage_names(names),
+        **_lists(lists),
     )
 
 

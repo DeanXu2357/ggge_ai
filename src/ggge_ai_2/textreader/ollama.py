@@ -11,7 +11,13 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from ggge_ai_2.textreader.answer import SCHEMA, answer_lines, prompt
+from ggge_ai_2.textreader.answer import (
+    SCHEMA,
+    answer_lines,
+    chinese_name,
+    chinese_prompt,
+    prompt,
+)
 from ggge_ai_2.textreader.contract import TextKind
 
 log = logging.getLogger(__name__)
@@ -39,6 +45,22 @@ class OllamaTextReader:
         ok, png = cv2.imencode(".png", image)
         if not ok:
             raise ValueError("PNG encoding failed")
+        picture = base64.b64encode(png.tobytes()).decode()
+        return self._ask(
+            {"role": "user", "content": prompt(kind), "images": [picture]},
+            lambda content: answer_lines(content, self.model, kind),
+        )
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return self._ask(
+            {"role": "user", "content": chinese_prompt(lines)},
+            lambda content: chinese_name(content, self.model),
+        )
+
+    def _ask[Kept](
+        self, message: dict[str, object], keep: Callable[[str], Kept | None]
+    ) -> Kept | None:
+        """Return what 'keep' keeps of the answer, or None without an answer."""
         body = json.dumps(
             {
                 "model": self.model,
@@ -52,13 +74,7 @@ class OllamaTextReader:
                     "num_predict": MAX_TOKENS,
                 },
                 "think": False,
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": prompt(kind),
-                        "images": [base64.b64encode(png.tobytes()).decode()],
-                    }
-                ],
+                "messages": [message],
             }
         ).encode()
         start = time.monotonic()
@@ -68,7 +84,7 @@ class OllamaTextReader:
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("text read failed", extra={"model": self.model, "error": str(error)})
             return None
-        kept = answer_lines(content, self.model)
+        kept = keep(content)
         if kept is None:
             return None
         log.info(

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -23,6 +23,8 @@ class ReadingBlock(StrEnum):
     MECH_PROPERTY_SLOT = "mech_property_slot"
     TERRAIN_ADAPTABILITY = "terrain_adaptability"
     FACTION_LABEL = "faction_label"
+    COMBINATION_INFO = "combination_info"
+    UNIT_NAMES = "unit_names"
 
 
 class ParameterKind(StrEnum):
@@ -121,11 +123,20 @@ class ListSection(StrEnum):
     PILOT_SKILLS = "pilot_skills"
 
 
+# The side where the list edge cuts an item.
+class Cut(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
 @dataclass(frozen=True)
 class ListHeader:
-    section: ListSection
-    # The frame row of the top of the blue bar at the left of the header.
+    # None when the frame cuts the header and shows neither its icon nor its word.
+    section: ListSection | None
+    # The frame row of the top of the header, or the first row that shows when the top edge
+    # of the list cuts the header.
     top: int
+    cut: Cut | None = None
 
 
 # A crop of the frame that holds text for the LLM to read. Equality is identity.
@@ -146,6 +157,9 @@ class WeaponCard:
     range: str | None
     power: int | None
     en: int | None
+    # A cut card carries no values: the parser does not read cut cards yet. 'top' or
+    # 'bottom' is then the first or the last row that the frame shows.
+    cut: Cut | None = None
 
 
 @dataclass(frozen=True)
@@ -158,16 +172,76 @@ class SkillCard:
     # The title without the level.
     name: TextImage
     description: TextImage
+    cut: Cut | None = None
+
+
+# The '無' that a section shows when it has no card.
+@dataclass(frozen=True)
+class EmptyMark:
+    top: int
+    bottom: int
+
+
+@dataclass(frozen=True)
+class SectionSlice[Section: StrEnum, Item]:
+    """One section slice visible in a single scroll frame.
+
+    'section' and 'header_top' are None for items sitting above the first visible header.
+    """
+
+    section: Section | None
+    header_top: int | None
+    items: tuple[Item, ...]
+
+
+def slice_by_headers[Section: StrEnum, Item](
+    headers: Sequence[tuple[Section, int]],
+    items: Sequence[Item],
+    top_of: Callable[[Item], int],
+) -> tuple[SectionSlice[Section, Item], ...]:
+    """Partition 'items' into ordered section slices bounded by 'headers'."""
+    ordered = sorted(headers, key=lambda header: header[1])
+    slices: list[SectionSlice[Section, Item]] = []
+    if ordered:
+        leading = tuple(item for item in items if top_of(item) < ordered[0][1])
+        if leading:
+            slices.append(SectionSlice(None, None, leading))
+        for index, (section, top) in enumerate(ordered):
+            next_top = ordered[index + 1][1] if index + 1 < len(ordered) else None
+            own = tuple(
+                item
+                for item in items
+                if top <= top_of(item) and (next_top is None or top_of(item) < next_top)
+            )
+            slices.append(SectionSlice(section, top, own))
+    elif items:
+        slices.append(SectionSlice(None, None, tuple(items)))
+    return tuple(slices)
 
 
 @dataclass(frozen=True)
 class WeaponSkillList:
-    # Only the headers and the cards that the frame shows whole.
-    headers: tuple[ListHeader, ...]
-    weapons: tuple[WeaponCard, ...]
-    skills: tuple[SkillCard, ...]
+    # Every item that the frame shows, from the top of the list area to its bottom. The
+    # planner finds the section of each card from the headers.
+    items: tuple[ListHeader | WeaponCard | SkillCard | EmptyMark, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[ListHeader, ...]:
+        return tuple(item for item in self.items if isinstance(item, ListHeader))
+
+    @property
+    def weapons(self) -> tuple[WeaponCard, ...]:
+        return tuple(item for item in self.items if isinstance(item, WeaponCard))
+
+    @property
+    def skills(self) -> tuple[SkillCard, ...]:
+        return tuple(item for item in self.items if isinstance(item, SkillCard))
+
+    @property
+    def empty(self) -> tuple[EmptyMark, ...]:
+        return tuple(item for item in self.items if isinstance(item, EmptyMark))
 
 
 class WeaponCategory(StrEnum):
@@ -288,16 +362,37 @@ class AbilityIcon:
 
 @dataclass(frozen=True)
 class AbilityList:
-    # Only the elements that the frame shows whole. A group card is taller than the list
-    # area, so the frame gives elements, and the belief assembles the cards.
-    headers: tuple[AbilityHeader, ...]
+    # Only the elements that the frame shows whole, grouped by visible header. A group card
+    # is taller than the list area, so the frame gives elements, and the planner assembles them.
+    slices: tuple[SectionSlice[AbilitySection, AbilityTitle | AbilityPanel | AbilityIcon], ...]
     # The sections that show only a centered '無'.
     none: tuple[AbilitySection, ...]
-    titles: tuple[AbilityTitle, ...]
-    panels: tuple[AbilityPanel, ...]
-    icons: tuple[AbilityIcon, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
+
+    @property
+    def headers(self) -> tuple[AbilityHeader, ...]:
+        return tuple(
+            AbilityHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def titles(self) -> tuple[AbilityTitle, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, AbilityTitle)
+        )
+
+    @property
+    def panels(self) -> tuple[AbilityPanel, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, AbilityPanel)
+        )
+
+    @property
+    def icons(self) -> tuple[AbilityIcon, ...]:
+        return tuple(item for s in self.slices for item in s.items if isinstance(item, AbilityIcon))
 
 
 @dataclass(frozen=True)
@@ -315,6 +410,95 @@ class MechPropertyList:
     rows: tuple[MechPropertyRow, ...]
     # True when the bottom of the list area cuts a row.
     cut: bool
+
+
+class CombinationSection(StrEnum):
+    MODIFIER_EFFECTS = "modifier_effects"
+    MECH_TAGS = "mech_tags"
+    PILOT_TAGS = "pilot_tags"
+    MECH_SERIES = "mech_series"
+    PILOT_SERIES = "pilot_series"
+    MECH_PROPERTIES = "mech_properties"
+
+
+@dataclass(frozen=True)
+class CombinationHeader:
+    section: CombinationSection
+    # The top row of the blue bar.
+    top: int
+
+
+@dataclass(frozen=True)
+class CombinationTag:
+    top: int
+    # 0 to 2, from left to right.
+    column: int
+    text: TextImage
+    # The green background with the up arrow. None when the tag shows only one of the two,
+    # or a background of another color.
+    applied_bonus: bool | None
+
+
+@dataclass(frozen=True)
+class CombinationSeries:
+    top: int
+    # 0 is the left column.
+    column: int
+    # The page shows a series only as its logo.
+    logo: TextImage
+
+
+class ModifierEffectState(StrEnum):
+    # The section shows '無'.
+    NONE = "none"
+    PRESENT = "present"
+
+
+@dataclass(frozen=True)
+class ModifierEffects:
+    state: ModifierEffectState
+    # The whole section below its header.
+    image: np.ndarray
+
+
+@dataclass(frozen=True)
+class CombinationInfo:
+    # Only the elements that the frame shows whole, grouped by visible header.
+    slices: tuple[SectionSlice[CombinationSection, CombinationTag | CombinationSeries], ...]
+    # None when the frame does not show the whole section, or when the section shows neither
+    # '無' nor an icon.
+    modifier_effects: ModifierEffects | None
+    # The list area in gray. Two views give the scroll between their frames.
+    view: np.ndarray
+    # True when a completely visible section shows neither items nor '無', or both.
+    low_confidence: bool = False
+
+    @property
+    def headers(self) -> tuple[CombinationHeader, ...]:
+        return tuple(
+            CombinationHeader(s.section, s.header_top)
+            for s in self.slices
+            if s.section is not None and s.header_top is not None
+        )
+
+    @property
+    def tags(self) -> tuple[CombinationTag, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, CombinationTag)
+        )
+
+    @property
+    def series(self) -> tuple[CombinationSeries, ...]:
+        return tuple(
+            item for s in self.slices for item in s.items if isinstance(item, CombinationSeries)
+        )
+
+
+@dataclass(frozen=True)
+class UnitNames:
+    # The full names on the summary page. The panels of the map cut a long name.
+    mech: TextImage
+    pilot: TextImage
 
 
 @dataclass(frozen=True)
@@ -336,6 +520,8 @@ class UnitDetailReading:
     terrain_adaptability: TerrainAdaptability | None = None
     # None also when the label is neither '我軍' nor '敵軍'.
     faction_label: FactionLabel | None = None
+    combination_info: CombinationInfo | None = None
+    unit_names: UnitNames | None = None
 
 
 class BlocksNotShown(Exception):

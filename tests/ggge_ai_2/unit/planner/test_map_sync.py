@@ -1,252 +1,40 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 from random import Random
+from typing import Any
 
-import numpy as np
-import pytest
-
-from ggge_ai_2.belief.contract import (
-    AbilityHeader,
-    AbilityList,
-    AbilitySection,
-    MechPropertyList,
-    MechPropertyRow,
-    DamageType,
-    ListHeader,
-    ListSection,
-    WeaponCard,
-    WeaponCategory,
-    WeaponInfo,
-    WeaponSkillList,
-    TextCrop,
-    Belief,
-    CellPlace,
-    CellReading,
-    Edge,
-    FactionLabel,
-    MapReading,
-    MechCondition,
-    MechPanel,
-    MechParameters,
-    NameTemplate,
-    PanelIcon,
-    Parameter,
-    ParameterKind,
-    Phase,
-    PilotCondition,
-    PilotPanel,
-    PilotParameters,
-    Sensed,
-    TapMarkReading,
-    Terrain,
-    TerrainAdaptability,
-    UiBasis,
-    UiSource,
-    UnitDetailReading,
-    UnitPanel,
-    UnitReading,
-)
-from ggge_ai_2.belief.contract import PilotState as DetailPilotState
-from ggge_ai_2.belief.contract import PilotState as PanelPilotState
+from ggge_ai_2.belief.contract import Edge, MapReading, TapMarkReading, UnitPanel
 from ggge_ai_2.mapgeom.contract import (
-    CellSeen,
-    Faction,
-    PilotState,
-    Side,
-    TapMark,
-    UnitRole,
-    ViewPhase,
-    ViewUnit,
+    Axis,
+    CellContent,
+    MapCell,
+    MapJudgment,
+    MapUnit,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_sync import (
-    MapSyncAction,
-    MapSyncPlanner,
-    SurveyDone,
-    SwipeMap,
-    TapAlly,
-    TapEmpty,
-    TapEnemy,
-    UiAction,
-    Wait,
-    view_of,
-)
-from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapEmpty, TapEnemy, UiAction, Wait
+from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import Unreachable
-from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.contract import UiScreen, UiState, UiUnitList
-from ggge_ai_2.uisim.stages import load_chart
-from tests.ggge_ai_2.fakes.domain import FakeDomain
+from tests.ggge_ai_2.unit.planner.survey_scenes import (
+    BATTLE_SIM,
+    OVERVIEW,
+    STAGE,
+    board,
+    full_map,
+    given,
+    history,
+    on,
+    panel,
+    swipe_of,
+    unit,
+)
 
-REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
-BATTLE_SIM = ChartUiSim(load_chart(REAL_STAGES))
-STAGE = "story-1-1-hard"
-OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
-
-
-def name(seed: int) -> NameTemplate:
-    return NameTemplate(np.random.default_rng(seed).integers(0, 2, (14, 60), np.uint8) * 255)
-
-
-def panel(seed: int, hp: int = 5000) -> UnitPanel:
-    return UnitPanel(
-        MechPanel(PanelIcon.RED, name(seed), hp, 120, None, None, None),
-        PilotPanel(PanelIcon.GRAY, name(seed + 1000), 30, 40, PanelPilotState.STRONG, None, None),
-    )
-
-
-def unit(
-    pos: tuple[int, int],
-    controllable: bool | None = False,
-    selected: bool = False,
-    enemy_selected: bool = False,
-    cropped: bool = False,
-) -> UnitReading:
-    return UnitReading(pos, (1, 1), controllable, selected, enemy_selected, cropped)
-
-
-def record(item: MapReading) -> Sensed:
-    return Sensed(still(1.0), map=item)
-
-
-def reading(
-    units: tuple[UnitReading, ...] = (),
-    panel_right: UnitPanel | None = None,
-    panel_left: UnitPanel | None = None,
-    width: int = 4,
-) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(3)}
-    for item in units:
-        cells[item.pos] = CellReading.OCCUPIED
-    cells[(3, 2)] = CellReading.UNREADABLE
-    return MapReading(
-        cells, frozenset({Edge.LEFT, Edge.TOP}), units, {}, {}, panel_right, panel_left
-    )
-
-
-def test_a_view_keeps_the_cells_the_borders_the_phase_and_the_turn_of_the_record():
-    view = view_of(Sensed(still(1.0), phase=Phase.PLAYER, turn=1, map=reading()), STAGE)
-
-    assert (view.stage, view.turn, view.phase) == (STAGE, 1, ViewPhase.PLAYER)
-    assert view.borders == frozenset({Side.LEFT, Side.TOP})
-    assert view.cells[(0, 0)] is CellSeen.EMPTY
-    assert view.cells[(3, 2)] is CellSeen.UNREADABLE
-    assert len(view.cells) == 12
-    assert view.tap_mark is None
-
-
-def test_the_left_panel_goes_to_the_enemy_selected_unit_as_an_enemy_brief():
-    enemy = panel(1)
-    view = view_of(
-        record(reading((unit((1, 1), enemy_selected=True), unit((2, 0))), None, enemy)), STAGE
-    )
-
-    selected, other = view.units
-    assert (selected.pos, selected.faction) == ((1, 1), Faction.ENEMY)
-    assert selected.brief is not None
-    assert (selected.brief.mech_role, selected.brief.hp, selected.brief.en) == (
-        UnitRole.ATTACK,
-        5000,
-        120,
-    )
-    assert (selected.brief.pilot_role, selected.brief.mp, selected.brief.mp_max) == (
-        UnitRole.NO_ROLE,
-        30,
-        40,
-    )
-    assert selected.brief.state is PilotState.STRONG
-    assert selected.brief.mech_name is not None and enemy.mech.name is not None
-    assert selected.brief.mech_name.mask is enemy.mech.name.mask
-    assert other == ViewUnit((2, 0), (1, 1), False, None, None)
-
-
-def test_the_right_panel_goes_to_the_selected_unit_without_a_faction():
-    view = view_of(
-        record(reading((unit((0, 1), controllable=True, selected=True),), panel(2))), STAGE
-    )
-
-    [selected] = view.units
-    assert selected.faction is None
-    assert selected.brief is not None and selected.brief.hp == 5000
-
-
-def test_a_view_leaves_out_a_unit_that_the_frame_cuts():
-    view = view_of(record(reading((unit((2, 0)), unit((0, 1), cropped=True)))), STAGE)
-
-    assert view.units == (ViewUnit((2, 0), (1, 1), False, None, None),)
-
-
-def test_the_cells_of_a_cut_large_unit_are_no_evidence():
-    large = UnitReading((0, 0), (2, 2), False, False, False, True)
-    start = reading((large,))
-    cells = {**start.cells, **{cell: CellReading.OCCUPIED for cell in ((1, 0), (0, 1), (1, 1))}}
-
-    view = view_of(record(replace(start, cells=cells)), STAGE)
-
-    assert view.units == ()
-    assert {view.cells[cell] for cell in ((0, 0), (1, 0), (0, 1), (1, 1))} == {CellSeen.UNREADABLE}
-    assert view.cells[(2, 0)] is CellSeen.EMPTY
-
-
-def test_the_cells_of_a_whole_large_unit_and_of_a_cut_small_unit_stay_evidence():
-    large = UnitReading((0, 0), (2, 1), False, False, False, False)
-    small = unit((3, 1), cropped=True)
-    start = reading((large, small))
-
-    view = view_of(record(start), STAGE)
-
-    assert view.cells[(0, 0)] is CellSeen.OCCUPIED
-    assert view.cells[(3, 1)] is CellSeen.OCCUPIED
-
-
-def test_a_panel_without_its_unit_on_the_map_is_dropped():
-    view = view_of(record(reading((unit((2, 0)),), None, panel(3))), STAGE)
-
-    assert view.units == (ViewUnit((2, 0), (1, 1), False, None, None),)
-
-
-def still(at: float) -> StillWindow:
-    return StillWindow(at - 0.5, at, int(at))
-
-
-def on(screen: UiScreen, at: float) -> Belief:
-    return Belief(
-        UiState(screen),
-        UiBasis(UiSource.SEEN, int(at)),
-        FakeDomain(),
-        history=(Sensed(still(at), screen),),
-    )
-
-
-def history(
-    *readings: tuple[float, MapReading],
-    details: tuple[tuple[float, UnitDetailReading], ...] = (),
-) -> tuple[Sensed, ...]:
-    senses = [Sensed(still(at), OVERVIEW, map=item) for at, item in readings]
-    senses.extend(Sensed(still(at), detail=item) for at, item in details)
-    return tuple(sorted(senses, key=lambda sensed: sensed.still.frame_seq))
-
-
-def given(belief: Belief, history: tuple[Sensed, ...]) -> Belief:
-    """Put the senses before the current sense of the belief. A sense of the same frame takes
-    its place."""
-    (current,) = belief.history
-    if history and history[-1].still == current.still:
-        return replace(belief, history=(*history[:-1], replace(history[-1], screen=current.screen)))
-    return replace(belief, history=(*history, current))
-
-
-class MockRandom(Random):
-    def __init__(self, pick: Callable[[int, int], int]) -> None:
-        super().__init__()
-        self.pick = pick
-
-    def randint(self, a: int, b: int) -> int:
-        return self.pick(a, b)
+# The top, the left and the bottom border show, so the survey moves right.
+SIDES = frozenset({Edge.TOP, Edge.LEFT, Edge.BOTTOM})
 
 
 def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
@@ -256,48 +44,28 @@ def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
         StitchMapGeometry(),
         BATTLE_SIM,
         BfsUiSearch(BATTLE_SIM),
-        rng or Random(),
+        rng or Random(0),
     )
 
 
-def board(
-    width: int,
-    height: int,
-    units: tuple[UnitReading, ...] = (),
-    borders: frozenset[Edge] = frozenset(),
-    unreadable: tuple[tuple[int, int], ...] = (),
-    enemy_panel: UnitPanel | None = None,
-) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(height)}
-    for item in units:
-        cells[item.pos] = CellReading.OCCUPIED
-    for cell in unreadable:
-        cells[cell] = CellReading.UNREADABLE
-    return MapReading(cells, borders, units, {}, {}, None, enemy_panel)
+class Run:
+    """Give the planner one map reading at a time, on the overview."""
 
+    def __init__(self, plan: MapSyncPlanner | None = None) -> None:
+        self.plan = plan or planner()
+        self.at = 0.0
+        self.readings: list[tuple[float, MapReading]] = []
 
-def swipe_of(action: MapSyncAction) -> tuple[int, int]:
-    assert isinstance(action, SwipeMap)
-    (start_x, start_y), (end_x, end_y) = action.start, action.end
-    return end_x - start_x, end_y - start_y
+    def see(self, item: MapReading) -> MapSyncAction:
+        self.at += 1.0
+        self.readings.append((self.at, item))
+        return self.plan.decide(given(on(OVERVIEW, self.at), history(*self.readings)))
 
-
-def survey_swipe(plan: MapSyncPlanner, *readings: tuple[float, MapReading]) -> MapSyncAction:
-    """Return the swipe of the planner. A tap on an empty cell before it gets its mark."""
-    at = readings[-1][0]
-    action = plan.decide(given(on(OVERVIEW, at), history(*readings)))
-    if not isinstance(action, TapEmpty):
-        return action
-    marked = replace(readings[-1][1], tap_mark=TapMarkReading(action.cell, None))
-    return plan.decide(given(on(OVERVIEW, at + 1), history(*readings, (at + 1, marked))))
-
-
-def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
-    for item in units:
-        cells[item.pos] = CellReading.OCCUPIED
-    borders = frozenset(Edge)
-    return MapReading(cells, borders, units, {}, {}, None, enemy_panel)
+    @property
+    def judgment(self) -> MapJudgment:
+        judgment = self.plan.judgment
+        assert judgment is not None
+        return judgment
 
 
 def test_on_another_screen_the_planner_goes_back_to_the_overview():
@@ -307,115 +75,6 @@ def test_on_another_screen_the_planner_goes_back_to_the_overview():
     assert action.operation.name == "select_action_in_battle__back"
 
 
-def test_on_the_overview_the_planner_closes_an_open_unit_list_first():
-    belief = on(OVERVIEW, 1.0)
-    belief = replace(belief, ui=UiState(OVERVIEW, unit_list=UiUnitList.OPEN))
-
-    action = planner().decide(given(belief, history((1.0, reading((unit((1, 1)),))))))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__unit_list"
-    assert [outcome.then for outcome in action.operation.outcomes] == [
-        UiState(OVERVIEW, unit_list=UiUnitList.CLOSED)
-    ]
-
-
-def test_with_the_unit_list_closed_the_planner_surveys_the_map():
-    belief = on(OVERVIEW, 1.0)
-    belief = replace(belief, ui=UiState(OVERVIEW, unit_list=UiUnitList.CLOSED))
-
-    action = planner().decide(given(belief, history((1.0, reading((unit((1, 1)),))))))
-
-    assert action == TapEnemy((1, 1))
-
-
-def test_without_a_reading_of_this_cycle_the_planner_waits():
-    action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, reading((unit((1, 1)),))))))
-
-    assert action == Wait()
-
-
-def test_the_planner_taps_a_visible_enemy_without_a_brief():
-    belief = given(on(OVERVIEW, 1.0), history((1.0, reading((unit((1, 1)),)))))
-
-    action = planner().decide(belief)
-
-    assert action == TapEnemy((1, 1))
-
-
-def test_the_planner_does_not_tap_a_unit_that_it_controls():
-    ally = unit((1, 1), controllable=True)
-    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, reading((ally,))))))
-
-    assert not isinstance(action, TapEnemy)
-
-
-def test_the_planner_does_not_tap_a_unit_that_the_frame_cuts():
-    cut = unit((1, 1), cropped=True)
-    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, reading((cut,))))))
-
-    assert not isinstance(action, TapEnemy)
-
-
-def test_the_planner_taps_the_enemy_again_while_its_panel_has_not_shown():
-    plan = planner()
-    # The shape join needs 12 overlapping cells and 2 occupied cells.
-    units = (unit((1, 1)), unit((2, 0), True))
-    first = (1.0, reading(units, width=5))
-    plan.decide(given(on(OVERVIEW, 1.0), history(first)))
-
-    action = plan.decide(given(on(OVERVIEW, 2.0), history(first, (2.0, reading(units, width=5)))))
-
-    assert action == TapEnemy((1, 1))
-
-
-def test_with_every_visible_enemy_known_the_planner_swipes_toward_an_open_side():
-    known = reading((unit((1, 1), enemy_selected=True),), None, panel(4))
-
-    action = survey_swipe(planner(), (1.0, known))
-
-    assert isinstance(action, SwipeMap)
-    (start_x, start_y), (end_x, end_y) = action.start, action.end
-    assert end_x < start_x
-    assert end_y == start_y
-
-
-def test_a_survey_with_both_axes_closed_and_every_enemy_known_needs_the_unit_details():
-    done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
-
-    plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, done)))
-    action = plan.decide(belief)
-
-    assert not isinstance(action, SurveyDone)
-    assert not plan.finished()
-
-
-def test_a_survey_with_an_enemy_without_a_brief_is_not_finished():
-    open_enemy = full_map((unit((1, 1), enemy_selected=True), unit((3, 2))), panel(6))
-
-    plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, open_enemy)))
-    plan.decide(belief)
-
-    assert not plan.finished()
-
-
-def test_a_survey_with_a_unit_of_unknown_control_is_not_finished():
-    unknown = full_map((unit((1, 1), enemy_selected=True), unit((3, 2), None)), panel(7))
-
-    plan, belief = planner(), given(on(OVERVIEW, 1.0), history((1.0, unknown)))
-    plan.decide(belief)
-
-    assert not plan.finished()
-
-
-def test_in_the_enemy_turn_the_planner_waits_for_the_game_to_reach_the_overview():
-    action = planner().decide(given(on(UiScreen.NON_PLAYER_PHASE_BATTLE_VIEW, 1.0), history()))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "non_player_phase_battle_view__wait"
-    assert action.operation.gesture is None
-
-
 def test_the_planner_does_not_end_the_action_of_a_unit_to_reach_the_overview():
     action = planner().decide(given(on(UiScreen.SELECT_WEAPON_IN_BATTLE, 1.0), history()))
 
@@ -423,16 +82,288 @@ def test_the_planner_does_not_end_the_action_of_a_unit_to_reach_the_overview():
     assert action.operation.name == "select_weapon_in_battle__back"
 
 
-def test_on_a_screen_without_a_way_back_the_planner_returns_unreachable():
+def test_on_a_screen_without_a_way_back_the_planner_gives_up_the_survey():
     action = planner().decide(given(on(UiScreen.STORY_STAGE_LIST, 1.0), history()))
 
     assert action == Unreachable(OVERVIEW)
+
+
+def test_on_the_overview_the_planner_closes_an_open_unit_list_first():
+    belief = replace(on(OVERVIEW, 1.0), ui=UiState(OVERVIEW, unit_list=UiUnitList.OPEN))
+
+    action = planner().decide(given(belief, history((1.0, board(5, 3, (unit((1, 1)),))))))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__unit_list"
+
+
+def test_without_a_reading_of_this_cycle_the_planner_waits():
+    seen = history((1.0, board(5, 3, (unit((1, 1)),))))
+
+    action = planner().decide(given(on(OVERVIEW, 2.0), seen))
+
+    assert action == Wait()
 
 
 def test_a_reading_without_cells_makes_the_planner_wait():
     action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, board(0, 0)))))
 
     assert action == Wait()
+
+
+def test_the_planner_taps_a_unit_candidate_without_a_chevron():
+    action = Run().see(board(5, 3, (unit((1, 1)),)))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_the_planner_taps_a_unit_candidate_of_unknown_control():
+    action = Run().see(board(5, 3, (unit((1, 1), controllable=None),)))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_the_planner_does_not_tap_a_unit_with_a_chevron():
+    action = Run().see(board(5, 3, (unit((1, 1), controllable=True),)))
+
+    assert not isinstance(action, TapEnemy)
+
+
+def test_the_planner_does_not_tap_a_unit_that_the_frame_cuts():
+    action = Run().see(board(5, 3, (unit((1, 1), cropped=True),)))
+
+    assert not isinstance(action, TapEnemy)
+
+
+# Two units with a chevron let the shape join the frames of one camera place.
+ANCHORS = (unit((3, 0), controllable=True), unit((0, 2), controllable=True))
+
+
+def test_the_left_panel_after_the_tap_makes_the_candidate_an_attackable_unit():
+    run = Run()
+    assert run.see(board(5, 3, (unit((1, 1)), *ANCHORS))) == TapEnemy((1, 1))
+
+    locked = unit((1, 1), enemy_selected=True)
+    action = run.see(board(5, 3, (locked, *ANCHORS), enemy_panel=panel(1)))
+
+    unit_id = run.judgment.unit_cells[(1, 1)]
+    assert run.judgment.units[unit_id].attackable is True
+    assert run.judgment.units[unit_id].brief is not None
+    assert action != TapEnemy((1, 1))
+
+
+def test_the_right_panel_after_the_tap_makes_the_candidate_a_unit_that_cannot_be_attacked():
+    run = Run()
+    run.see(board(5, 3, (unit((1, 1)), *ANCHORS)))
+
+    run.see(board(5, 3, (unit((1, 1), selected=True), *ANCHORS), ally_panel=panel(2)))
+
+    unit_id = run.judgment.unit_cells[(1, 1)]
+    assert run.judgment.units[unit_id].attackable is False
+
+
+def test_a_tap_mark_on_the_candidate_after_the_tap_makes_its_cell_empty():
+    run = Run()
+    candidate = board(5, 3, (unit((1, 1)), *ANCHORS))
+    assert run.see(candidate) == TapEnemy((1, 1))
+
+    # The parser still reads a unit on the cell.
+    action = run.see(replace(candidate, tap_mark=TapMarkReading((1, 1), None)))
+
+    assert run.judgment.cells[(1, 1)] is CellContent.EMPTY
+    assert (1, 1) not in run.judgment.unit_cells
+    assert action != TapEnemy((1, 1))
+
+
+def test_a_candidate_without_its_panel_or_a_mark_after_the_tap_is_tapped_again():
+    run = Run()
+    candidate = board(5, 3, (unit((1, 1)), *ANCHORS))
+    run.see(candidate)
+
+    assert run.see(candidate) == TapEnemy((1, 1))
+
+
+def test_the_planner_does_not_tap_the_selected_unit_again():
+    unread = UnitPanel(panel(3).mech, replace(panel(3).pilot, mp=None))
+    locked = unit((1, 1), enemy_selected=True)
+
+    action = Run().see(board(5, 3, (locked, *ANCHORS), enemy_panel=unread))
+
+    assert action != TapEnemy((1, 1))
+
+
+def test_a_unit_with_part_of_its_brief_unread_is_tapped_again():
+    run = Run()
+    unread = UnitPanel(panel(3).mech, replace(panel(3).pilot, mp=None))
+    run.see(board(5, 3, (unit((1, 1), enemy_selected=True), *ANCHORS), enemy_panel=unread))
+
+    action = run.see(board(5, 3, (unit((1, 1)), *ANCHORS)))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view_after_the_move():
+    action = Run().see(board(10, 6, ANCHORS, SIDES))
+
+    assert isinstance(action, TapEmpty)
+    reach = 4
+    assert action.cell[0] - reach >= 0
+
+
+def test_after_the_tap_for_the_mark_the_planner_swipes_without_waiting_for_the_mark():
+    run = Run()
+    run.see(board(10, 6, ANCHORS, SIDES))
+
+    action = run.see(board(10, 6, ANCHORS, SIDES))
+
+    drag_x, drag_y = swipe_of(action)
+    assert drag_x < 0
+    assert drag_y == 0
+
+
+def test_with_a_live_mark_that_stays_in_view_the_planner_swipes_without_a_new_tap():
+    run = Run()
+    mark = run.see(board(10, 6, ANCHORS, SIDES))
+    assert isinstance(mark, TapEmpty)
+    marked = replace(board(10, 6, ANCHORS, SIDES), tap_mark=TapMarkReading(mark.cell, None))
+    run.see(marked)
+
+    action = run.see(marked)
+
+    assert isinstance(action, SwipeMap)
+
+
+def test_a_live_mark_that_one_more_cell_of_the_move_takes_out_of_view_gets_a_new_mark():
+    # In run 20261204-235128 a swipe of three rows moved the camera four rows (frame 219).
+    run = Run()
+    mark = run.see(board(10, 6, ANCHORS, SIDES))
+    assert isinstance(mark, TapEmpty)
+    run.see(replace(board(10, 6, ANCHORS, SIDES), tap_mark=TapMarkReading(mark.cell, None)))
+
+    # The move of two columns to the right puts the mark on the left column.
+    edge = replace(board(10, 6, ANCHORS, SIDES), tap_mark=TapMarkReading((2, 3), None))
+    action = run.see(edge)
+
+    assert isinstance(action, TapEmpty)
+
+
+def test_the_views_hold_each_overview_frame_of_the_exploration_in_order():
+    run = Run()
+    first, second = board(10, 6, ANCHORS, SIDES), board(3, 3)
+
+    run.see(first)
+    run.see(second)
+
+    assert [set(view.cells) for view in run.plan.views] == [set(first.cells), set(second.cells)]
+
+
+def test_a_frame_that_joins_nothing_keeps_the_map_of_the_earlier_frames():
+    run = Run()
+    run.see(board(10, 6, ANCHORS, SIDES))
+
+    run.see(board(3, 3))
+
+    assert (run.judgment.columns.length, run.judgment.rows.length) == (10, 6)
+    assert run.judgment.current is None
+
+
+# A sparse map of 16 columns, as in run 20261205-000256 (frames 164 to 168): one unit with a
+# chevron and one unit candidate. The frames show 10 columns and 6 rows, and only the top
+# border and the map's left border join them, so only a tap mark can join two frames.
+SPARSE = {(2, 1): True, (10, 4): False}
+
+
+def sparse(left: int, mark: tuple[int, int] | None = None, locked: bool = False) -> MapReading:
+    """Return the frame whose first column is the map column 'left'. With 'locked', the
+    candidate shows its panel, which covers the cells in the top left corner."""
+    hidden = {(x, y) for x in range(4) for y in range(3)} if locked else set[tuple[int, int]]()
+    units = tuple(
+        unit((x - left, y), controllable, enemy_selected=locked and not controllable)
+        for (x, y), controllable in SPARSE.items()
+        if 0 <= x - left < 10 and (x - left, y) not in hidden
+    )
+    borders = frozenset({Edge.TOP, Edge.LEFT}) if left == 0 else frozenset({Edge.TOP})
+    frame = board(10, 6, units, borders, enemy_panel=panel(1) if locked else None)
+    cells = {cell: seen for cell, seen in frame.cells.items() if cell not in hidden}
+    return replace(
+        frame, cells=cells, tap_mark=None if mark is None else TapMarkReading(mark, None)
+    )
+
+
+def to_the_candidate(run: Run) -> tuple[int, int]:
+    """Move the camera two columns to the right with a mark, and return the cell of the mark
+    in the new frame."""
+    tap = run.see(sparse(0))
+    assert isinstance(tap, TapEmpty)
+    assert isinstance(run.see(sparse(0, tap.cell)), SwipeMap)
+    moved = (tap.cell[0] - 2, tap.cell[1])
+    assert run.see(sparse(2, moved)) == TapEnemy((8, 4))
+    return moved
+
+
+def test_the_frame_after_a_tap_on_a_candidate_joins_the_map_while_the_camera_stays():
+    run = Run()
+    to_the_candidate(run)
+
+    run.see(sparse(2, locked=True))
+
+    assert run.judgment.columns.length == 12
+    unit_id = run.judgment.unit_cells[(10, 4)]
+    assert run.judgment.units[unit_id].attackable is True
+
+
+def test_a_new_mark_of_a_camera_place_joins_the_frame_after_the_next_swipe():
+    run = Run()
+    to_the_candidate(run)
+    tap = run.see(sparse(2, locked=True))
+    assert isinstance(tap, TapEmpty)
+    assert isinstance(run.see(sparse(2, tap.cell)), SwipeMap)
+
+    run.see(sparse(4, (tap.cell[0] - 2, tap.cell[1])))
+
+    assert run.judgment.columns.length == 14
+    assert run.judgment.current is not None
+
+
+class PickDown(Random):
+    """Pick the move that takes the camera down."""
+
+    def choice(self, seq: Any) -> Any:
+        return next(move for move in seq if move[1] > 0)
+
+
+def test_after_three_exploration_actions_without_new_data_the_planner_moves_to_an_open_side():
+    run = Run(planner(rng=PickDown()))
+    # The top and the bottom stay open; the camera does not move.
+    stuck = board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.RIGHT}))
+    drags = [
+        swipe_of(action)
+        for action in (run.see(stuck) for _ in range(8))
+        if isinstance(action, SwipeMap)
+    ]
+
+    assert drags[0][1] > 0
+    assert any(drag_y < 0 for _, drag_y in drags)
+    # Only the move out of a stall uses the whole limit of the camera.
+    assert max(abs(drag_y) for _, drag_y in drags if drag_y < 0) > drags[0][1]
+
+
+def test_with_every_border_closed_and_every_unit_known_the_planner_starts_the_harvest():
+    done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
+
+    action = Run().see(done)
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
+
+
+def test_a_survey_with_an_unconfirmed_unit_candidate_is_not_finished():
+    run = Run()
+
+    action = run.see(full_map((unit((1, 1)), unit((2, 0), True)), None))
+
+    assert action == TapEnemy((1, 1))
+    assert not run.plan.finished()
 
 
 def test_a_survey_without_a_reading_is_not_finished():
@@ -449,651 +380,106 @@ def test_the_planner_judges_only_the_readings_after_the_survey_start():
     after_start.decide(both)
 
     assert from_start.judgment is not None and after_start.judgment is not None
-    # The unit at (0, 2) of the reading before the start leaves an uncertain cell.
     assert (from_start.judgment.uncertain, after_start.judgment.uncertain) == (
         frozenset({(0, 2)}),
         frozenset(),
     )
 
 
-def test_the_planner_does_not_tap_the_selected_enemy_again():
-    unread = UnitPanel(panel(9).mech, replace(panel(9).pilot, mp=None))
-    selected = reading((unit((1, 1), enemy_selected=True),), None, unread)
+def test_a_unit_with_a_chevron_is_tapped_after_the_other_units_in_view():
+    # On a 4x3 map the centre is (1, 1), so the unit with a chevron there is nearer.
+    locked = full_map((unit((3, 2), enemy_selected=True), unit((1, 1), True)), panel(5))
+    unlocked = full_map((unit((3, 2)), unit((1, 1), True)), None)
 
-    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, selected))))
+    action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, locked), (2.0, unlocked))))
 
-    assert not isinstance(action, TapEnemy)
-
-
-def test_the_planner_swipes_toward_a_known_enemy_out_of_view():
-    side = frozenset({Edge.TOP, Edge.BOTTOM})
-    allies = (unit((4, 0), True), unit((5, 3), True))
-    left = board(7, 4, (unit((0, 1)), *allies), side | {Edge.LEFT})
-    right = board(7, 4, (unit((1, 0), True), unit((2, 3), True)), side | {Edge.RIGHT})
-
-    action = survey_swipe(planner(), (1.0, left), (2.0, right))
-
-    move_x, move_y = swipe_of(action)
-    assert move_x > 0
-    assert move_y == 0
+    assert action == TapEnemy((3, 2))
 
 
-def test_with_both_axes_closed_the_planner_swipes_toward_an_uncertain_cell():
-    hidden = board(4, 3, (unit((0, 0), True),), frozenset(Edge), unreadable=((3, 2),))
-
-    action = survey_swipe(planner(), (1.0, hidden))
-
-    move_x, move_y = swipe_of(action)
-    assert move_x < 0
-    assert move_y < 0
-
-
-def test_a_long_swipe_stays_inside_the_swipe_area():
-    wide = board(30, 3, (unit((0, 0), True), unit((1, 2), True)), frozenset({Edge.LEFT}))
-
-    action = survey_swipe(planner(), (1.0, wide))
-
-    assert isinstance(action, SwipeMap)
-    assert action.end[0] == MapSyncPlanner.SWIPE_AREA.left
-
-
-@pytest.mark.parametrize("pick", [min, max])
-def test_after_a_view_that_joins_nothing_the_planner_swipes_back_within_the_jitter(
-    pick: Callable[[int, int], int],
-):
-    plan = planner(rng=MockRandom(pick))
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    first = survey_swipe(plan, (1.0, start))
-    marked = replace(start, tap_mark=TapMarkReading((5, 2), None))
-    lost = board(6, 3, (unit((5, 1), True),))
-
-    back = plan.decide(given(on(OVERVIEW, 3.0), history((1.0, start), (2.0, marked), (3.0, lost))))
-
-    jitter = pick(-MapSyncPlanner.SWIPE_JITTER, MapSyncPlanner.SWIPE_JITTER)
-    assert swipe_of(back) == (-swipe_of(first)[0] + jitter, -swipe_of(first)[1] + jitter)
-
-
-def test_a_view_that_joins_nothing_before_any_swipe_makes_the_planner_wait():
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    lost = board(6, 3, (unit((5, 1), True),))
-
-    action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, start), (2.0, lost))))
-
-    assert action == Wait()
-
-
-def test_before_a_swipe_the_planner_taps_an_empty_cell_that_stays_in_view():
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-
-    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, start))))
-
-    assert isinstance(action, TapEmpty)
-    assert start.cells[action.cell] is CellReading.EMPTY
-
-
-def test_a_swipe_back_keeps_the_record_of_the_mark_tap():
-    plan = planner()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    lost = board(6, 3, (unit((5, 1), True),))
-    views = (start, start, start, lost, start, start)
-    actions: list[MapSyncAction] = []
-    seen: list[tuple[float, MapReading]] = []
-    for at, view in enumerate(views, 1):
-        seen.append((float(at), view))
-        actions.append(plan.decide(given(on(OVERVIEW, float(at)), history(*seen))))
-
-    # tap for a mark, swipe, tap again, lost: swipe back, then swipe without one more tap.
-    assert [type(action) for action in actions] == [
-        TapEmpty,
-        SwipeMap,
-        TapEmpty,
-        SwipeMap,
-        SwipeMap,
-        TapEmpty,
-    ]
-
-
-def test_a_view_without_units_joins_by_the_mark_of_the_numbered_tap():
-    plan = planner()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    tap = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, start))))
-    assert isinstance(tap, TapEmpty)
-    marked = replace(start, tap_mark=TapMarkReading(tap.cell, None))
-    moved = board(6, 3)
-    moved = replace(moved, tap_mark=TapMarkReading((0, 1), None))
-
-    swipe = plan.decide(given(on(OVERVIEW, 2.0), history((1.0, start), (2.0, marked))))
-    plan.decide(given(on(OVERVIEW, 3.0), history((1.0, start), (2.0, marked), (3.0, moved))))
-    judgment = plan.judgment
-
-    assert isinstance(swipe, SwipeMap)
-    assert judgment is not None and judgment.current is not None
-    assert view_of(record(marked), STAGE, 1).tap_mark == TapMark(tap.cell, 1)
-
-
-def test_a_mark_that_the_sense_right_after_the_tap_does_not_show_gets_no_number():
-    plan = planner()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    tap = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, start))))
-    assert isinstance(tap, TapEmpty)
-    marked = replace(start, tap_mark=TapMarkReading(tap.cell, None))
-    moved = replace(board(6, 3), tap_mark=TapMarkReading((0, 1), None))
-    without_map = Sensed(still(2.0), OVERVIEW)
-    senses = (*history((1.0, start)), without_map, *history((3.0, marked)))
-
-    swipe = plan.decide(given(on(OVERVIEW, 3.0), senses))
-    plan.decide(given(on(OVERVIEW, 4.0), (*senses, *history((4.0, moved)))))
-    judgment = plan.judgment
-
-    assert isinstance(swipe, SwipeMap)
-    assert judgment is not None and judgment.current is None
-
-
-@pytest.mark.parametrize("screen", [UiScreen.UNIT_DETAIL_STATE, UiScreen.SELECT_ACTION_IN_BATTLE])
-def test_after_a_sense_off_the_overview_the_mark_of_the_tap_has_no_number(screen: UiScreen):
-    plan = planner()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    tap = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, start))))
-    assert isinstance(tap, TapEmpty)
-    marked = replace(start, tap_mark=TapMarkReading(tap.cell, None))
-    moved = replace(board(6, 3), tap_mark=TapMarkReading((0, 1), None))
-    senses = history((1.0, start), (2.0, marked))
-
-    swipe = plan.decide(given(on(OVERVIEW, 2.0), senses))
-    off = Sensed(still(3.0), screen, map=None if screen is UiScreen.UNIT_DETAIL_STATE else marked)
-    plan.decide(given(on(OVERVIEW, 4.0), (*senses, off, *history((4.0, moved)))))
-    judgment = plan.judgment
-
-    assert isinstance(swipe, SwipeMap)
-    assert judgment is not None and judgment.current is None
-
-
-def test_a_swipe_starts_on_the_empty_cell_nearest_the_centre():
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    places = {
-        cell: CellPlace(
-            (1170 + 125 * (cell[0] - 2), 450 + 125 * (cell[1] - 1)),
-            ((0, 0), (0, 0), (0, 0), (0, 0)),
-        )
-        for cell in start.cells
+def judged(
+    width: int,
+    height: int,
+    closed: frozenset[Edge],
+    view: tuple[int, int, int, int],
+    unknown: Sequence[MapCell] = (),
+    candidates: Sequence[MapCell] = (),
+) -> MapJudgment:
+    """Return a judgment of empty cells. 'view' is the left, top, right and bottom of the
+    current range; 'candidates' are occupied cells without a unit."""
+    cells = {
+        (x, y): CellContent.OCCUPIED if (x, y) in candidates else CellContent.EMPTY
+        for x in range(width)
+        for y in range(height)
+        if (x, y) not in unknown
     }
-    occupied_centre = replace(
-        start,
-        units=(*start.units, unit((2, 1), True)),
-        cells={**start.cells, (2, 1): CellReading.OCCUPIED},
-        places=places,
-    )
-
-    action = survey_swipe(planner(), (1.0, occupied_centre))
-
-    assert isinstance(action, SwipeMap)
-    # (2, 1) holds a unit and (2, 2) another; the empty cells next to the centre are nearest.
-    assert action.start in {
-        places[(1, 1)].center,
-        places[(3, 1)].center,
-        places[(2, 0)].center,
-    }
-
-
-def test_tap_mark_tracking_uses_frame_seq_even_when_old_history_is_dropped():
-    plan = planner()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
-    tap = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, start))))
-    assert isinstance(tap, TapEmpty)
-    marked = replace(start, tap_mark=TapMarkReading(tap.cell, None))
-    moved = replace(board(6, 3), tap_mark=TapMarkReading((0, 1), None))
-
-    swipe = plan.decide(given(on(OVERVIEW, 2.0), history((2.0, marked))))
-    plan.decide(given(on(OVERVIEW, 3.0), history((3.0, moved))))
-    judgment = plan.judgment
-
-    assert isinstance(swipe, SwipeMap)
-    assert judgment is not None and judgment.current is not None
-    assert [view.tap_mark for view in plan.views] == [
-        None,
-        TapMark(tap.cell, 1),
-        TapMark((0, 1), 1),
-    ]
-
-
-MENU = UiScreen.SELECT_ACTION_IN_BATTLE
-SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
-TAB = UiScreen.UNIT_DETAIL_ACTION
-WEAPON_INFO_PAGE = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
-LIST_VIEW = np.random.default_rng(1).integers(0, 255, (688, 300), dtype=np.uint8)
-WEAPONS_HEADER = (ListHeader(ListSection.WEAPONS, 243),)
-CARD = WeaponCard(293, 518, "MAP", 4200, 54)
-LOCKED = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
-UNLOCKED = full_map((unit((1, 1)), unit((2, 0), True)), None)
-PLACES = {
-    (x, y): CellPlace(
-        (462 + 125 * x, 362 + 125 * y),
-        (
-            (400 + 125 * x, 300 + 125 * y),
-            (525 + 125 * x, 300 + 125 * y),
-            (525 + 125 * x, 425 + 125 * y),
-            (400 + 125 * x, 425 + 125 * y),
-        ),
-    )
-    for x, y in LOCKED.cells
-}
-
-
-def summary_page(slot: bool | None = False) -> UnitDetailReading:
-    return UnitDetailReading(
-        None,
-        MechCondition(None, 20000, 271, 5, 40000),
-        PilotCondition(None, 80, 0, 12, DetailPilotState.NORMAL, 0, 30000, 0, 0, 0),
+    left, top, right, bottom = view
+    return MapJudgment(
         None,
         None,
-        mech_property_slot=slot,
-        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
-        faction_label=FactionLabel.ENEMY,
-    )
-
-
-def tab_page(kind: ParameterKind) -> UnitDetailReading:
-    """A tab where the HP has a bonus and shows it as 'kind'; the other numbers have none."""
-    total = Parameter(100, ParameterKind.TOTAL)
-    hp = Parameter(775 if kind is ParameterKind.BONUS else 21000, kind)
-    return UnitDetailReading(
-        91016,
         None,
-        None,
-        MechParameters(10, hp, total, total, total, total, total),
-        PilotParameters(9, total, total, total, total, total, total),
+        Axis(width, Edge.LEFT in closed, Edge.RIGHT in closed),
+        Axis(height, Edge.TOP in closed, Edge.BOTTOM in closed),
+        cells,
+        frozenset(unknown),
+        {},
+        dict[int, MapUnit](),
+        frozenset((x, y) for x in range(left, right + 1) for y in range(top, bottom + 1)),
     )
 
 
-def listed(reading: UnitDetailReading, weapons: tuple[WeaponCard, ...] = ()) -> UnitDetailReading:
-    """The reading with a list frame at the top of the list."""
-    return replace(
-        reading, weapon_skill_list=WeaponSkillList(WEAPONS_HEADER, weapons, (), LIST_VIEW)
-    )
+def move(judgment: MapJudgment) -> Move | None:
+    return planner().exploration_move(judgment)
 
 
-def weapon_info(card: WeaponCard) -> UnitDetailReading:
-    crop = TextCrop(np.zeros((30, 300, 3), np.uint8))
-    info = WeaponInfo(
-        level=5,
-        ex=False,
-        categories=frozenset({WeaponCategory.RANGED}),
-        range=card.range,
-        power=card.power,
-        en=card.en,
-        hit=100,
-        critical=0,
-        ammo=1,
-        damage_types=frozenset({DamageType.BEAM}),
-        target="敵方",
-        grid=None,
-        name=crop,
-        effect=crop,
-        core=None,
-        limit=crop,
-    )
-    return UnitDetailReading(None, None, None, None, None, weapon_info=info)
+# The view of 19 by 13 cells lets the camera move 9 columns and 6 rows with the mark in view:
+# a move of a third to two thirds of that limit is 3 to 6 columns and 2 to 4 rows.
+WIDE = (0, 0, 18, 12)
 
 
-def pressed() -> MapSyncPlanner:
-    plan = planner()
-    action = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, LOCKED))))
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
-    return plan
+def test_with_the_top_open_the_survey_moves_up():
+    assert move(judged(40, 30, frozenset({Edge.LEFT}), WIDE)) == (0, -4)
 
 
-def test_on_a_finished_map_the_planner_presses_the_panel_of_the_locked_enemy():
-    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, LOCKED))))
+def test_with_the_top_closed_and_the_left_open_the_survey_moves_left():
+    assert move(judged(40, 30, frozenset({Edge.TOP}), WIDE)) == (-6, 0)
 
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
-    assert {outcome.then.screen for outcome in action.operation.outcomes} >= {SUMMARY, TAB}
 
+def test_with_the_right_open_the_survey_moves_right_along_the_rows_in_view():
+    assert move(judged(40, 13, frozenset({Edge.TOP, Edge.LEFT}), WIDE)) == (6, 0)
 
-def test_on_a_finished_map_the_planner_locks_a_unit_without_its_detail():
-    plan = planner()
 
-    action = plan.decide(given(on(OVERVIEW, 2.0), history((1.0, LOCKED), (2.0, UNLOCKED))))
+def test_with_the_rows_in_view_known_the_survey_moves_down():
+    closed = frozenset({Edge.TOP, Edge.LEFT, Edge.RIGHT})
 
-    assert action == TapEnemy((1, 1))
+    assert move(judged(19, 20, closed, WIDE)) == (0, 4)
 
 
-def test_the_planner_presses_the_locked_unit_before_it_locks_another():
-    first = full_map(
-        (unit((0, 0), enemy_selected=True), unit((1, 1)), unit((2, 0), True)), panel(4)
-    )
-    # The unit without a lock comes first in the reading.
-    second = full_map(
-        (unit((0, 0)), unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5)
-    )
+def test_after_a_move_down_the_survey_first_sweeps_the_unseen_cells_of_the_rows_in_view():
+    closed = frozenset({Edge.TOP, Edge.LEFT, Edge.RIGHT})
+    unseen = [(x, y) for x in range(19) for y in (18, 19)]
 
-    action = planner().decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
+    assert move(judged(38, 20, closed, (19, 7, 37, 19), unseen)) == (-6, 0)
 
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
 
+def test_with_every_border_closed_the_survey_moves_to_the_nearest_uncertain_cell():
+    far, near = (39, 0), (30, 8)
 
-def test_a_locked_npc_ally_gets_the_press_of_the_right_panel():
-    npc = replace(full_map((unit((1, 1), selected=True), unit((2, 0), True)), None), panel=panel(6))
+    assert move(judged(40, 13, frozenset(Edge), WIDE, [far, near])) == (6, 2)
 
-    action = planner().decide(given(on(OVERVIEW, 1.0), history((1.0, npc))))
 
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__ally_panel_tap"
+def test_with_every_border_closed_the_survey_moves_to_a_candidate_out_of_view():
+    found = judged(40, 13, frozenset(Edge), WIDE, candidates=[(30, 8)])
 
+    assert move(found) == (6, 2)
 
-def test_while_the_press_has_not_opened_a_page_the_planner_waits():
-    plan = pressed()
 
-    action = plan.decide(given(on(OVERVIEW, 2.0), history((1.0, LOCKED), (2.0, LOCKED))))
+def test_with_nothing_left_to_explore_the_survey_does_not_move():
+    assert move(judged(10, 6, frozenset(Edge), (0, 0, 9, 5))) is None
 
-    assert action == Wait()
 
+def test_toward_a_near_cell_the_survey_moves_at_least_a_third_of_the_limit():
+    assert move(judged(40, 30, frozenset(Edge), WIDE, [(10, 7)])) == (3, 2)
 
-def test_a_press_that_opens_no_page_by_its_deadline_is_pressed_again():
-    plan = pressed()
 
-    action = plan.decide(given(on(OVERVIEW, 20.0), history((1.0, LOCKED), (20.0, LOCKED))))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
-
-
-def test_after_the_summary_page_the_planner_opens_a_tab():
-    plan = pressed()
-
-    action = plan.decide(
-        given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=((2.0, summary_page()),)))
-    )
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_summary__detail"
-
-
-def test_after_a_previous_visit_to_another_tab_the_search_still_opens_and_switches_pages():
-    plan = planner()
-    prior_tab = Sensed(still(0.5), UiScreen.UNIT_DETAIL_ACTION)
-    first = given(on(OVERVIEW, 1.0), (prior_tab, *history((1.0, LOCKED))))
-
-    opened = plan.decide(first)
-
-    assert isinstance(opened, UiAction)
-    assert opened.operation.name == "player_phase_overview__enemy_panel_tap"
-    switched = plan.decide(
-        given(
-            on(SUMMARY, 2.0),
-            (prior_tab, *history((1.0, LOCKED), details=((2.0, summary_page()),))),
-        )
-    )
-    assert isinstance(switched, UiAction)
-    assert switched.operation.name == "unit_detail_summary__detail"
-
-
-def test_the_planner_waits_on_a_tab_for_the_bonus_of_a_raised_total():
-    plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
-    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
-
-    action = plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details)))
-
-    assert action == Wait()
-
-
-def test_after_the_tab_wait_the_planner_goes_on_without_the_bonus():
-    plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
-    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((13.0, listed(tab_page(ParameterKind.TOTAL))),)
-
-    action = plan.decide(given(on(TAB, 13.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_action__tab_ability_op"
-
-
-def test_on_the_tab_the_planner_taps_a_whole_weapon_card_in_its_middle():
-    plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
-
-    action = plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_action__weapon_card"
-    assert action.point == (MapSyncPlanner.CARD_TAP_X, (CARD.top + CARD.bottom) // 2)
-
-
-def test_on_the_weapon_info_the_planner_reads_it_and_goes_back_to_the_tab():
-    plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
-    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((3.0, weapon_info(CARD)),)
-
-    action = plan.decide(given(on(WEAPON_INFO_PAGE, 3.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "weapon_info_in_unit_detail__close"
-
-
-def test_with_every_weapon_card_read_the_planner_scrolls_the_list():
-    plan = pressed()
-    details = ((2.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
-    plan.decide(given(on(TAB, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((3.0, weapon_info(CARD)),)
-    plan.decide(given(on(WEAPON_INFO_PAGE, 3.0), history((1.0, LOCKED), details=details)))
-    details += ((4.0, listed(tab_page(ParameterKind.TOTAL), (CARD,))),)
-
-    action = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_action__scroll"
-
-
-ABILITY_PAGE = UiScreen.UNIT_DETAIL_ABILITY
-PROPERTY_PAGE = UiScreen.MECH_PROPERTY_LIST_IN_UNIT_DETAIL
-ABILITIES = UnitDetailReading(
-    None,
-    None,
-    None,
-    None,
-    None,
-    ability_list=AbilityList(
-        (AbilityHeader(AbilitySection.MECH_ABILITIES, 10),), (), (), (), (), LIST_VIEW
-    ),
-)
-
-
-def property_page(cut: bool) -> UnitDetailReading:
-    crop = TextCrop(np.zeros((30, 300, 3), np.uint8))
-    row = MechPropertyRow(160, 383, np.zeros((4, 4)), crop, crop)
-    return UnitDetailReading(
-        None, None, None, None, None, mech_property_list=MechPropertyList((row,), cut)
-    )
-
-
-def weapons_done(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
-    """Read the summary, then the tab and its list to the end, and return the readings."""
-    details: tuple[tuple[float, UnitDetailReading], ...] = ((2.0, summary_page()),)
-    plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((3.0, listed(tab_page(ParameterKind.RAISED_TOTAL))),)
-    scroll = plan.decide(given(on(TAB, 3.0), history((1.0, LOCKED), details=details)))
-    assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_action__scroll"
-    details += ((4.0, listed(tab_page(ParameterKind.BONUS))),)
-    return details
-
-
-def finished_visit(plan: MapSyncPlanner) -> tuple[tuple[float, UnitDetailReading], ...]:
-    """Read every page of the detail up to the end of the ability list."""
-    details = weapons_done(plan)
-    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
-    details += ((5.0, ABILITIES),)
-    scroll = plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details)))
-    assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_ability__scroll"
-    assert not scroll.reverse
-    details += ((6.0, ABILITIES),)
-    return details
-
-
-def test_a_summary_with_a_mech_property_slot_opens_the_mech_property_list():
-    plan = pressed()
-    details = ((2.0, summary_page(slot=True)),)
-
-    action = plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_summary__mech_property"
-
-
-def test_on_the_mech_property_list_the_planner_reads_it_and_closes_it():
-    plan = pressed()
-    details = ((2.0, summary_page(slot=True)),)
-    plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
-    details += ((3.0, property_page(cut=False)),)
-
-    action = plan.decide(given(on(PROPERTY_PAGE, 3.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "mech_property_list_in_unit_detail__close"
-    details += ((4.0, summary_page(slot=True)),)
-    after = plan.decide(given(on(SUMMARY, 4.0), history((1.0, LOCKED), details=details)))
-    assert isinstance(after, UiAction)
-    assert after.operation.name == "unit_detail_summary__detail"
-
-
-def test_a_summary_without_a_mech_property_slot_goes_on_without_the_tap():
-    plan = pressed()
-    details = ((2.0, summary_page(slot=False)),)
-
-    action = plan.decide(given(on(SUMMARY, 2.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_summary__detail"
-
-
-def test_after_the_weapon_list_the_planner_opens_the_ability_tab():
-    plan = pressed()
-    details = weapons_done(plan)
-
-    action = plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert {outcome.then.screen for outcome in action.operation.outcomes} == {ABILITY_PAGE}
-
-
-def test_an_ability_list_without_its_top_scrolls_up():
-    plan = pressed()
-    details = weapons_done(plan)
-    plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
-    assert ABILITIES.ability_list is not None
-    middle = replace(ABILITIES.ability_list, headers=())
-    details += ((5.0, replace(ABILITIES, ability_list=middle)),)
-
-    action = plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_ability__scroll"
-    assert action.reverse
-
-
-def test_with_the_summary_the_tab_and_the_list_read_the_planner_closes_the_detail():
-    plan = pressed()
-    details = finished_visit(plan)
-
-    action = plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
-
-    assert isinstance(action, UiAction)
-    assert action.operation.name == "unit_detail_ability__close"
-
-
-def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishes():
-    plan = pressed()
-    details = finished_visit(plan)
-    plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
-    back = given(on(OVERVIEW, 7.0), history((1.0, LOCKED), (7.0, LOCKED), details=details))
-
-    tap = plan.decide(back)
-
-    assert tap == TapAlly((2, 0))
-    assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
-    assert not plan.finished()
-    page = replace(
-        summary_page(),
-        terrain_adaptability=TerrainAdaptability({Terrain.SPACE: 3}, Terrain.SPACE),
-        faction_label=FactionLabel.PLAYER,
-    )
-    senses = back.history
-    steps: list[MapSyncAction] = []
-    for at, screen, detail in (
-        (8.0, MENU, None),
-        (9.0, SUMMARY, page),
-        (10.0, MENU, None),
-    ):
-        senses = (*senses, Sensed(still(at), screen, detail=detail))
-        steps.append(plan.decide(replace(on(screen, at), history=senses)))
-    # Back on the overview, each tap on an empty cell shows the terrain box of the cell.
-    shown = replace(LOCKED, places=PLACES)
-    action: MapSyncAction = Wait()
-    taps = 0
-    for at in range(11, 40):
-        senses = (*senses, Sensed(still(float(at)), OVERVIEW, map=shown))
-        action = plan.decide(replace(on(OVERVIEW, float(at)), history=senses))
-        if not isinstance(action, TapEmpty):
-            break
-        taps += 1
-        mark = TapMarkReading(action.cell, (Terrain.SPACE,))
-        shown = replace(LOCKED, places=PLACES, tap_mark=mark)
-    empty = {cell for cell, seen in LOCKED.cells.items() if seen is CellReading.EMPTY}
-
-    assert taps == len(empty)
-    assert plan.terrain_boxes == {cell: frozenset({Terrain.SPACE}) for cell in empty}
-    assert [step.operation.name for step in steps if isinstance(step, UiAction)] == [
-        "select_action_in_battle__ally_panel_tap",
-        "unit_detail_summary__close",
-        "select_action_in_battle__back",
-    ]
-    assert isinstance(action, SurveyDone)
-    assert action.judgment is plan.judgment
-    assert plan.controlled == {(2, 0): page}
-    surveyed = plan.lists[(1, 1)]
-    assert surveyed is not None and surveyed.weapons == ()
-    assert plan.abilities[(1, 1)] is not None
-    assert plan.mech_properties == {(1, 1): ()}
-    assert plan.finished()
-
-
-def test_a_controlled_unit_whose_menu_does_not_open_is_given_up_after_two_taps():
-    plan = planner()
-    alone = full_map((unit((2, 0), True),), None)
-    readings = [(1.0, alone)]
-    taps = 0
-    for at in range(1, 60):
-        readings.append((float(at + 1), alone))
-        action = plan.decide(given(on(OVERVIEW, readings[-1][0]), history(*readings)))
-        taps += isinstance(action, TapAlly)
-        if plan.finished():
-            break
-
-    assert taps == 2
-    assert plan.controlled == {(2, 0): None}
-
-
-def test_the_terrain_boxes_of_the_survey_move_to_the_map_cells():
-    plan = planner()
-    whole = full_map((unit((2, 0), True),), None)
-    marked = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.GROUND,)))
-
-    plan.decide(given(on(OVERVIEW, 1.0), history((1.0, marked))))
-
-    assert plan.terrain_boxes == {(1, 1): frozenset({Terrain.GROUND})}
-
-
-def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_step():
-    plan = planner()
-    whole = full_map((unit((2, 0), True),), None)
-    first = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.GROUND,)))
-    second = replace(whole, tap_mark=TapMarkReading((1, 1), (Terrain.SPACE,)))
-
-    plan.decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
-
-    assert plan.terrain_boxes == {}
+def test_toward_a_far_cell_the_survey_moves_at_most_two_thirds_of_the_limit():
+    assert move(judged(40, 30, frozenset(Edge), WIDE, [(35, 25)])) == (6, 4)

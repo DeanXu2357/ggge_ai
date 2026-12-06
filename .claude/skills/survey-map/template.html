@@ -89,6 +89,11 @@ thead th{font-size:13px;font-weight:500;color:var(--soft)}
 .txt span{color:var(--soft);font-size:14px;margin-right:8px}
 .miss{color:var(--redink);font-weight:700}
 .item{border-top:1px solid var(--line);padding-block:10px}
+.check{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:8px}
+.check figure{margin:0;border:1px solid var(--line);padding:8px}
+.check figure.bonus{border-color:#2f7d32;box-shadow:inset 0 0 0 1px #2f7d32}
+.check img{display:block;max-width:100%;max-height:110px;margin-bottom:6px}
+.check small{display:block;color:var(--soft)}
 @media(min-width:960px){.main{grid-template-columns:minmax(0,1fr) 340px}.mapcol{max-width:max(680px,calc((100svh - 230px)*var(--ratio,1.27)))}}
 @media(min-width:700px){.two,.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){h1{font-size:26px}.weapon{grid-template-columns:minmax(0,1fr)}.head{grid-template-columns:40px minmax(0,1fr)}.acts{grid-column:1/3}.acts button{flex:1}}
@@ -111,13 +116,15 @@ thead th{font-size:13px;font-weight:500;color:var(--soft)}
     <h2 id="kinds">機體種類</h2>
     <p class="note" style="margin-top:4px">點一種機體，在地圖上只突顯它。再點一次取消。</p>
     <div class="types" id="types"></div>
-    <p class="note">機體和駕駛員名稱直接顯示程式擷取的名稱影像。程式只用影像比對名稱，沒有轉成文字。名稱結尾的「…」是影像裡原本就有的。</p>
+    <p class="note">機體和駕駛員名稱直接顯示程式擷取的名稱影像。程式用影像比對名稱。名稱結尾的「…」是影像裡原本就有的。</p>
   </aside>
 </main>
 
 <section class="band"><div class="foot"></div>
   <div class="facts" style="padding-top:20px">
     <div><h2>這次沒讀到的資料</h2><ul id="missing"></ul>
+      <h3 style="margin-top:16px">可能是同一個標籤的不同寫法</h3><ul id="spellings"></ul>
+      <p class="note">只供確認，程式沒有修改。少於 4 個字的標籤不比對。</p>
       <p class="note">視窗裡的「—」表示沒有值：可能是沒讀到，也可能是遊戲畫面沒有顯示。</p></div>
     <div><h2>資料來源</h2><ul id="source"></ul></div>
   </div>
@@ -133,6 +140,7 @@ const T={space:'宇宙',atmospheric:'空中',ground:'陸地',surface:'水面',un
 const G={3:'○',2:'△',1:'－'};
 const ROLE={attack:'攻擊型',endurance:'耐久型',support:'支援型',no_role:'無類型'};
 const WHY={'no blue frame on the summary page':'總覽頁沒有讀到藍框','no terrain box':'沒有讀到地形框'};
+const reason=why=>WHY[why]||why;
 const num=v=>v===null||v===undefined?'—':typeof v==='number'?v.toLocaleString('en-US'):String(v);
 const at=p=>`(${p[0]}, ${p[1]})`;
 const L=i=>i<26?String.fromCharCode(65+i):String(i+1);
@@ -141,6 +149,7 @@ const covered=u=>Array.from({length:u.size[0]*u.size[1]},(_,i)=>[u.pos[0]+i%u.si
 const ground=list=>list.length===1?`var(--${list[0]})`:`linear-gradient(135deg,${list.map((n,i)=>`var(--${n}) ${i*100/list.length}% ${(i+1)*100/list.length}%`).join(',')})`;
 const terrainName=list=>list.map(n=>T[n]).join('＋');
 let units=[],map=null,picked=null,shown=0;
+const gapsOf=u=>map.missing.filter(m=>m.unit&&m.unit.join()===u.pos.join());
 
 const token=(u,tag,props)=>h(tag,{...props,class:`tok ${u.kind} ${props&&props.class||''}`},u.label);
 const nameImg=(m,label)=>{const e=h('span',{class:'name',role:'img','aria-label':label});e.style.setProperty('--m',`url("${m.src}")`);e.style.width=`${Math.round(m.w*26/m.h)}px`;return e};
@@ -198,14 +207,35 @@ const ability=a=>[h('b',{},text(a.name,a,'name')),a.level===null||/LV/.test((a.n
 const plain=a=>[h('b',{},text(a.name,a,'name')),h('p',{},text(a.description,a,'description'))];
 const skill=a=>[h('b',{},text(a.name,a,'name'),a.level?` LV${a.level}`:''),h('p',{},a.sp===null?'':`SP ${a.sp}　`,text(a.description,a,'description'))];
 
-function enemyBody(u){
-  const d=u.detail;
+const picture=(x,k,alt)=>x.images&&x.images[k]?h('img',{src:x.images[k],alt,loading:'lazy'}):null;
+const unreadMark=()=>h('b',{class:'miss'},'未讀');
+function nameCheck(n){
+  if(n===null)return section('全名',h('p',{class:'miss'},'未讀'));
+  return section('全名（總覽頁）',h('div',{class:'check'},[['mech','機體'],['pilot','駕駛員']].map(([k,t])=>h('figure',{},picture(n,k,`${t}名稱的裁圖`),h('small',{},t),n[k]===null?unreadMark():n[k].join('')))));
+}
+const tag=t=>h('figure',{class:t.applied_bonus?'bonus':''},picture(t,'text','標籤的裁圖'),t.text===null?unreadMark():t.text.join(''),h('small',{},t.applied_bonus===null?'標記未讀':t.applied_bonus?'套用加成（綠底與向上箭頭）':'沒有標記'));
+const series=x=>h('figure',{},picture(x,'logo','系列標誌的裁圖'),h('small',{},'標誌原文'),x.logo===null?unreadMark():x.logo.join(' / '),h('small',{},'LLM 轉換的中文（待確認）'),x.chinese===null?unreadMark():x.chinese);
+function combination(c){
+  if(c===null)return section('組合資訊',h('p',{class:'miss'},'未讀'));
+  const group=(title,items,draw)=>section(title,items.length?h('div',{class:'check'},items.map(draw)):h('p',{class:'note'},'無'));
+  const e=c.modifier_effects;
+  return [section('修正效果',e.state==='none'?h('p',{},'無'):[h('p',{class:'miss'},'有內容，但目前還不能判讀。'),h('div',{class:'check'},h('figure',{},picture(e,'section','修正效果區的裁圖')))]),
+    group('機體標籤',c.mech_tags,tag),group('駕駛員標籤',c.pilot_tags,tag),group('機體系列',c.mech_series,series),group('駕駛員系列',c.pilot_series,series)];
+}
+function head(u){
+  if(u.kind!=='player')return h('div',{class:'names'},h('span',{},'機體'),nameImg(u.mech,`機體名稱影像，種類 ${u.label}`),h('span',{},'駕駛員'),nameImg(u.pilot,'駕駛員名稱影像'));
+  return h('p',{class:'note'},`陣營標籤：${u.side||'未讀'}${u.faction?'':'（沒有判斷陣營）'}。我方資料只屬於這次出擊，不存入資料庫。`);
+}
+function body(u){
+  const d=u.detail,b=u.kind==='player'?u:u.brief;
   return [
-    h('div',{class:'names'},h('span',{},'機體'),nameImg(u.mech,`機體名稱影像，種類 ${u.label}`),h('span',{},'駕駛員'),nameImg(u.pilot,'駕駛員名稱影像')),
+    head(u),
+    nameCheck(d.names),
     h('p',{},nearest(u)),
     section('整體',stats([['總戰鬥力',d.total_power],['占用格數',u.size.join('×')]])),
-    condition(d.mech_condition,d.pilot_condition,u.brief),
+    condition(d.mech_condition,d.pilot_condition,b),
     adapt(d.terrain_adaptability,null),
+    combination(d.combination),
     h('div',{class:'two'},
       params('機體參數',d.mech_parameters,{hp:'HP',en:'EN',movement:'移動力',attack:'攻擊力',defense:'防禦力',mobility:'機動力'}),
       params('駕駛員參數',d.pilot_parameters,{ranged:'射擊',melee:'格鬥',awaken:'覺醒',defense:'守備',reaction:'反應',sp:'SP'})),
@@ -213,14 +243,6 @@ function enemyBody(u){
     h('div',{class:'two'},list('機體能力',d.mech_abilities,ability),list('駕駛員能力',d.pilot_abilities,ability),
       list('機體技能',d.mech_skills,skill),list('駕駛員技能',d.pilot_skills,skill),
       list('裝置',d.mech_properties,plain),list('選用零件（OP）',d.optional_parts,plain))];
-}
-function playerBody(u){
-  const r=u.summary;
-  if(!r)return [h('p',{},nearest(u)),h('p',{class:'miss'},'機體資料未讀：沒有讀到這台單位的總覽頁。')];
-  return [h('p',{},nearest(u)),
-    h('p',{class:'note'},`陣營標籤：${r.faction_label||'未讀'}。流程只讀我方單位的總覽頁，不讀名稱、參數、武裝和能力，也不存入關卡資料。`),
-    condition(r.mech_condition||{},r.pilot_condition||{},null),
-    r.terrain_adaptability?adapt(r.terrain_adaptability.grades,r.terrain_adaptability.current):section('地形適性',h('p',{class:'miss'},'未讀'))];
 }
 function open(i){
   shown=(i+units.length)%units.length;
@@ -230,7 +252,7 @@ function open(i){
     h('div',{class:'head'},token(u,'b',{class:'key'}),
       h('div',{},h('h2',{id:'wtitle'},`${SIDE[u.kind]} ${u.label}，位置 ${at(u.pos)}`)),
       h('div',{class:'acts'},h('button',{id:'prev',type:'button','aria-label':'上一台',onclick:go(-1)},'上一台'),h('button',{id:'next',type:'button','aria-label':'下一台',onclick:go(1)},'下一台'),h('button',{type:'button',onclick:()=>win.close()},'關閉'))),
-    h('div',{class:'body'},u.kind==='player'?playerBody(u):enemyBody(u)));
+    h('div',{class:'body'},body(u)));
   if(!win.open)win.showModal();
   win.scrollTop=0;
 }
@@ -238,13 +260,13 @@ $('win').addEventListener('click',e=>{if(e.target===$('win'))$('win').close()});
 $('win').addEventListener('close',()=>{const b=document.querySelector(`[data-unit="${shown}"]`);if(b)b.focus()});
 
 function drawMap(){
-  const board=$('board'),terrain=new Map(map.terrain.map(c=>[c.pos.join(),{t:c.terrains,s:c.source}])),gaps=new Map(map.terrain_unread.map(c=>[c.pos.join(),c.reason])),who=new Map(units.flatMap((u,i)=>covered(u).map(c=>[c.join(),i])));
+  const board=$('board'),terrain=new Map(map.terrain.map(c=>[c.pos.join(),{t:c.terrains,s:c.source}])),gaps=new Map(map.missing.filter(m=>!m.unit).map(m=>[m.field,m.reason])),who=new Map(units.flatMap((u,i)=>covered(u).map(c=>[c.join(),i])));
   board.style.gridTemplateColumns=`26px repeat(${map.columns},minmax(24px,1fr))`;
   board.style.minWidth=`${27+25*map.columns}px`;
   document.querySelector('.mapcol').style.setProperty('--ratio',(map.columns+1)/(map.rows+1));
   const say=(x,y)=>{
     const k=`${x},${y}`,t=terrain.get(k),u=units[who.get(k)];
-    $('read').textContent=`${at([x,y])}　${u?`${SIDE[u.kind]} ${u.label}　`:''}`+(t?`${terrainName(t.t)}，${t.s==='box'?'點空格讀到':'由單位頁藍框讀到（實驗）'}`:`地形未讀：${WHY[gaps.get(k)]||gaps.get(k)||'沒有紀錄'}`);
+    $('read').textContent=`${at([x,y])}　${u?`${SIDE[u.kind]} ${u.label}　`:''}`+(t?`${terrainName(t.t)}，${t.s==='box'?'點空格讀到':'由單位頁藍框讀到（實驗）'}`:`地形未讀：${reason(gaps.get(`terrain ${at([x,y])}`)||'')||'沒有紀錄'}`);
   };
   board.append(h('div',{class:'rule'}));
   for(let x=0;x<map.columns;x++)board.append(h('div',{class:'rule'},String(x)));
@@ -256,7 +278,7 @@ function drawMap(){
       if(t)cell.style.background=ground(t.t);
       if(i!==undefined&&units[i].pos.join()===k){
         const u=units[i];
-        const tok=token(u,'button',{type:'button','data-unit':i,class:u.kind==='player'&&!u.summary?'gap':'','aria-label':`${SIDE[u.kind]} ${u.label}，位置 ${at(u.pos)}，開啟機體資訊`,onclick:()=>open(i),onfocus:()=>say(x,y)});
+        const tok=token(u,'button',{type:'button','data-unit':i,class:gapsOf(u).length?'gap':'','aria-label':`${SIDE[u.kind]} ${u.label}，位置 ${at(u.pos)}，開啟機體資訊`,onclick:()=>open(i),onfocus:()=>say(x,y)});
         tok.style.width=`calc(${u.size[0]*100}% - 12%)`;
         tok.style.height=`calc(${u.size[1]*100}% - 12%)`;
         cell.append(tok);
@@ -281,7 +303,6 @@ function drawTypes(){
     $('types').append(b);
   });
 }
-const unreadTexts=v=>v===null||typeof v!=='object'?0:Object.entries(v).reduce((n,[k,x])=>n+(x===null&&['name','description','effect','core','limit','lines'].includes(k)?1:unreadTexts(x)),0);
 function drawNotes(){
   const count=k=>units.filter(u=>u.kind===k).length,total=map.columns*map.rows,combos=new Map(),item=s=>h('li',{},s);
   map.terrain.forEach(c=>{const k=c.terrains.join();combos.set(k,(combos.get(k)||0)+1)});
@@ -291,23 +312,16 @@ function drawNotes(){
   $('legend').append(...Object.keys(SIDE).filter(count).map(k=>h('span',{},h('b',{class:`tok ${k} key`},mark[k][0]),mark[k][1])),
     ...[...combos.keys()].map(k=>h('span',{},swatch(k),terrainName(k.split(',')))),
     h('span',{},h('i',{class:'cell unread'}),'地形未讀'));
-  const known=new Set([...map.terrain,...map.terrain_unread].map(c=>c.pos.join()));
-  const missing=map.terrain_unread.map(c=>`${at(c.pos)} 的地形：${WHY[c.reason]||c.reason}`);
-  if(total>known.size)missing.push(`另有 ${total-known.size} 格沒有地形資料，也沒有記錄原因`);
-  units.forEach(u=>{
-    if(u.kind==='player'){if(!u.summary)missing.push(`${at(u.pos)} 的我方單位：沒有讀到總覽頁`);return}
-    const lists=['weapons','mech_skills','pilot_skills','mech_abilities','pilot_abilities','optional_parts','mech_properties'];
-    const gone=lists.filter(k=>u.detail[k]===null).length,texts=lists.reduce((n,k)=>n+unreadTexts(u.detail[k]||[]),0);
-    if(gone)missing.push(`${at(u.pos)} 的${SIDE[u.kind]} ${u.label}：${gone} 份清單未讀`);
-    if(texts)missing.push(`${at(u.pos)} 的${SIDE[u.kind]} ${u.label}：${texts} 段文字未讀，點單位看原始裁圖`);
-  });
-  $('missing').append(...(missing.length?missing:['沒有未讀的地形、總覽頁、清單或文字']).map(item));
-  $('source').append(...[`執行紀錄：${map.run}`,`關卡代號：${map.stage}`,`遊戲版本：${map.app_version}`,`程式版本：${map.code_version}`,'資料來自這次執行的畫面和操作紀錄，沒有使用資料庫。','武裝、能力等文字是用這次的裁圖重新辨識，不是執行當時的答案。執行時沒讀到的文字維持未讀；重讀失敗的文字也顯示未讀。','來源是「藍框」的地形屬於實驗性資料：一格可能還有其他地形。'].map(item));
+  const label=m=>{const u=m.unit&&units.find(v=>v.pos.join()===m.unit.join());return u?`${SIDE[u.kind]} ${u.label} ${at(u.pos)}`:m.unit?at(m.unit):'地圖'};
+  const missing=map.missing.map(m=>`${label(m)}：${m.field}，${reason(m.reason)}${m.frame_seq===null?'':`（幀 ${m.frame_seq}）`}`);
+  $('missing').append(...(missing.length?missing:['沒有缺漏']).map(item));
+  $('spellings').append(...(map.tag_spellings.length?map.tag_spellings.map(p=>p.join('、')):['沒有']).map(item));
+  $('source').append(...[`執行紀錄：${map.run}`,`關卡代號：${map.stage}`,`遊戲版本：${map.app_version}`,`程式版本：${map.code_version}`,'資料來自這次執行寫出的 survey_result.json，文字是執行當時的答案。',map.complete?'資料足夠，關卡資料會寫入資料庫。':'資料不足，關卡資料沒有寫入資料庫。','來源是「藍框」的地形屬於實驗性資料：一格可能還有其他地形。'].map(item));
 }
 fetch('survey.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(rows=>{
   map=rows.find(r=>r.kind==='map');
   let n=0;
-  units=rows.filter(r=>r.kind!=='map').map(u=>({...u,label:u.kind==='player'?String(++n):L(u.type)}));
+  units=rows.filter(r=>r.kind!=='map').map(u=>({...u,side:u.label,label:u.kind==='player'?String(++n):L(u.type)}));
   drawMap();drawTypes();drawNotes();
 }).catch(e=>{$('read').textContent=`資料載入失敗（${e.message}）。請重新整理頁面。`});
 }

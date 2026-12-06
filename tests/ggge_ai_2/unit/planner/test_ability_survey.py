@@ -12,12 +12,13 @@ from ggge_ai_2.belief.contract import (
     AbilitySection,
     AbilityTitle,
     TextCrop,
+    slice_by_headers,
 )
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
-from ggge_ai_2.planner.ability_survey import AbilitySurvey, ScrollUp
-from ggge_ai_2.planner.weapon_skill_survey import ListDone, Scroll
+from ggge_ai_2.planner.ability_survey import AbilitySurvey
+from ggge_ai_2.planner.list_scroll import ListDone, Scroll, ScrollUp
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stream.contract import Frame
@@ -50,7 +51,12 @@ def listing(
         AbilityPanel(item.bottom + 5, item.bottom + 120, None, crop()) for item in titles
     )
     icons = tuple(AbilityIcon(item.top + 5, item.top + 100, np.zeros((4, 4))) for item in titles)
-    return AbilityList(headers, (), titles, panels, icons, view(offset))
+    slices = slice_by_headers(
+        tuple((header.section, header.top) for header in headers),
+        (*titles, *panels, *icons),
+        lambda element: element.top,
+    )
+    return AbilityList(slices, (), view(offset))
 
 
 def test_a_first_frame_without_the_mech_header_scrolls_up_to_the_list_top() -> None:
@@ -105,7 +111,7 @@ def test_a_frame_that_does_not_register_leaves_the_list_unread() -> None:
     survey.observe(listing(0, (MECH,)), 1)
     survey.next()
 
-    survey.observe(AbilityList((), (), (), (), (), np.zeros((HEIGHT, 300), np.uint8)), 2)
+    survey.observe(AbilityList((), (), np.zeros((HEIGHT, 300), np.uint8)), 2)
 
     assert survey.result() is None
     assert survey.failure == "a frame does not register with the frame before"

@@ -14,13 +14,13 @@ from ggge_ai_2.belief.contract import (
     MechPropertyRow,
     Terrain,
     UnitDetailReading,
+    UnitPanel,
     ViewCell,
 )
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
-from ggge_ai_2.planner.map_sync import (
-    MapSyncPlanner,
-    SurveyDone,
+from ggge_ai_2.planner.combination_survey import SurveyedCombination
+from ggge_ai_2.planner.map_moves import (
     SwipeMap,
     TapAlly,
     TapEmpty,
@@ -28,6 +28,8 @@ from ggge_ai_2.planner.map_sync import (
     UiAction,
     Wait,
 )
+from ggge_ai_2.planner.map_sync import MapSync, SurveyDone
+from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import Unreachable
 from ggge_ai_2.uisim.contract import UiScreen, UiSim, UiState
@@ -44,7 +46,7 @@ class MapSyncPlan:
     TAP_DEADLINE: ClassVar[float] = 4.6
     SWIPE_DEADLINE: ClassVar[float] = 1.5
 
-    planner: MapSyncPlanner
+    planner: MapSync
     uisim: UiSim
     screen: tuple[int, int]
 
@@ -55,10 +57,6 @@ class MapSyncPlan:
     @property
     def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
         return self.planner.details
-
-    @property
-    def controlled(self) -> Mapping[MapCell, UnitDetailReading | None]:
-        return self.planner.controlled
 
     @property
     def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
@@ -79,6 +77,18 @@ class MapSyncPlan:
     @property
     def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
         return self.planner.abilities
+
+    @property
+    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+        return self.planner.combinations
+
+    @property
+    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+        return self.planner.gaps
+
+    @property
+    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+        return self.planner.panels
 
     @property
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:

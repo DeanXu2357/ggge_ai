@@ -19,15 +19,10 @@ from ggge_ai_2.planner.map_moves import Move, view_centre
 log = logging.getLogger(__name__)
 
 
-def unit_frames(
-    details: Mapping[MapCell, Sequence[UnitDetailReading]],
-    controlled: Mapping[MapCell, UnitDetailReading | None],
-) -> dict[MapCell, Terrain]:
+def unit_frames(details: Mapping[MapCell, Sequence[UnitDetailReading]]) -> dict[MapCell, Terrain]:
     """Return the last terrain in the blue frame of each unit, by the anchor of the unit."""
-    pages: dict[MapCell, Sequence[UnitDetailReading]] = dict(details)
-    pages.update((anchor, (page,)) for anchor, page in controlled.items() if page is not None)
     found: dict[MapCell, Terrain] = {}
-    for anchor, readings in pages.items():
+    for anchor, readings in details.items():
         for reading in readings:
             panel = reading.terrain_adaptability
             if panel is not None and panel.current is not None:
@@ -39,12 +34,10 @@ def unit_frames(
 class TerrainSurvey:
     """Keep the terrain boxes of the finished map, and the tries of the cells without one.
 
-    The planner chooses each action. A unit is in 'unread' and in the tries by its anchor.
+    The planner chooses each action.
     """
 
     MAX_TRIES: ClassVar[int] = 2
-    # The survey ends after this number of swipes in a row without a new terrain.
-    MAX_IDLE_SWIPES: ClassVar[int] = 5
     # The terrain box is 211 px wide for three icons, and its top is 92 px above the tip of
     # the triangle. The tip is 4 px above the top edge of the cell ('tap_mark.py'). The ruled
     # frame map20261112-25 has its top edge at row 99 and shows the whole box. The frames -13
@@ -72,8 +65,6 @@ class TerrainSurvey:
         default_factory=lambda: dict[MapCell, Move](), init=False
     )
     _approaches: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
-    _locks: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
-    _idle_swipes: int = field(default=0, init=False)
 
     def empty_cells(self) -> set[MapCell]:
         """Return the empty cells that still need a terrain box."""
@@ -89,16 +80,6 @@ class TerrainSurvey:
             return
         self.boxes[cell] = terrains
         self.unread.pop(cell, None)
-        self.progress()
-
-    def progress(self) -> None:
-        self._idle_swipes = 0
-
-    def swiped(self) -> None:
-        self._idle_swipes += 1
-
-    def exhausted(self) -> bool:
-        return self._idle_swipes >= self.MAX_IDLE_SWIPES
 
     def fail(self, cell: MapCell, reason: str, shift: Move | None, frame_seq: int) -> None:
         """Count a failed try of an empty cell with the view at 'shift'."""
@@ -119,39 +100,32 @@ class TerrainSurvey:
         if self._tries[cell] >= self.MAX_TRIES:
             self.give_up((cell,), reason)
 
-    def fail_unit(self, anchor: MapCell) -> None:
-        self._tries[anchor] += 1
-        if self._tries[anchor] >= self.MAX_TRIES:
-            self.give_up((anchor,), "no blue frame on the summary page")
-
-    def try_lock(self, anchor: MapCell) -> bool:
-        """Count a tap that must lock the unit. Return False when no tap is left."""
-        self._locks[anchor] += 1
-        if self._locks[anchor] <= self.MAX_TRIES:
-            return True
-        self.give_up((anchor,), "the tap did not lock the unit")
-        return False
-
     def give_up(self, cells: Iterable[MapCell], reason: str) -> None:
         for cell in sorted(cells):
             self.unread[cell] = reason
             log.warning("terrain unread", extra={"cell": cell, "reason": reason})
 
-    def target(self, current: frozenset[MapCell], units: Iterable[MapCell]) -> MapCell | None:
-        """Return the cell or the unit of 'units' nearest to the middle of the view.
+    def approach_ready(self, cell: MapCell, current: frozenset[MapCell]) -> bool:
+        """Return True when an empty cell can still be approached, or give it up."""
+        if cell not in current or self._approaches[cell] < self.MAX_TRIES:
+            return True
+        self.give_up((cell,), "no camera place allows a tap")
+        return False
+
+    def target(self, current: frozenset[MapCell]) -> MapCell | None:
+        """Return the empty cell nearest to the middle of the view.
 
         A target in view that cannot be tapped needs another camera place. A camera at the
         edge of its range does not move, so the approaches have a limit.
         """
         x, y = view_centre(current)
         targets = sorted(
-            self.empty_cells() | set(units),
+            self.empty_cells(),
             key=lambda cell: (abs(cell[0] - x) + abs(cell[1] - y), cell),
         )
         for target in targets:
-            if target not in current or self._approaches[target] < self.MAX_TRIES:
+            if self.approach_ready(target, current):
                 return target
-            self.give_up((target,), "no camera place allows a tap")
         return None
 
     def move_up_first(self, target: MapCell, current: frozenset[MapCell]) -> bool:
@@ -207,8 +181,13 @@ class TerrainSurvey:
             for hud in self.BOX_HUD
         ):
             return False
-        # The box covers the cell above. The HUD or the frame edge can take that cell out of
+        # The box covers the cell above, and a box with more than one icon is wider than a
+        # cell, so the cells left and right of the cell and of the cell above must show too
+        # (user ruling, 2026-12-06). The HUD or the frame edge can take any of them out of
         # the view.
-        above = (cell[0], cell[1] - 1)
-        in_map = (above[0] + shift[0], above[1] + shift[1]) in self.judgment.cells
-        return not in_map or above in latest.cells
+        x, y = cell
+        for near in ((x - 1, y - 1), (x, y - 1), (x + 1, y - 1), (x - 1, y), (x + 1, y)):
+            in_map = (near[0] + shift[0], near[1] + shift[1]) in self.judgment.cells
+            if in_map and near not in latest.cells:
+                return False
+        return True

@@ -31,6 +31,7 @@ class DefinitionScreenModel:
             occlusion=tuple(seen.box for seen in elements),
             map=None if found is None else found.map,
             reading_blocks=frozenset() if found is None else found.reading_blocks,
+            scroll=None if found is None else found.scroll,
         )
 
 

@@ -8,7 +8,8 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Mapping
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
+from datetime import UTC, datetime
 
 import numpy as np
 import psycopg
@@ -23,6 +24,7 @@ from ggge_ai_2.stagedata.contract import (
     GridMark,
     MechCondition,
     MechParameters,
+    ModifierEffectState,
     NameMask,
     Parameter,
     PilotCondition,
@@ -32,8 +34,13 @@ from ggge_ai_2.stagedata.contract import (
     StageAbility,
     StageAbilityEntry,
     StageChip,
+    StageCombination,
     StageData,
+    StageModifierEffects,
+    StageNames,
+    StageSeries,
     StageSkill,
+    StageTag,
     StageTextItem,
     StageUnit,
     StageWeapon,
@@ -168,6 +175,24 @@ def abilities(
     return None, None, None, None
 
 
+COMBINATION = StageCombination(
+    modifier_effects=StageModifierEffects(
+        ModifierEffectState.PRESENT, {"section": "crops/u0-modifier-section.png"}
+    ),
+    mech_tags=(
+        StageTag(("試作機",), True, {"text": "crops/u0-mechtag0-text.png"}),
+        StageTag(None, None, {}),
+    ),
+    pilot_tags=(StageTag(("軍人",), False, {}),),
+    mech_series=(
+        StageSeries(("機動戦士ガンダム", "0083"), "機動戰士鋼彈0083", {"logo": "crops/u0-s0.png"}),
+    ),
+    # The reader copied no text, so there is no Chinese name.
+    pilot_series=(StageSeries(None, None, {}),),
+)
+NAMES = StageNames(("諾耶・吉爾 (EX)",), None, {"mech": "crops/u0-name-mech.png"})
+
+
 def detail(seed: int) -> UnitDetail:
     parameter = Parameter(1000 + seed, None if seed == 2 else seed)
     weapons, mech_skills, pilot_skills = lists(seed)
@@ -191,10 +216,16 @@ def detail(seed: int) -> UnitDetail:
         pilot_abilities=pilot_abilities,
         optional_parts=optional_parts,
         mech_properties=mech_properties,
+        combination=COMBINATION if seed == 1 else None,
+        names=NAMES if seed == 1 else None,
         terrain_adaptability=(
             TerrainAdaptability() if seed == 3 else TerrainAdaptability(3, 2, 1, None, seed)
         ),
     )
+
+
+FIRST = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 2, 8, 0, tzinfo=UTC)
 
 
 def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416000a") -> StageData:
@@ -212,6 +243,8 @@ def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416
         units=(enemy((10, 3), 1), enemy((12, 5), 2), enemy((0, 13), 3)),
         victory=(),
         events=(),
+        run_id="20261201-154626",
+        surveyed_at=FIRST,
     )
 
 
@@ -265,7 +298,7 @@ def test_two_app_versions_of_one_stage_live_side_by_side(store, stage):
     assert (old.code_version, new.code_version) == ("aaaaaaaa", "bbbbbbbb")
 
 
-def test_a_save_does_not_replace_the_data_of_the_same_app_version(store, stage):
+def test_a_save_does_not_replace_the_data_of_the_same_run(store, stage):
     store.save(stage_data(stage, "1.4.0", "aaaaaaaa"))
 
     with pytest.raises(psycopg.errors.UniqueViolation):
@@ -273,3 +306,41 @@ def test_a_save_does_not_replace_the_data_of_the_same_app_version(store, stage):
     loaded = store.load(stage, "1.4.0")
     assert loaded is not None
     assert loaded.code_version == "aaaaaaaa"
+
+
+def test_the_runs_of_one_stage_live_side_by_side_and_the_newest_loads_first(store, stage):
+    later = replace(stage_data(stage), run_id="later", surveyed_at=LATER, units=())
+    # The order of the saves does not decide which run is the newest.
+    store.save(later)
+    store.save(stage_data(stage))
+
+    newest = store.load(stage, "1.4.0")
+    first = store.load(stage, "1.4.0", "20261201-154626")
+
+    assert newest is not None and first is not None
+    assert plain(newest) == plain(later)
+    assert plain(first) == plain(stage_data(stage))
+    assert store.load(stage, "1.4.0", "unknown") is None
+
+
+def test_the_legacy_data_is_older_than_each_run(store, stage):
+    with psycopg.connect(database_url(), autocommit=True) as connection:
+        connection.execute(
+            "INSERT INTO stage (id, app_version, run_id, code_version, column_count, row_count)"
+            " VALUES (%s, '1.4.0', 'legacy', 'cccccccc', 3, 2)",
+            (stage,),
+        )
+    legacy = store.load(stage, "1.4.0")
+    store.save(stage_data(stage))
+    newest = store.load(stage, "1.4.0")
+
+    assert legacy is not None and newest is not None
+    assert (legacy.run_id, legacy.surveyed_at) == ("legacy", None)
+    assert newest.run_id == "20261201-154626"
+
+
+def test_data_without_the_time_of_its_survey_is_not_saved(store, stage):
+    with pytest.raises(ValueError, match="surveyed_at"):
+        store.save(replace(stage_data(stage), surveyed_at=None))
+
+    assert store.load(stage, "1.4.0") is None

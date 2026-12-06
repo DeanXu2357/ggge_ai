@@ -3,7 +3,8 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from random import Random
@@ -16,14 +17,21 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
-from ggge_ai_2.agent.skill_texts import unit_abilities, unit_lists
-from ggge_ai_2.agent.stage_survey import differences, stage_data
+from ggge_ai_2.agent.skill_texts import (
+    unit_abilities,
+    unit_combinations,
+    unit_lists,
+    unit_names,
+)
+from ggge_ai_2.agent.stage_survey import UnitData, sortie_units, stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
+from ggge_ai_2.agent.survey_check import missing_data, tag_spellings
+from ggge_ai_2.agent.survey_result import SurveyResult, write_result
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
-from ggge_ai_2.planner.map_sync import MapSyncPlanner
-from ggge_ai_2.stagedata.contract import StageData, StageStore
+from ggge_ai_2.planner.map_sync import MapSyncFactory, MapSyncPlanner
+from ggge_ai_2.stagedata.contract import StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
 from ggge_ai_2.textreader.contract import TextReader
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
@@ -68,6 +76,8 @@ class StageSurvey:
     stage: str
     app_version: str
     code_version: str
+    # The name of the run directory. The store keeps the data of each run.
+    run_id: str
     resurvey: bool
     geometry: MapGeometry
     rng: Random
@@ -78,6 +88,7 @@ class StageSurvey:
     text_reader: TextReader | None = None
     # The run directory that keeps the text crops. None keeps no crop.
     run_dir: Path | None = None
+    map_sync: MapSyncFactory = MapSyncPlanner
 
 
 @dataclass(frozen=True)
@@ -229,16 +240,16 @@ class StagePlanController:
                 return StageEntry.PASSED, None
             current = belief.current_still
             start = 0 if current is None else current.frame_seq
-            sync = MapSyncPlanner(
+            sync = setup.map_sync(
                 setup.stage, start, setup.geometry, self.uisim, self.search, setup.rng
             )
             return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None
 
-    def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> StageData:
+    def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> SurveyResult:
         judgment = survey.judgment
         assert judgment is not None, "a finished survey has a judgment"
-        check_factions(judgment, survey.details, survey.controlled)
+        check_factions(judgment, survey.details)
         terrain = cell_terrain(judgment, survey.terrain_boxes, survey.unit_terrain)
         log.info(
             "terrain survey",
@@ -250,31 +261,59 @@ class StagePlanController:
                 ],
             },
         )
-        lists = unit_lists(survey.lists, setup.text_reader, setup.run_dir, CROPS)
-        abilities = unit_abilities(
-            survey.abilities, survey.mech_properties, setup.text_reader, setup.run_dir, CROPS
+        reader, run_dir = setup.text_reader, setup.run_dir
+        units = UnitData(
+            details=survey.details,
+            lists=unit_lists(survey.lists, reader, run_dir, CROPS),
+            abilities=unit_abilities(
+                survey.abilities, survey.mech_properties, reader, run_dir, CROPS
+            ),
+            combinations=unit_combinations(survey.combinations, reader, run_dir, CROPS),
+            names=unit_names(survey.details, reader, run_dir, CROPS),
         )
-        return stage_data(
-            judgment,
-            survey.details,
-            setup.stage,
-            setup.app_version,
-            setup.code_version,
-            lists,
-            abilities,
-            terrain,
+        data = stage_data(
+            judgment, setup.stage, setup.app_version, setup.code_version, units, terrain
+        )
+        data = replace(data, run_id=setup.run_id, surveyed_at=datetime.now(UTC))
+        sortie = sortie_units(judgment, units, survey.panels)
+        details = {unit.pos: unit.detail for unit in data.units}
+        return SurveyResult(
+            stage=data,
+            sortie=sortie,
+            missing=missing_data(
+                details,
+                sortie,
+                survey.gaps,
+                data.terrain,
+                data.columns,
+                data.rows,
+                survey.terrain_unread,
+            ),
+            tag_spellings=tag_spellings([*details.values(), *(unit.detail for unit in sortie)]),
         )
 
-    def _settle(self, setup: StageSurvey, surveyed: StageData) -> None:
-        stored = setup.store.load(setup.stage, setup.app_version)
-        if stored is None:
-            setup.store.save(surveyed)
-            log.info("stage data saved", extra={"stage": setup.stage})
-            return
-        found = differences(stored, surveyed)
-        if found:
+    def _settle(self, setup: StageSurvey, result: SurveyResult) -> None:
+        # The file comes first, so that a failure of the store does not lose the survey.
+        path = None if setup.run_dir is None else write_result(result, setup.run_dir)
+        log.info(
+            "survey result",
+            extra={
+                "path": None if path is None else str(path),
+                "complete": result.complete,
+                "units": len(result.stage.units),
+                "sortie": len(result.sortie),
+                "missing": len(result.missing),
+                "tag_spellings": result.tag_spellings,
+            },
+        )
+        if not result.complete:
             log.error(
-                "stage data differs", extra={"stage": setup.stage, "differences": list(found)}
+                "survey data incomplete",
+                extra={
+                    "stage": setup.stage,
+                    "missing": [asdict(missing) for missing in result.missing],
+                },
             )
-        else:
-            log.info("stage data matches", extra={"stage": setup.stage})
+            return
+        setup.store.save(result.stage)
+        log.info("stage data saved", extra={"stage": setup.stage, "run_id": setup.run_id})

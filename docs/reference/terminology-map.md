@@ -67,6 +67,8 @@ term at its first use in each document, then use the short form.
 | mech property | 裝置 | One item of the '裝置一覽' window that the '裝置' slot of the summary page opens, for example '盾牌防禦'. Not "device", which is the phone |
 | mech_sp | 機體 SP 化 | The upgrade of a mech below UR that raises its level cap to 100 and switches its stats to the 'sp_' group of the datamine. Not the bare word "SP", which stays the skill-point pool of the pilot |
 | mech_ssp | 機體 SSP 化 | The upgrade after 'mech_sp', in one stage: it adds the 'ssp_max_' value of each stat and applies the releases. Not a progress value |
+| modifier effect | 修正效果 | One effect that the '修正效果' section of the '組合資訊' tab shows for a unit, for example a special effect that some enemy units have when a stage starts. Not a correction 補正 of the damage formula, not an ability, and not the passive effect of a support crew |
+| support crew | 支援人員 | The crew that one squad has: a passive effect for the units with its tags, and an active skill that each unit of the squad can use, also when the passive effect is not active. Not a unit of the role 支援型, and not a support attack or a support defender |
 | holding | 持有 | One mech as the account holds it: its level, its limit break, its two upgrade flags, its pilot and its support crew. Not the definition of the mech, which is the data of the game |
 | terrain adaptability | 地形適性 | The grade ○, △ or － of one mech for each terrain, which the summary page shows. Not the terrain of a cell |
 | atmospheric | 空中 | The terrain of a cell that air units can use. The terrain box shows it as a cloud icon |

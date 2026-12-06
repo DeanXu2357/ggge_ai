@@ -101,6 +101,8 @@ class ModelReadingBlock(StrEnum):
     MECH_PROPERTY_SLOT = "mech_property_slot"
     TERRAIN_ADAPTABILITY = "terrain_adaptability"
     FACTION_LABEL = "faction_label"
+    COMBINATION_INFO = "combination_info"
+    UNIT_NAMES = "unit_names"
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,23 @@ class MapRequest:
 
 
 @dataclass(frozen=True)
+class ScrollSection:
+    """One section of a scrollable list: its header name and the kind of item under it."""
+
+    name: str
+    item: str
+
+
+@dataclass(frozen=True)
+class ScrollStructure:
+    """The ordered sections of a scrollable list on one screen."""
+
+    sections: tuple[ScrollSection, ...]
+    # Sections whose header must appear on a complete survey of the list.
+    required: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ScreenJudgment:
     screen: ModelScreen | None
     matched: frozenset[ModelScreen]
@@ -127,6 +146,7 @@ class ScreenJudgment:
     occlusion: tuple[Rect, ...]
     map: MapRequest | None
     reading_blocks: frozenset[ModelReadingBlock]
+    scroll: ScrollStructure | None = None
 
 
 class ScreenModel(Protocol):

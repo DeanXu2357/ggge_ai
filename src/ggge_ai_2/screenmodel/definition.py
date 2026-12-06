@@ -8,6 +8,7 @@ from ggge_ai_2.screenmodel.contract import (
     ModelElement,
     ModelReadingBlock,
     ModelScreen,
+    ScrollStructure,
     SeenElement,
 )
 
@@ -35,6 +36,7 @@ class ScreenDefinition:
     unit_list: bool = False
     map: MapRequest | None = None
     reading_blocks: frozenset[ModelReadingBlock] = frozenset()
+    scroll: ScrollStructure | None = None
 
     def matches(self, elements: Sequence[SeenElement]) -> bool:
         return all(any(need.met_by(seen) for seen in elements) for need in self.needs)
