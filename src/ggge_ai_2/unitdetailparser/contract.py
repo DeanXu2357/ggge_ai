@@ -123,11 +123,20 @@ class ListSection(StrEnum):
     PILOT_SKILLS = "pilot_skills"
 
 
+# The side where the list edge cuts an item.
+class Cut(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
 @dataclass(frozen=True)
 class ListHeader:
-    section: ListSection
-    # The frame row of the top of the blue bar at the left of the header.
+    # None when the frame cuts the header and shows neither its icon nor its word.
+    section: ListSection | None
+    # The frame row of the top of the header, or the first row that shows when the top edge
+    # of the list cuts the header.
     top: int
+    cut: Cut | None = None
 
 
 # A crop of the frame that holds text for the LLM to read. Equality is identity.
@@ -148,6 +157,9 @@ class WeaponCard:
     range: str | None
     power: int | None
     en: int | None
+    # A cut card carries no values: the parser does not read cut cards yet. 'top' or
+    # 'bottom' is then the first or the last row that the frame shows.
+    cut: Cut | None = None
 
 
 @dataclass(frozen=True)
@@ -160,6 +172,14 @@ class SkillCard:
     # The title without the level.
     name: TextImage
     description: TextImage
+    cut: Cut | None = None
+
+
+# The '無' that a section shows when it has no card.
+@dataclass(frozen=True)
+class EmptyMark:
+    top: int
+    bottom: int
 
 
 @dataclass(frozen=True)
@@ -201,26 +221,27 @@ def slice_by_headers[Section: StrEnum, Item](
 
 @dataclass(frozen=True)
 class WeaponSkillList:
-    # Only the headers and the cards that the frame shows whole, grouped by visible header.
-    slices: tuple[SectionSlice[ListSection, WeaponCard | SkillCard], ...]
+    # Every item that the frame shows, from the top of the list area to its bottom. The
+    # planner finds the section of each card from the headers.
+    items: tuple[ListHeader | WeaponCard | SkillCard | EmptyMark, ...]
     # The list area in gray. Two views give the scroll between their frames.
     view: np.ndarray
 
     @property
     def headers(self) -> tuple[ListHeader, ...]:
-        return tuple(
-            ListHeader(s.section, s.header_top)
-            for s in self.slices
-            if s.section is not None and s.header_top is not None
-        )
+        return tuple(item for item in self.items if isinstance(item, ListHeader))
 
     @property
     def weapons(self) -> tuple[WeaponCard, ...]:
-        return tuple(item for s in self.slices for item in s.items if isinstance(item, WeaponCard))
+        return tuple(item for item in self.items if isinstance(item, WeaponCard))
 
     @property
     def skills(self) -> tuple[SkillCard, ...]:
-        return tuple(item for s in self.slices for item in s.items if isinstance(item, SkillCard))
+        return tuple(item for item in self.items if isinstance(item, SkillCard))
+
+    @property
+    def empty(self) -> tuple[EmptyMark, ...]:
+        return tuple(item for item in self.items if isinstance(item, EmptyMark))
 
 
 class WeaponCategory(StrEnum):

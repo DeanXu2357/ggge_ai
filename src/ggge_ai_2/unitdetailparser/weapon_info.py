@@ -19,8 +19,9 @@ from ggge_ai_2.unitdetailparser.glyphs import (
     glyph_image,
     ink_mask,
     ink_score,
-    similarity,
+    shows_none,
     templates,
+    text_ink,
 )
 from ggge_ai_2.unitdetailparser.weapon_list import (
     best_label,
@@ -66,13 +67,6 @@ TEXT = (305, 1325)
 TEXT_PAD = 10
 TEXT_BOTTOM = 925
 WORD_SCORE = 0.8
-# The ink of a '無' area is one glyph: an area with more ink is text.
-NONE_SIZE = 1.5
-# A thin or a long part of the ink is a rule of the page, not a glyph.
-RULE_HEIGHT = 4
-RULE_WIDTH = 120
-# The two labeled '無' score 0.74 against each other, and the other sections at most 0.18.
-NONE_SCORE = 0.6
 # Ink wider than this outside the brackets and the known words is an unknown damage type.
 UNKNOWN_WORD = 15
 # A wider gap ends the damage text; other ink of the page can stand further right.
@@ -287,36 +281,6 @@ def _text(image: np.ndarray, dx: int, header: int | None, end: int | None) -> Te
     left, right = TEXT[0] + dx, TEXT[1] + dx
     area = image[top : max(bottom, top + 1), left:right].copy()
     return TextImage(area, shows_none(area))
-
-
-def shows_none(area: np.ndarray) -> bool:
-    """True when the only text of the area is one '無'."""
-    template = templates("none").get("無")
-    word = text_ink(area)
-    if template is None or word is None:
-        return False
-    height, width = template.shape
-    if word.shape[0] > NONE_SIZE * height or word.shape[1] > NONE_SIZE * width:
-        return False
-    resized = cv2.resize(word, (width, height), interpolation=cv2.INTER_AREA)
-    return similarity(resized, template) >= NONE_SCORE
-
-
-def text_ink(area: np.ndarray) -> np.ndarray | None:
-    """Return the ink mask cut to the box around the text, without the rules of the page."""
-    mask = ink_mask(ink_score(area))
-    if mask is None:
-        return None
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    kept = np.zeros_like(mask)
-    for index in range(1, count):
-        width, height = stats[index, cv2.CC_STAT_WIDTH], stats[index, cv2.CC_STAT_HEIGHT]
-        if height >= RULE_HEIGHT and width <= RULE_WIDTH:
-            kept[labels == index] = 255
-    rows, columns = np.nonzero(kept)
-    if rows.size == 0:
-        return None
-    return kept[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1]
 
 
 def read_grid(image: np.ndarray, dx: int) -> RangeGrid | None:

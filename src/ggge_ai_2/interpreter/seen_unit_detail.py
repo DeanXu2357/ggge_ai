@@ -8,6 +8,8 @@ from ggge_ai_2.interpreter.contract import (
     SeenAbilitySection,
     SeenAbilityTitle,
     SeenChipKind,
+    SeenCut,
+    SeenEmptyMark,
     SeenCombinationInfo,
     SeenCombinationSection,
     SeenCombinationSeries,
@@ -15,6 +17,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenDamageType,
     SeenFactionLabel,
     SeenGridMark,
+    SeenListHeader,
     SeenListSection,
     SeenMechCondition,
     SeenMechParameters,
@@ -49,6 +52,8 @@ from ggge_ai_2.unitdetailparser.contract import (
     CombinationInfo,
     CombinationSeries,
     CombinationTag,
+    EmptyMark,
+    ListHeader,
     MechCondition,
     MechParameters,
     MechPropertyList,
@@ -162,28 +167,30 @@ def _weapon_skill_list(listing: WeaponSkillList | None) -> SeenWeaponSkillList |
     if listing is None:
         return None
     return SeenWeaponSkillList(
-        slices=tuple(
-            SeenSectionSlice(
-                None if s.section is None else SeenListSection(s.section.value),
-                s.header_top,
-                tuple(_seen_card(item) for item in s.items),
-            )
-            for s in listing.slices
-        ),
+        items=tuple(_seen_item(item) for item in listing.items),
         view=listing.view,
     )
 
 
-def _seen_card(card: WeaponCard | SkillCard) -> SeenWeaponCard | SeenSkillCard:
-    if isinstance(card, WeaponCard):
-        return SeenWeaponCard(card.top, card.bottom, card.range, card.power, card.en)
+def _seen_item(
+    item: ListHeader | WeaponCard | SkillCard | EmptyMark,
+) -> SeenListHeader | SeenWeaponCard | SeenSkillCard | SeenEmptyMark:
+    if isinstance(item, EmptyMark):
+        return SeenEmptyMark(item.top, item.bottom)
+    cut = None if item.cut is None else SeenCut(item.cut.value)
+    if isinstance(item, ListHeader):
+        section = None if item.section is None else SeenListSection(item.section.value)
+        return SeenListHeader(section, item.top, cut)
+    if isinstance(item, WeaponCard):
+        return SeenWeaponCard(item.top, item.bottom, item.range, item.power, item.en, cut)
     return SeenSkillCard(
-        card.top,
-        card.bottom,
-        card.level,
-        card.sp,
-        _text(card.name),
-        _text(card.description),
+        item.top,
+        item.bottom,
+        item.level,
+        item.sp,
+        _text(item.name),
+        _text(item.description),
+        cut,
     )
 
 

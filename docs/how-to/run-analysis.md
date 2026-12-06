@@ -39,8 +39,9 @@ The analysis writes these files in the run directory:
 
 - `analysis.html`: one row for each cycle. The row shows the frame with
   the gesture, the units and the tap mark; the screen and the
-  expectation; the step; the map judgment; and the flags. A check box
-  hides the rows without flags.
+  expectation; the step; the map judgment with the next exploration
+  move of the planner; and the flags. A check box hides the rows without
+  flags.
 - `analysis.json`: the same rows as data.
 - `analysis/`: the frames of the rows.
 
@@ -69,6 +70,14 @@ code change and not from the run.
 
 An older run log has pickled readings and no seed in its stage line.
 The analysis does not read such a run.
+
+Known limit: the replay of the map sync planner does not follow the
+run. In the runs of 2026-12-06, the replayed step differs from the
+logged step from frame 42, and most cycles then show `replay differs`.
+The cause is not known. The plan trace also holds no unit detail
+readings, so the replay cannot follow a unit visit. Until this is
+fixed, use the logged steps and the frames of the page, not the
+replayed steps.
 
 The analysis replays every survey step and joins all views again at each
 step. A run of 100 survey steps takes about four minutes.

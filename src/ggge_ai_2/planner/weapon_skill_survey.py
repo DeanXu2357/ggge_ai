@@ -9,9 +9,10 @@ from ggge_ai_2.belief.contract import (
     WeaponCard,
     WeaponInfo,
     WeaponSkillList,
+    slice_by_headers,
 )
 from ggge_ai_2.planner.list_scroll import ListDone, ScrollAction, SectionedScroll
-from ggge_ai_2.screenmodel.contract import ModelScreen
+from ggge_ai_2.screenmodel.contract import ModelScreen, ScrollStructure
 from ggge_ai_2.screenmodel.screens import scroll_structure
 
 
@@ -46,14 +47,8 @@ class TapCard:
 ListAction = TapCard | ScrollAction
 
 
-def _new_scroll() -> SectionedScroll[ListSection, WeaponCard | SkillCard]:
-    return SectionedScroll(
-        structure=scroll_structure(ModelScreen.UNIT_DETAIL_ACTION),
-        section_type=ListSection,
-        same_rows=ListSurvey.SAME_ROWS,
-        header_conflict="one header reads in two ways",
-        item_conflict="one card reads in two ways",
-    )
+# The item kind of each card type, as the screen model names it in 'scroll.sections'.
+ITEM_KINDS: dict[type[WeaponCard | SkillCard], str] = {WeaponCard: "weapon", SkillCard: "skill"}
 
 
 @dataclass
@@ -67,14 +62,27 @@ class ListSurvey:
     # The rows of one card in two frames can differ by the shadow edge.
     SAME_ROWS: ClassVar[int] = 6
 
-    _scroll: SectionedScroll[ListSection, WeaponCard | SkillCard] = field(
-        default_factory=_new_scroll, init=False
+    # The rules of the list: the order of the sections and the kind of card under each.
+    structure: ScrollStructure = field(
+        default_factory=lambda: scroll_structure(ModelScreen.UNIT_DETAIL_ACTION)
     )
+    _scroll: SectionedScroll[ListSection, WeaponCard | SkillCard] = field(init=False)
+    # The list rows of the '無' that the frames showed.
+    _empty: list[int] = field(default_factory=lambda: list[int](), init=False)
     _infos: dict[int, WeaponInfo | None] = field(
         default_factory=lambda: dict[int, WeaponInfo | None](), init=False
     )
     _pending: int | None = field(default=None, init=False)
     _current: WeaponSkillList | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        self._scroll = SectionedScroll(
+            structure=self.structure,
+            section_type=ListSection,
+            same_rows=self.SAME_ROWS,
+            header_conflict="one header reads in two ways",
+            item_conflict="one card reads in two ways",
+        )
 
     @property
     def finished(self) -> bool:
@@ -91,8 +99,23 @@ class ListSurvey:
     def observe(self, listing: WeaponSkillList, frame_seq: int) -> None:
         if self.finished:
             return
+        # A header gives its section when the frame shows its icon and its word, also when the
+        # list edge cuts it. A cut card shows only part of its values, so the survey keeps only
+        # whole cards; a later frame shows each of them whole.
+        slices = slice_by_headers(
+            [
+                (header.section, header.top)
+                for header in listing.headers
+                if header.section is not None
+            ],
+            sorted(
+                (card for card in (*listing.weapons, *listing.skills) if card.cut is None),
+                key=lambda card: card.top,
+            ),
+            lambda card: card.top,
+        )
         if not self._scroll.observe(
-            listing.slices,
+            slices,
             listing.view,
             frame_seq,
             top_of=lambda card: card.top,
@@ -104,6 +127,10 @@ class ListSurvey:
         if self._pending is not None:
             self._infos.setdefault(self._pending, None)
             self._pending = None
+        for mark in listing.empty:
+            position = self._scroll.offset + mark.top
+            if all(abs(position - known) > self.SAME_ROWS for known in self._empty):
+                self._empty.append(position)
         self._current = listing
 
     def observe_info(self, info: WeaponInfo) -> None:
@@ -120,8 +147,10 @@ class ListSurvey:
             return self._scroll.next()
         current = self._current
         if current is not None:
-            for card in current.weapons:
+            for card in (card for card in current.weapons if card.cut is None):
                 position = self._scroll.find_position(None, card.top)
+                if self._kind(self._scroll.section_of(position)) != ITEM_KINDS[WeaponCard]:
+                    continue
                 if position not in self._infos:
                     self._pending = position
                     self._scroll.stay()
@@ -153,14 +182,24 @@ class ListSurvey:
         order_error = self._scroll.header_order_error()
         if order_error is not None:
             return order_error
-        for section, _, card in self._scroll.records():
+        records = self._scroll.records()
+        for section, _, card in records:
             if section is None:
                 return "a card shows no header above it"
-            if isinstance(card, WeaponCard) and section is not ListSection.WEAPONS:
-                return "a weapon card is outside the weapons section"
-            if isinstance(card, SkillCard) and section is ListSection.WEAPONS:
-                return "a skill card is in the weapons section"
+            kind = ITEM_KINDS[type(card)]
+            if self._kind(section) != kind:
+                return f"a {kind} card is in the {section.value} section"
+        cards = {section for section, _, _ in records}
+        if any(self._scroll.section_of(position) in cards for position in self._empty):
+            return "a section shows '無' and a card"
         return None
+
+    def _kind(self, section: ListSection | None) -> str | None:
+        """Return the kind of card that the screen model puts under 'section'."""
+        return next(
+            (item.item for item in self.structure.sections if item.name == section),
+            None,
+        )
 
 
 def _merged(

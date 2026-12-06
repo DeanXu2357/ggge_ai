@@ -159,6 +159,11 @@ Rules:
   while `-n 16` saturates memory bandwidth).
 - `pyproject.toml` sets `addopts = ["--dist=loadgroup"]`, which is a no-op
   without `-n` and enforces `xdist_group` markers when `-n` is passed.
+- When you change an existing test, keep its intent apart from its
+  assertions. A dataset can record facts for work that is not built yet
+  (for example the cut items of a list). An existing test asserts only
+  the concepts that the code implements now. It leaves the facts for the
+  future work out of its assertions.
 - Do not add cross-file shared caches of SUT outputs. Keep test files
   independent so failures trace directly to the code under test.
 - Isolate tests that touch external state with `tmp_path` or unique

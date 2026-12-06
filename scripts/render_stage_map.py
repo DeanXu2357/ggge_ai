@@ -92,6 +92,7 @@ def main() -> int:
         print(f"render_stage_map: {run_dir} has no traced survey", file=sys.stderr)
         return 2
     planner = replay.plan.planner
+    assert isinstance(planner, MapSyncPlanner)
     add_last_reading(run_dir, rows, replay.records)
     surveyed = Belief(
         UiState(UiScreen.PLAYER_PHASE_OVERVIEW),

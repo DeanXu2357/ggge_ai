@@ -65,7 +65,7 @@ def check_factions(
                 )
             continue
         labels = {reading.faction_label for reading in pages if reading.faction_label is not None}
-        enemy = unit.faction is geo.Faction.ENEMY
+        enemy = unit.attackable is True
         if labels != {read.FactionLabel.ENEMY} or not enemy:
             log.warning(
                 "faction label differs",

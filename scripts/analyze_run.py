@@ -33,7 +33,7 @@ from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, en
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_sync import MapSyncPlanner, _targets
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -210,9 +210,10 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     replayed = {"step": step.name, "gesture": encode_gesture(step.gesture)}
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
     planner = replay.plan.planner
+    assert isinstance(planner, MapSyncPlanner)
     last_mark = planner.views[-1].tap_mark if planner.views else None
     return {
-        "judgment": None if judgment is None else summarize(judgment),
+        "judgment": None if judgment is None else summarize(planner, judgment),
         "tap": None if last_mark is None else last_mark.tap,
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
@@ -221,17 +222,18 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     }
 
 
-def summarize(judgment: MapJudgment) -> Row:
+def summarize(planner: MapSyncPlanner, judgment: MapJudgment) -> Row:
     def axis(length: int, start: bool, end: bool) -> str:
         return f"{'[' if start else '('}{length}{']' if end else ')'}"
 
     centre = None
-    targets: list[list[int]] = []
+    move: list[int] | None = None
     if judgment.current:
         xs = [x for x, _ in judgment.current]
         ys = [y for _, y in judgment.current]
         centre = ((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2)
-        targets = [list(cell) for cell in _targets(judgment, centre)[:3]]
+        explored = planner.exploration_move(judgment)
+        move = None if explored is None else list(explored)
     return {
         "columns": axis(
             judgment.columns.length, judgment.columns.start_closed, judgment.columns.end_closed
@@ -241,7 +243,7 @@ def summarize(judgment: MapJudgment) -> Row:
         "uncertain": len(judgment.uncertain),
         "current": None if judgment.current is None else len(judgment.current),
         "centre": None if centre is None else list(centre),
-        "targets": targets,
+        "move": move,
     }
 
 
@@ -304,17 +306,27 @@ def flag(cycles: list[Row]) -> None:
             last_drag = drag
         previous = next((c for c in reversed(cycles[:index]) if c.get("map")), None)
         if previous is not None and previous["map"]["logged"]["step"] == "map_sync_tap_empty":
-            tapped = previous["map"]["logged"]["gesture"]["cell"]
+            tapped = tapped_cell(previous["_reading"], previous["map"]["logged"]["gesture"])
             reading = cycle["_reading"]
             mark = (
                 None
                 if reading is None or reading.map is None or reading.map.tap_mark is None
-                else list(reading.map.tap_mark.cell)
+                else reading.map.tap_mark.cell
             )
-            if mark != tapped:
-                flags.append(
-                    f"tap on {tuple(tapped)} read mark {None if mark is None else tuple(mark)}"
-                )
+            if tapped is not None and mark != tapped:
+                flags.append(f"tap on {tapped} read mark {mark}")
+
+
+def tapped_cell(record: Sensed | None, gesture: Row) -> tuple[int, int] | None:
+    """Return the cell of the reading whose centre is nearest to the point of a tap."""
+    if record is None or record.map is None or not record.map.places or gesture["kind"] != "tap":
+        return None
+    x, y = gesture["point"]
+    places = record.map.places
+    return min(
+        places,
+        key=lambda cell: (places[cell].center[0] - x) ** 2 + (places[cell].center[1] - y) ** 2,
+    )
 
 
 def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
@@ -350,15 +362,10 @@ def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
         if reading.tap_mark is not None and reading.tap_mark.cell in reading.places:
             outline(reading.places[reading.tap_mark.cell].corners, (255, 255, 0), 6)
         gesture = cycle.get("map", {}).get("logged", {}).get("gesture")
-        if (
-            gesture is not None
-            and gesture["kind"] == "map_tap"
-            and tuple(gesture["cell"]) in reading.places
-        ):
-            centre = reading.places[tuple(gesture["cell"])].center
+        if gesture is not None and gesture["kind"] == "tap":
             cv2.circle(
                 image,
-                at(centre),
+                at(tuple(gesture["point"])),
                 max(1, round(30 * scale)),
                 (0, 255, 255),
                 max(1, round(5 * scale)),
@@ -420,7 +427,7 @@ def page(summary: Row, cycles: list[Row]) -> str:
                 map_cell += (
                     f"{judgment['columns']}×{judgment['rows']} units {judgment['units']}"
                     f" uncertain {judgment['uncertain']}<br>current {judgment['current']}"
-                    f" centre {judgment['centre']}<br>targets {judgment['targets']}"
+                    f" centre {judgment['centre']}<br>move {judgment['move']}"
                 )
             if not plan["replay_same"]:
                 map_cell += f"<br>replayed <code>{html.escape(json.dumps(plan['replayed']))}</code>"

@@ -13,7 +13,7 @@ from ggge_ai_2.planner.list_scroll import (
     SectionedScroll,
     list_shift,
 )
-from ggge_ai_2.screenmodel.contract import ScrollStructure
+from ggge_ai_2.screenmodel.contract import ScrollSection, ScrollStructure
 
 HEIGHT = 688
 CONTENT = (np.random.default_rng(7).random((1500, 300)) * 255).astype(np.uint8)
@@ -101,7 +101,7 @@ def test_sectioned_scroll_uses_header_anchor_and_assigns_headless_slices_to_prio
     period = rng.integers(20, 220, (222, 300), dtype=np.uint8)
     canvas = np.tile(period, (6, 1))
     structure = ScrollStructure(
-        sections=("first", "second", "third"),
+        sections=tuple(ScrollSection(name, "item") for name in ("first", "second", "third")),
         required=("first", "second", "third"),
     )
     scroll: SectionedScroll[_Section, _Item] = SectionedScroll(structure, _Section)

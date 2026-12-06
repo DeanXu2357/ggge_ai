@@ -12,9 +12,12 @@ from ggge_ai_2.belief.contract import (
     CombinationSection,
     CombinationSeries,
     CombinationTag,
+    Cut,
     DamageType,
+    EmptyMark,
     FactionLabel,
     GridMark,
+    ListHeader,
     ListSection,
     MechCondition,
     MechParameters,
@@ -49,6 +52,8 @@ from ggge_ai_2.interpreter.contract import (
     SeenCombinationInfo,
     SeenCombinationSeries,
     SeenCombinationTag,
+    SeenEmptyMark,
+    SeenListHeader,
     SeenMechCondition,
     SeenMechParameters,
     SeenMechPropertyList,
@@ -158,28 +163,30 @@ def _weapon_skill_list(seen: SeenWeaponSkillList | None) -> WeaponSkillList | No
     if seen is None:
         return None
     return WeaponSkillList(
-        slices=tuple(
-            SectionSlice(
-                None if s.section is None else ListSection(s.section.value),
-                s.header_top,
-                tuple(_card(item) for item in s.items),
-            )
-            for s in seen.slices
-        ),
+        items=tuple(_list_item(item) for item in seen.items),
         view=seen.view,
     )
 
 
-def _card(card: SeenWeaponCard | SeenSkillCard) -> WeaponCard | SkillCard:
-    if isinstance(card, SeenWeaponCard):
-        return WeaponCard(card.top, card.bottom, card.range, card.power, card.en)
+def _list_item(
+    seen: SeenListHeader | SeenWeaponCard | SeenSkillCard | SeenEmptyMark,
+) -> ListHeader | WeaponCard | SkillCard | EmptyMark:
+    if isinstance(seen, SeenEmptyMark):
+        return EmptyMark(seen.top, seen.bottom)
+    cut = None if seen.cut is None else Cut(seen.cut.value)
+    if isinstance(seen, SeenListHeader):
+        section = None if seen.section is None else ListSection(seen.section.value)
+        return ListHeader(section, seen.top, cut)
+    if isinstance(seen, SeenWeaponCard):
+        return WeaponCard(seen.top, seen.bottom, seen.range, seen.power, seen.en, cut)
     return SkillCard(
-        card.top,
-        card.bottom,
-        card.level,
-        card.sp,
-        _crop(card.name),
-        _crop(card.description),
+        seen.top,
+        seen.bottom,
+        seen.level,
+        seen.sp,
+        _crop(seen.name),
+        _crop(seen.description),
+        cut,
     )
 
 

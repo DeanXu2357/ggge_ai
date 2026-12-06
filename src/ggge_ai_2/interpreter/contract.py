@@ -261,10 +261,17 @@ class SeenListSection(StrEnum):
     PILOT_SKILLS = "pilot_skills"
 
 
+class SeenCut(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
 @dataclass(frozen=True)
 class SeenListHeader:
-    section: SeenListSection
+    # None when the frame cuts the header and shows neither its icon nor its word.
+    section: SeenListSection | None
     top: int
+    cut: SeenCut | None = None
 
 
 # A crop of the frame with text for the LLM. Equality is identity.
@@ -282,6 +289,8 @@ class SeenWeaponCard:
     range: str | None
     power: int | None
     en: int | None
+    # A cut card carries no values.
+    cut: SeenCut | None = None
 
 
 @dataclass(frozen=True)
@@ -292,6 +301,14 @@ class SeenSkillCard:
     sp: int | None
     name: SeenText
     description: SeenText
+    cut: SeenCut | None = None
+
+
+# The '無' that a section shows when it has no card.
+@dataclass(frozen=True)
+class SeenEmptyMark:
+    top: int
+    bottom: int
 
 
 # One section slice visible in a single scroll frame. 'section' and 'header_top' are None
@@ -307,28 +324,25 @@ class SeenSectionSlice[Section: StrEnum, Item]:
 # image.
 @dataclass(frozen=True, eq=False)
 class SeenWeaponSkillList:
-    slices: tuple[SeenSectionSlice[SeenListSection, SeenWeaponCard | SeenSkillCard], ...]
+    # Every item that the frame shows, from the top of the list area to its bottom.
+    items: tuple[SeenListHeader | SeenWeaponCard | SeenSkillCard | SeenEmptyMark, ...]
     view: np.ndarray
 
     @property
     def headers(self) -> tuple[SeenListHeader, ...]:
-        return tuple(
-            SeenListHeader(s.section, s.header_top)
-            for s in self.slices
-            if s.section is not None and s.header_top is not None
-        )
+        return tuple(item for item in self.items if isinstance(item, SeenListHeader))
 
     @property
     def weapons(self) -> tuple[SeenWeaponCard, ...]:
-        return tuple(
-            item for s in self.slices for item in s.items if isinstance(item, SeenWeaponCard)
-        )
+        return tuple(item for item in self.items if isinstance(item, SeenWeaponCard))
 
     @property
     def skills(self) -> tuple[SeenSkillCard, ...]:
-        return tuple(
-            item for s in self.slices for item in s.items if isinstance(item, SeenSkillCard)
-        )
+        return tuple(item for item in self.items if isinstance(item, SeenSkillCard))
+
+    @property
+    def empty(self) -> tuple[SeenEmptyMark, ...]:
+        return tuple(item for item in self.items if isinstance(item, SeenEmptyMark))
 
 
 class SeenWeaponCategory(StrEnum):
