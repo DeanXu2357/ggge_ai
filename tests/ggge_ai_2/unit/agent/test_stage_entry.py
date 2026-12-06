@@ -368,7 +368,7 @@ def surveyed_plan(
 ) -> tuple[StagePlan, Belief]:
     """Run the survey with each list of the enemy read to its end."""
     view = np.random.default_rng(5).integers(0, 255, (688, 300), dtype=np.uint8)
-    weapons = read.WeaponSkillList((read.SectionSlice(read.ListSection.WEAPONS, 243, ()),), view)
+    weapons = read.WeaponSkillList((read.ListHeader(read.ListSection.WEAPONS, 243),), view)
     tab = (UiScreen.UNIT_DETAIL_ACTION, replace(TAB_PAGE, weapon_skill_list=weapons))
     ability = (UiScreen.UNIT_DETAIL_ABILITY, ability_page(view))
     combination = (UiScreen.UNIT_DETAIL_STATE, combination_page(view))
@@ -543,8 +543,9 @@ LISTED_TAB = replace(
     TAB_PAGE,
     weapon_skill_list=read.WeaponSkillList(
         (
-            read.SectionSlice(read.ListSection.WEAPONS, 243, ()),
-            read.SectionSlice(read.ListSection.PILOT_SKILLS, 400, (PILOT_SKILL,)),
+            read.ListHeader(read.ListSection.WEAPONS, 243),
+            read.ListHeader(read.ListSection.PILOT_SKILLS, 400),
+            PILOT_SKILL,
         ),
         LIST_VIEW,
     ),

@@ -185,11 +185,11 @@ def test_an_unread_value_of_a_weapon_is_a_gap(info: WeaponInfo | None, gap: str)
     assert found(unit(weapons=(weapon(info),))) == [(Part.WEAPONS, gap)]
 
 
-def test_a_pilot_skill_needs_its_sp_cost() -> None:
+def test_an_unread_sp_cost_of_a_pilot_skill_is_no_gap() -> None:
     skill = SurveyedSkill(0, SkillCard(0, 100, 1, None, CROP, CROP))
     surveyed = replace(unit(), weapons=SurveyedList((), (), (skill,)))
 
-    assert found(surveyed) == [(Part.WEAPONS, "pilot_skills[0].sp")]
+    assert found(surveyed) == []
 
 
 def test_present_modifier_effects_are_a_gap_until_their_page_has_a_reader() -> None:

@@ -126,6 +126,9 @@ class NeoMapSyncPlanner:
     MAX_REVISITS: ClassVar[int] = 2
     # The exploration actions without new data before a move to a random direction.
     STALL_ACTIONS: ClassVar[int] = 3
+    # The cells around a unit that must be readable before a tap on the unit (user ruling,
+    # 2026-12-05).
+    EDGE_MARGIN: ClassVar[int] = 1
 
     stage: str
     # The survey reads only the senses after this frame.
@@ -364,6 +367,8 @@ class NeoMapSyncPlanner:
             # A tap on a locked unit does not show its panel again.
             if unit.cropped or unit.controllable is True or unit.selected or unit.enemy_selected:
                 continue
+            if not self._clear_of_edge(unit, latest, shift, judgment):
+                continue
             cell = self._moved(unit.pos, shift)
             if judgment.cells.get(cell) is CellContent.EMPTY:
                 continue
@@ -577,6 +582,8 @@ class NeoMapSyncPlanner:
             unit_id = judgment.unit_cells.get(self._moved(unit.pos, shift))
             if unit_id is None or unit_id not in pending or unit.cropped:
                 continue
+            if not self._clear_of_edge(unit, latest, shift, judgment):
+                continue
             visible.append((unit, *pending[unit_id]))
         # A locked unit already shows its panel. Tapping an empty cell would clear the lock.
         for unit, anchor, controllable in visible:
@@ -642,6 +649,30 @@ class NeoMapSyncPlanner:
         if not isinstance(travel, TapEmpty) and target in judgment.current:
             terrain.approached(target)
         return travel
+
+    def _clear_of_edge(
+        self, unit: UnitReading, latest: MapReading, shift: Move, judgment: MapJudgment
+    ) -> bool:
+        """Return whether each cell within 'EDGE_MARGIN' of the unit is readable or off the map.
+
+        In run 20261205-161313, frames 1053 to 1509, a tap on a unit in the top row of the view
+        showed its panel, but the unit never read as locked.
+        """
+        (x, y), (width, height), margin = unit.pos, unit.size, self.EDGE_MARGIN
+        columns, rows = judgment.columns, judgment.rows
+        for view_x in range(x - margin, x + width + margin):
+            for view_y in range(y - margin, y + height + margin):
+                map_x, map_y = self._moved((view_x, view_y), shift)
+                # The camera cannot move a cell off the map into the view.
+                off_map = (
+                    (columns.start_closed and map_x < 0)
+                    or (columns.end_closed and map_x >= columns.length)
+                    or (rows.start_closed and map_y < 0)
+                    or (rows.end_closed and map_y >= rows.length)
+                )
+                if not off_map and not is_readable(latest, (view_x, view_y)):
+                    return False
+        return True
 
     def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap | Wait:
         swipe = swipe_map(latest, drag)

@@ -119,10 +119,18 @@ class MapRequest:
 
 
 @dataclass(frozen=True)
+class ScrollSection:
+    """One section of a scrollable list: its header name and the kind of item under it."""
+
+    name: str
+    item: str
+
+
+@dataclass(frozen=True)
 class ScrollStructure:
     """The ordered sections of a scrollable list on one screen."""
 
-    sections: tuple[str, ...]
+    sections: tuple[ScrollSection, ...]
     # Sections whose header must appear on a complete survey of the list.
     required: tuple[str, ...] = ()
 

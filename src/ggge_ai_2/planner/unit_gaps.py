@@ -155,9 +155,7 @@ def _parameters(details: Sequence[UnitDetailReading]) -> Iterator[str]:
 def _weapons(surveyed: SurveyedList) -> Iterator[str]:
     for index, weapon in enumerate(surveyed.weapons):
         yield from (f"weapons[{index}].{name}" for name in _weapon(weapon))
-    for index, skill in enumerate(surveyed.pilot_skills):
-        if skill.card.sp is None:
-            yield f"pilot_skills[{index}].sp"
+    # An unread SP cost of a pilot skill is no gap (user ruling, 2026-12-05).
 
 
 def _weapon(weapon: SurveyedWeapon) -> Iterator[str]:

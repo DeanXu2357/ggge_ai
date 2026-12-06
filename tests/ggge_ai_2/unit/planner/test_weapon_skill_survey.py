@@ -3,7 +3,9 @@ from __future__ import annotations
 import numpy as np
 
 from ggge_ai_2.belief.contract import (
+    Cut,
     DamageType,
+    EmptyMark,
     ListHeader,
     ListSection,
     SkillCard,
@@ -12,10 +14,10 @@ from ggge_ai_2.belief.contract import (
     WeaponCategory,
     WeaponInfo,
     WeaponSkillList,
-    slice_by_headers,
 )
 from ggge_ai_2.planner.list_scroll import ListDone, ListScroll, Scroll, ScrollUp, list_shift
 from ggge_ai_2.planner.weapon_skill_survey import ListSurvey, TapCard
+from ggge_ai_2.screenmodel.contract import ScrollSection, ScrollStructure
 
 HEIGHT = 688
 RNG = np.random.default_rng(7)
@@ -61,13 +63,10 @@ def listing(
     headers: tuple[ListHeader, ...] = (),
     weapons: tuple[WeaponCard, ...] = (),
     skills: tuple[SkillCard, ...] = (),
+    empty: tuple[EmptyMark, ...] = (),
 ) -> WeaponSkillList:
-    slices = slice_by_headers(
-        tuple((header.section, header.top) for header in headers),
-        (*weapons, *skills),
-        lambda card: card.top,
-    )
-    return WeaponSkillList(slices, view(offset))
+    items = sorted((*headers, *weapons, *skills, *empty), key=lambda item: item.top)
+    return WeaponSkillList(tuple(items), view(offset))
 
 
 def test_the_shift_of_two_views_is_the_scroll_between_them() -> None:
@@ -335,7 +334,7 @@ def test_a_weapon_card_outside_the_weapons_section_leaves_the_list_unread() -> N
 
     _finish(survey, frame)
 
-    assert survey.failure == "a weapon card is outside the weapons section"
+    assert survey.failure == "a weapon card is in the mech_skills section"
     assert survey.result() is None
 
 
@@ -347,6 +346,52 @@ def test_a_skill_card_in_the_weapons_section_leaves_the_list_unread() -> None:
 
     assert survey.failure == "a skill card is in the weapons section"
     assert survey.result() is None
+
+
+def test_the_screen_model_tells_which_kind_of_card_each_section_holds() -> None:
+    sections = (("weapons", "skill"), ("mech_skills", "skill"), ("pilot_skills", "skill"))
+    survey = ListSurvey(ScrollStructure(tuple(ScrollSection(*pair) for pair in sections)))
+    frame = listing(0, (ListHeader(ListSection.WEAPONS, 243),), (), (skill(300),))
+
+    _finish(survey, frame)
+
+    assert survey.failure is None
+
+
+def test_a_section_that_shows_none_and_a_card_leaves_the_list_unread() -> None:
+    survey = ListSurvey()
+    headers = (
+        ListHeader(ListSection.WEAPONS, 243),
+        ListHeader(ListSection.MECH_SKILLS, 300),
+        ListHeader(ListSection.PILOT_SKILLS, 700),
+    )
+    frame = listing(0, headers, (), (skill(450),), (EmptyMark(383, 412),))
+
+    _finish(survey, frame)
+
+    assert survey.failure == "a section shows '無' and a card"
+    assert survey.result() is None
+
+
+def test_a_cut_weapon_card_is_neither_tapped_nor_kept() -> None:
+    survey = ListSurvey()
+    cards = (
+        WeaponCard(293, 518, "MAP", 4200, 54),
+        WeaponCard(531, 908, None, None, None, Cut.BOTTOM),
+    )
+    first = listing(0, (ListHeader(ListSection.WEAPONS, 243),), cards)
+
+    survey.observe(first, 1)
+    assert survey.next() == TapCard((293 + 518) // 2)
+    survey.observe_info(info(4200, 54, "MAP"))
+    survey.observe(first, 2)
+    assert survey.next() == Scroll()
+    survey.observe(first, 3)
+    survey.next()
+
+    result = survey.result()
+    assert result is not None
+    assert [item.position for item in result.weapons] == [293]
 
 
 def test_one_header_read_in_two_ways_leaves_the_list_unread() -> None:

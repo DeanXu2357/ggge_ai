@@ -107,12 +107,12 @@
       "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "combination_info"],
       "scroll": {
         "sections": [
-          "modifier_effects",
-          "mech_tags",
-          "pilot_tags",
-          "mech_series",
-          "pilot_series",
-          "mech_properties"
+          {"name": "modifier_effects", "item": "modifier_effects"},
+          {"name": "mech_tags", "item": "tag"},
+          {"name": "pilot_tags", "item": "tag"},
+          {"name": "mech_series", "item": "series"},
+          {"name": "pilot_series", "item": "series"},
+          {"name": "mech_properties", "item": "property"}
         ],
         "required": [
           "modifier_effects",
@@ -135,7 +135,11 @@
       ],
       "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "weapon_skill_list"],
       "scroll": {
-        "sections": ["weapons", "mech_skills", "pilot_skills"]
+        "sections": [
+          {"name": "weapons", "item": "weapon"},
+          {"name": "mech_skills", "item": "skill"},
+          {"name": "pilot_skills", "item": "skill"}
+        ]
       }
     },
     {
@@ -150,7 +154,11 @@
       ],
       "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"],
       "scroll": {
-        "sections": ["mech_abilities", "pilot_abilities", "optional_parts"]
+        "sections": [
+          {"name": "mech_abilities", "item": "ability"},
+          {"name": "pilot_abilities", "item": "ability"},
+          {"name": "optional_parts", "item": "part"}
+        ]
       }
     },
     {
