@@ -76,6 +76,7 @@ term at its first use in each document, then use the short form.
 | space | 宇宙 | The terrain of a cell in space. The terrain box shows it as a planet icon |
 | surface | 水面 | The terrain of a cell on the water surface. The terrain box shows it as a waves icon |
 | underwater | 海中 | The terrain of a cell under the water. The terrain box shows it as a water icon |
+| re-execution | 重跑 | The current code decides again on the recorded inputs of a past run; the Rerun viewer only shows what a run recorded. |
 
 ## Legacy Chinese corpus key
 
