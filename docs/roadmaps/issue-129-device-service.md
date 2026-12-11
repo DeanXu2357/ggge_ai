@@ -462,4 +462,36 @@ message RequestError {
 
 ## 5. 實作進度
 
-（尚未開始。）
+### 5.1 實作時的判斷（grilling 之外）
+
+- clock offset 不用 adb 呼叫估計：取滑動視窗（預設 60 s）內 `device_capture_ns - host_receive_ns` 的最大值。所以換算出的 host 時間晚了視窗內最小的傳輸延遲。`--offset-interval` 改為 `--offset-window`。
+- config packet 也取一個 frame number。
+- tap 按住 50 ms；swipe 每 16 ms 送一次 move。
+- `Status` 加 `device_connected`。
+- 手機未連線時，`Control` 以 `UNAVAILABLE` 拒絕。
+- 訂閱者的緩衝為 1024 個 packet，滿了就以 `RESOURCE_EXHAUSTED` 斷開（解碼器不能跳過 packet）。
+- 錄影檔案名稱不可含路徑分隔符；目錄不存在時自動建立。
+
+### 5.2 實機驗證（2026-12-11，USB 3）
+
+指令都在 `docs/how-to/device-service.md`。service 與錄影放在 scratchpad，不寫入 `data/`。
+
+| 檢查 | 結果 |
+|---|---|
+| 啟動並連上手機 | 約 1.1 s 內開始串流，2340x1080，h264 |
+| 兩個訂閱者同時收流 | 兩者的 frame number 一致；新訂閱者先收到 72 個補送 packet |
+| 錄影 | `check1.h264` 用 ffprobe 解出 160 幀（161 個 packet，含 config packet）；同名再錄被拒絕 |
+| 換算的 capture 時間 | receive − capture：中位數 12.8 ms，p90 17.2 ms，最大 31 ms |
+| scrcpy tap | 畫面靜止 51 s 後，tap 送出 0.21 s 時畫面開始變化 |
+| scrcpy swipe（0.3 s） | 送出 0.17 s 時畫面開始變化 |
+| adb 備案 tap | 送出前 1.5 s 畫面靜止（最大差 0.10），送出 0.27 s 時畫面開始變化 |
+| 手機端 server 被 kill | 訂閱者收到 `interrupted`，0.8 s 內重新連上，frame number 繼續 |
+| SIGINT 停止 service | 第一次留下 adb forward；修正（`2b195de`）後 forward、手機上的 server、socket 檔都清除 |
+
+gesture 共送 3 次（tap、swipe、tap），畫面都在 `battle_info_preview`（關卡開始前的預覽），驗證後仍在這個畫面。
+
+### 5.3 未做
+
+- Python stub 和 client：#130。
+- MP4 轉換：#133。
+- systemd unit 沒有安裝到本機。
