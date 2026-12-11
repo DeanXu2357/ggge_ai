@@ -104,6 +104,10 @@ Gestures:
 
 1. A subscriber sends `start_recording` on its subscription. A
    recording starts now. It cannot start at a time in the past.
+   If the stream has no keyframe yet, for example just after a phone
+   session started, the recording starts at the first keyframe, and
+   `first_n` is that keyframe. A `stop_recording` before it gives
+   `recording_rejected`.
 2. `directory` and `file_name` are optional. The defaults come from
    `--record-dir` and `--record-name`. In the name template, `{time}`
    becomes the start time as `yyyyMMdd-HHmmss`, and `{client}` becomes

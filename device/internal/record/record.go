@@ -90,8 +90,9 @@ type Recorder struct {
 }
 
 // Start creates both files and writes the cached packets. It refuses when
-// either file exists. cached must start with the config packet.
-func Start(dir, name string, cached []stream.Frame, lastN uint64, wall time.Time, offset stream.Offset) (*Recorder, error) {
+// either file exists. cached must start with the config packet. firstN is
+// the first packet after the request.
+func Start(dir, name string, cached []stream.Frame, firstN uint64, wall time.Time, offset stream.Offset) (*Recorder, error) {
 	if strings.ContainsRune(name, os.PathSeparator) {
 		return nil, ErrName
 	}
@@ -119,7 +120,7 @@ func Start(dir, name string, cached []stream.Frame, lastN uint64, wall time.Time
 	r.Meta = Meta{
 		Type: "meta", ID: name, StartWallUnixNs: wall.UnixNano(), Codec: key.Codec,
 		Width: key.Packet.Width, Height: key.Packet.Height,
-		FirstN: lastN + 1, KeyframeN: key.N, Offset: offset,
+		FirstN: firstN, KeyframeN: key.N, Offset: offset,
 	}
 	if err := r.enc.Encode(r.Meta); err != nil {
 		r.abort()

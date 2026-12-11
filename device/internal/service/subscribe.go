@@ -2,7 +2,9 @@ package service
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -80,6 +82,13 @@ type subscription struct {
 	srv    pb.DeviceService_SubscribeServer
 	client string
 	rec    *record.Recorder
+	// pending is a recording request that waits for the first keyframe.
+	pending *pendingRecording
+}
+
+type pendingRecording struct {
+	dir, name string
+	wall      time.Time
 }
 
 func (x *subscription) item(it stream.Item) error {
@@ -100,6 +109,13 @@ func (x *subscription) item(it stream.Item) error {
 }
 
 func (x *subscription) frame(f *stream.Frame) error {
+	if x.pending != nil && !f.Replay && f.Packet.Key {
+		p := x.pending
+		x.pending = nil
+		if err := x.begin(p, f.N); err != nil {
+			return err
+		}
+	}
 	if x.rec != nil && !f.Replay {
 		if err := x.rec.Write(*f); err != nil {
 			if err := x.recordFailed(err); err != nil {
@@ -121,6 +137,10 @@ func (x *subscription) command(cmd *pb.SubscribeRequest) error {
 	case *pb.SubscribeRequest_StartRecording:
 		return x.startRecording(op.StartRecording)
 	case *pb.SubscribeRequest_StopRecording:
+		if x.pending != nil {
+			x.pending = nil
+			return x.rejected(errors.New("the recording stopped before the first keyframe"), "")
+		}
 		if x.rec == nil {
 			return x.rejected(errors.New("no recording is running"), "")
 		}
@@ -133,22 +153,31 @@ func (x *subscription) command(cmd *pb.SubscribeRequest) error {
 }
 
 func (x *subscription) startRecording(req *pb.StartRecording) error {
-	if x.rec != nil {
-		return x.rejected(errors.New("a recording is already running on this subscription"), x.rec.VideoPath)
+	if x.rec != nil || x.pending != nil {
+		return x.rejected(errors.New("a recording is already running on this subscription"), "")
 	}
-	dir := req.GetDirectory()
-	if dir == "" {
-		dir = x.s.cfg.RecordDir
+	p := &pendingRecording{dir: req.GetDirectory(), name: req.GetFileName(), wall: x.s.clock.Wall()}
+	if p.dir == "" {
+		p.dir = x.s.cfg.RecordDir
 	}
-	wall := x.s.clock.Wall()
-	name := req.GetFileName()
-	if name == "" {
-		name = record.Name(x.s.cfg.RecordName, wall, x.client)
+	if p.name == "" {
+		p.name = record.Name(x.s.cfg.RecordName, p.wall, x.client)
 	}
 	cached, lastN := x.s.hub.Cached()
-	rec, err := record.Start(dir, name, cached, lastN, wall, x.s.hub.Offset())
+	if len(cached) == 0 {
+		// The stream has no keyframe yet, for example just after the phone
+		// session started. The recording starts at the first keyframe.
+		x.pending = p
+		return nil
+	}
+	return x.begin(p, lastN+1)
+}
+
+func (x *subscription) begin(p *pendingRecording, firstN uint64) error {
+	cached, _ := x.s.hub.Cached()
+	rec, err := record.Start(p.dir, p.name, cached, firstN, p.wall, x.s.hub.Offset())
 	if err != nil {
-		return x.rejected(err, dir+"/"+name)
+		return x.rejected(err, filepath.Join(p.dir, p.name))
 	}
 	x.rec = rec
 	x.s.log.Info("recording started", "client", x.client, "video", rec.VideoPath)

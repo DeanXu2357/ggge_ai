@@ -426,3 +426,26 @@ func TestPhoneLostEndsLeaseRecordingAndKeepsNumbers(t *testing.T) {
 	require.True(t, f.GetConfig())
 	require.Equal(t, uint64(3), f.GetN(), "numbers continue after a new phone session")
 }
+
+func TestRecordingWaitsForTheFirstKeyframe(t *testing.T) {
+	h := newHarness(t)
+	l := h.connect()
+	s := h.subscribe("agent")
+	require.NoError(t, s.st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_StartRecording{StartRecording: &pb.StartRecording{FileName: "early"}}}))
+	// The request must reach the service before the first packet. A pending
+	// request sends no event, so wait.
+	time.Sleep(50 * time.Millisecond)
+	gop(l, h.clock, 1)
+	require.True(t, s.next().GetFrame().GetConfig())
+	started := s.next().GetRecordingStarted()
+	require.NotNil(t, started, "the recording starts at the first keyframe")
+	require.Equal(t, uint64(2), started.GetKeyframeN())
+	require.Equal(t, uint64(2), started.GetFirstN())
+	require.Equal(t, uint64(2), s.next().GetFrame().GetN())
+	require.Equal(t, uint64(3), s.next().GetFrame().GetN())
+	require.NoError(t, s.st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_StopRecording{StopRecording: &pb.StopRecording{}}}))
+	require.NotNil(t, s.next().GetRecordingStopped())
+	video, err := os.ReadFile(started.GetVideoPath())
+	require.NoError(t, err)
+	require.Equal(t, "cfg|a|b|", string(video))
+}
