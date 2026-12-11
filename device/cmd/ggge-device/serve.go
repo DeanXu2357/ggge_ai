@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"google.golang.org/grpc"
+
+	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
+	"github.com/DeanXu2357/ggge_ai/device/internal/adb"
+	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
+	"github.com/DeanXu2357/ggge_ai/device/internal/scrcpy"
+	"github.com/DeanXu2357/ggge_ai/device/internal/service"
+)
+
+// A subscriber can fall this many packets behind before the service drops
+// it: about 100 s at 10 frames each second.
+const subscriberBuffer = 1024
+
+func serve(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	serial := fs.String("serial", "", "adb serial of the phone (required)")
+	socket := fs.String("socket", defaultSocket(), "Unix socket path")
+	idle := fs.Duration("idle-timeout", 120*time.Second, "the lease ends after this idle time")
+	recordDir := fs.String("record-dir", "data/recordings", "default recording directory")
+	recordName := fs.String("record-name", "{time}-{client}", "default recording name; {time} and {client} are filled")
+	codec := fs.String("codec", "h264", "video codec: h264 or h265")
+	bitRate := fs.String("bit-rate", "8M", "video bit rate, for example 8M")
+	maxSize := fs.Int("max-size", 0, "longest video side in pixels; 0 is the full size")
+	gesture := fs.String("gesture", "scrcpy", "gesture path: scrcpy or adb")
+	server := fs.String("scrcpy-server", "device/third_party/scrcpy-server", "scrcpy-server "+scrcpy.ServerVersion+" file")
+	offsetWindow := fs.Duration("offset-window", 60*time.Second, "window of the clock offset estimate")
+	adbPath := fs.String("adb", "adb", "adb binary")
+	_ = fs.Parse(args)
+	if *serial == "" {
+		return errors.New("--serial is required")
+	}
+	rate, err := parseRate(*bitRate)
+	if err != nil {
+		return err
+	}
+	var codecPB pb.Codec
+	switch *codec {
+	case "h264":
+		codecPB = pb.Codec_CODEC_H264
+	case "h265":
+		codecPB = pb.Codec_CODEC_H265
+	default:
+		return fmt.Errorf("unknown codec %q", *codec)
+	}
+	if *gesture != "scrcpy" && *gesture != "adb" {
+		return fmt.Errorf("unknown gesture path %q", *gesture)
+	}
+	if _, err := os.Stat(*server); err != nil {
+		return fmt.Errorf("scrcpy-server: %w (run scripts/fetch_scrcpy_server.sh)", err)
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	c := clock.System{}
+	conn := scrcpy.NewConnector(scrcpy.Config{
+		Adb: adb.Runner{Path: *adbPath, Serial: *serial}, Clock: c, ServerPath: *server,
+		Codec: *codec, BitRate: rate, MaxSize: *maxSize, AdbInput: *gesture == "adb", Log: log,
+	})
+	svc := service.New(service.Config{
+		Serial: *serial, Codec: codecPB, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
+		RecordDir: *recordDir, RecordName: *recordName, OffsetWindow: *offsetWindow,
+	}, c, conn, *idle, subscriberBuffer, log)
+
+	lis, err := listen(*socket)
+	if err != nil {
+		return err
+	}
+	gs := grpc.NewServer()
+	pb.RegisterDeviceServiceServer(gs, svc)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go svc.Run(ctx)
+	go func() {
+		<-ctx.Done()
+		gs.Stop()
+	}()
+	log.Info("device service listening", "socket", *socket, "serial", *serial, "gesture", *gesture)
+	err = gs.Serve(lis)
+	_ = os.Remove(*socket)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// listen removes a socket file that no process serves, then listens.
+func listen(path string) (net.Listener, error) {
+	if _, err := os.Stat(path); err == nil {
+		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+			c.Close()
+			return nil, fmt.Errorf("a device service already serves %s", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+	}
+	lis, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o660); err != nil {
+		lis.Close()
+		return nil, err
+	}
+	return lis, nil
+}
+
+func parseRate(s string) (int, error) {
+	mult := 1
+	switch {
+	case strings.HasSuffix(s, "M"):
+		mult, s = 1_000_000, strings.TrimSuffix(s, "M")
+	case strings.HasSuffix(s, "K"):
+		mult, s = 1_000, strings.TrimSuffix(s, "K")
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("bad bit rate %q", s)
+	}
+	return n * mult, nil
+}
