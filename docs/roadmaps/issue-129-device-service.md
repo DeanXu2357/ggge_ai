@@ -500,3 +500,4 @@ message RequestError {
 - Python stub 和 client：#130。
 - MP4 轉換：#133。
 - systemd unit 沒有安裝到本機。
+- 結單前待辦：開一張新單，讓使用者能知道 gesture 從送出到手機畫面反應的時間（類似 ping）。見 #129 留言 7618088016。
