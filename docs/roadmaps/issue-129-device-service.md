@@ -482,13 +482,18 @@ message RequestError {
 | 兩個訂閱者同時收流 | 兩者的 frame number 一致；新訂閱者先收到 72 個補送 packet |
 | 錄影 | `check1.h264` 用 ffprobe 解出 160 幀（161 個 packet，含 config packet）；同名再錄被拒絕 |
 | 換算的 capture 時間 | receive − capture：中位數 12.8 ms，p90 17.2 ms，最大 31 ms |
-| scrcpy tap | 畫面靜止 51 s 後，tap 送出 0.21 s 時畫面開始變化 |
-| scrcpy swipe（0.3 s） | 送出 0.17 s 時畫面開始變化 |
-| adb 備案 tap | 送出前 1.5 s 畫面靜止（最大差 0.10），送出 0.27 s 時畫面開始變化 |
+| scrcpy tap | 畫面靜止 51 s 後，tap 送出 0.21 s 時畫面開始變化（叫出遊戲的省電遮罩面板，見下方更正） |
+| scrcpy swipe（0.3 s） | 送出 0.17 s 時畫面開始變化（同上，叫出面板） |
+| scrcpy swipe 拖開鎖定圖示 | 遊戲的省電遮罩解除，亮度從約 3 升到約 37，畫面回到關卡簡報 |
+| adb 備案 tap | 送出前 1.5 s 畫面靜止（最大差 0.10），送出 0.27 s 時畫面開始變化（叫出面板） |
 | 手機端 server 被 kill | 訂閱者收到 `interrupted`，0.8 s 內重新連上，frame number 繼續 |
 | SIGINT 停止 service | 第一次留下 adb forward；修正（`2b195de`）後 forward、手機上的 server、socket 檔都清除 |
 
-gesture 共送 3 次（tap、swipe、tap），畫面都在 `battle_info_preview`（關卡開始前的預覽），驗證後仍在這個畫面。
+更正：前 3 次 gesture（tap、swipe、tap）時，遊戲停在自己的省電遮罩上：畫面幾乎全黑（平均亮度約 3）。`dumpsys` 顯示 Android 沒有鎖定（`isKeyguardShowing=false`），前景是遊戲。每次 gesture 都叫出遮罩的面板（時鐘、電量、「拖曳鎖定圖示以解鎖」），約 3 s 後面板消失，畫面回到原狀，遊戲狀態沒有前進。之前寫「遊戲往後翻了幾頁」是錯的。interpreter 在這種近黑畫面判出的 `battle_info_preview` 也不可信。
+
+之後用 scrcpy 送 tap（1170,416）叫出面板，再 swipe（1170,416 → 1900,416，0.6 s）拖開鎖定圖示，遮罩解除。小模型 subagent 確認畫面是「機動戰士鋼彈UC HARD STAGE 1」的關卡簡報（`- TAP TO NEXT -`），沒有遮罩。這次驗證共送 5 次 gesture，遊戲進度沒有前進。
+
+同一次驗證發現：service 剛連上就要求錄影時，因為還沒有 keyframe 而被拒絕。修正後（`e2067a9`）請求會等到第一個 keyframe。
 
 ### 5.3 未做
 
