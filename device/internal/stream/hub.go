@@ -22,9 +22,9 @@ type Frame struct {
 
 // Offset is the clock offset estimate: device time = host time + OffsetNs.
 type Offset struct {
-	OffsetNs  int64
-	WindowNs  int64
-	UpdatedNs int64
+	OffsetNs  int64 `json:"offset_ns"`
+	WindowNs  int64 `json:"window_ns"`
+	UpdatedNs int64 `json:"updated_host_ns"`
 }
 
 // Item is what a subscriber reads: a frame, an offset change, or the end

@@ -128,5 +128,5 @@ the kind:
 |---|---|---|
 | `meta` | the first line | `recording_id`, `start_wall_unix_ns`, `codec`, `width`, `height`, `first_n` (the first packet after the request), `keyframe_n` (the packet where the file starts), `clock_offset` |
 | `frame` | each packet | `n`, `device_capture_ns`, `host_capture_ns`, `host_receive_ns`, `keyframe`, `config`, `byte_offset` (in the `.h264` file), `size` |
-| `offset` | when the clock offset changes by more than 1 ms | `OffsetNs`, `WindowNs`, `UpdatedNs` |
+| `offset` | when the clock offset changes by more than 1 ms | `offset_ns`, `window_ns`, `updated_host_ns` |
 | `stop` | the last line | `last_n`, `reason` |
