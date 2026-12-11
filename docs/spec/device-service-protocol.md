@@ -2,7 +2,7 @@
 
 > Type: spec—the authoritative description of an implemented mechanism or format
 
-The device service is one Go process, `ggge-device serve`. It holds the
+The device service is one Go process, `ggge-device`. It holds the
 only connection to the phone. Clients reach the phone through it on a
 Unix socket with gRPC. The messages and the calls are in
 `proto/ggge/device/v1/device.proto`. This document gives the rules that

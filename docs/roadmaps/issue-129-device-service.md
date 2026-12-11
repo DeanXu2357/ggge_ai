@@ -173,10 +173,10 @@ Send only read commands to the phone. Do not send a gesture.
 5. 只用命令列參數：`--serial`（必填）、`--socket`、`--idle-timeout`（120s）、`--record-dir`（`data/recordings`）、`--record-name`、`--codec`（h264）、`--bit-rate`（8M）、`--max-size`（0）、`--gesture`（scrcpy）、`--scrcpy-server`、`--offset-interval`（60s）。
 6. gesture 和 renew 都讓閒置時間重新計算。
 7. scrcpy-server 固定 5.0.1，`scripts/fetch_scrcpy_server.sh` 下載並比對 sha256，放 gitignored 的 `device/third_party/`。service 啟動時 push 到手機。
-8. Go module `device/`；proto 在 `proto/ggge/device/v1/`；產生的 Go 程式碼 commit；Python stub 和 client 留給 #130。用 `uv run --with grpcio-tools` 的 protoc 加 `go install` 的 plugin，流程寫成 `scripts/gen_proto.sh`。另做 Go CLI `ggge-device`（status、watch、record、tap、release 等）。
+8. Go module `device/`；proto 在 `proto/ggge/device/v1/`；產生的 Go 程式碼 commit；Python stub 和 client 留給 #130。用 `uv run --with grpcio-tools` 的 protoc 加 `go install` 的 plugin，流程寫成 `scripts/gen_proto.sh`。~~另做 Go CLI `ggge-device`（status、watch、record、tap、release 等）。~~ 已撤回，見第 3 輪。
 9. 測試只做介面的功能測試：fake device 加 fake clock，測 gRPC 介面的行為。不做錄影 fixture，不做 `-tags device` 的實機測試。
 10. 寫 `docs/spec/device-service-protocol.md`。
-11. 範圍只有 Go service、proto、CLI、spec、systemd 設定，不碰 Python agent 和 `run_loop_v2.py`。另外準備 systemd 設定檔，作為系統 service 並開機自動啟動。
+11. 範圍只有 Go service、proto、spec、systemd 設定，不碰 Python agent 和 `run_loop_v2.py`。另外準備 systemd 設定檔，作為系統 service 並開機自動啟動。
 12. 允許下載 Go module、protoc plugin、grpcio-tools、scrcpy-server。
 13. 只在本地分支 commit；不 push、不開 PR、不 merge、不改 issue 本文；完成後通知使用者。
 
@@ -186,6 +186,14 @@ Send only read commands to the phone. Do not send a gesture.
 15. systemd 用系統層級的 unit，開機自動啟動。repo 只放範本：`User`、`Group`、路徑和裝置序號用佔位符，不寫入實際的使用者。安裝步驟寫在 how-to。
 
 合約的變更：`GestureDone` 刪除 `device_sent_ns`，只留 `host_sent_ns` 和 `host_done_ns`（service 的時間）。AC3 改為：the reply gives the service time before and after it sent the gesture.
+
+### 第 3 輪（2026-12-12）
+
+16. `ggge-device` 只做 server，不帶 client 子指令。原因：client 邏輯藏在 server 的執行檔裡，使用者看不出真正的介面是 gRPC 合約，而且 CLI 自己決定了 lease 的用法（每個指令取得一次 lease）。
+17. engine 和 device 各自一個執行檔、一個職責，不合併，也不用 cobra。兩者沒有共用程式碼，生命週期和部署方式不同，而且都只有「啟動 server」一個指令。
+18. `main.go` 跟 engine 一樣放在 module 根目錄，只解析參數、組裝依賴、啟動 server。沒有 `serve` 子指令。
+19. client 一律在執行檔以外：agent 和腳本用 #130 的 Python client library（`grpcio` 由 uv 管理，不需要系統工具）。grpcurl 只是開發者選用的除錯工具，不是 client。
+20. （未定）#130 之前，#129 的實機 lease 驗證用什麼 client。
 
 ## 4. 合約草稿（grilling 前）
 
@@ -474,7 +482,7 @@ message RequestError {
 
 ### 5.2 實機驗證（2026-12-11，USB 3）
 
-指令都在 `docs/how-to/device-service.md`。service 與錄影放在 scratchpad，不寫入 `data/`。
+service 與錄影放在 scratchpad，不寫入 `data/`。當時用的 client 是後來撤回的 CLI 子指令（見第 3 輪）。
 
 | 檢查 | 結果 |
 |---|---|

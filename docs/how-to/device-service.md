@@ -3,7 +3,8 @@
 > Type: how-to—must match the current workflow
 
 The device service `ggge-device` holds the only connection to the phone.
-Clients read the video stream and send gestures through it. The contract
+Clients read the video stream and send gestures through it. The binary
+is only the server. It has no client commands. The contract
 is `proto/ggge/device/v1/device.proto`, and
 `docs/spec/device-service-protocol.md` describes its rules.
 
@@ -18,7 +19,7 @@ is `proto/ggge/device/v1/device.proto`, and
 2. Build the binary.
 
    ```
-   cd device && go build -o ggge-device ./cmd/ggge-device
+   cd device && go build -o ggge-device .
    ```
 
 3. After a change of the `.proto` file, generate the Go code again.
@@ -36,7 +37,7 @@ Run the service from the repository root, so that the default recording
 directory `data/recordings` is in the repository.
 
 ```
-ADB_LIBUSB=1 device/ggge-device serve --serial R5CRC37JBYJ
+ADB_LIBUSB=1 device/ggge-device --serial R5CRC37JBYJ
 ```
 
 The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
@@ -57,18 +58,11 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 
 ## Check the service
 
-In a second terminal:
+The service log goes to standard error. A line `phone session started`
+shows that the stream runs.
 
-```
-device/ggge-device status
-device/ggge-device watch --seconds 10
-device/ggge-device watch --seconds 10 --record --name check1
-device/ggge-device tap 1170 540
-device/ggge-device force-release --reason stuck
-```
-
-Each client command takes `--socket` when the service does not use the
-default socket.
+Clients use the gRPC contract. The Python client library of #130 is the
+client of the agent and of the scripts.
 
 ## Install as a system service
 

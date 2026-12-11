@@ -1,3 +1,9 @@
+// Command ggge-device is the device service. It owns one phone, gives the
+// control lease to one client at a time, and sends the screen stream to
+// each subscriber. Clients talk to it over gRPC on a Unix socket; the
+// contract is proto/ggge/device/v1/device.proto.
+//
+//	ggge-device --serial R5CRC37JBYJ --scrcpy-server device/third_party/scrcpy-server
 package main
 
 import (
@@ -9,6 +15,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,8 +34,22 @@ import (
 // it: about 100 s at 10 frames each second.
 const subscriberBuffer = 1024
 
-func serve(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "ggge-device:", err)
+		os.Exit(1)
+	}
+}
+
+func defaultSocket() string {
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return filepath.Join(dir, "ggge-device.sock")
+	}
+	return "/tmp/ggge-device.sock"
+}
+
+func run() error {
+	fs := flag.CommandLine
 	serial := fs.String("serial", "", "adb serial of the phone (required)")
 	socket := fs.String("socket", defaultSocket(), "Unix socket path")
 	idle := fs.Duration("idle-timeout", 120*time.Second, "the lease ends after this idle time")
@@ -41,7 +62,7 @@ func serve(args []string) error {
 	server := fs.String("scrcpy-server", "device/third_party/scrcpy-server", "scrcpy-server "+scrcpy.ServerVersion+" file")
 	offsetWindow := fs.Duration("offset-window", 60*time.Second, "window of the clock offset estimate")
 	adbPath := fs.String("adb", "adb", "adb binary")
-	_ = fs.Parse(args)
+	flag.Parse()
 	if *serial == "" {
 		return errors.New("--serial is required")
 	}
