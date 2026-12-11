@@ -30,6 +30,9 @@ func (s *Service) Run(ctx context.Context) {
 		backoff = firstBackoff
 		s.log.Info("phone session started", "codec", l.Codec())
 		s.setLink(l)
+		// Close the session when the service stops, so that the server on the
+		// phone ends and the adb forward is removed.
+		stop := context.AfterFunc(ctx, func() { l.Close() })
 		for p := range l.Packets() {
 			if p.Width != 0 {
 				s.setSize(p.Width, p.Height)
@@ -41,6 +44,7 @@ func (s *Service) Run(ctx context.Context) {
 			reason = err.Error()
 		}
 		s.log.Warn("phone session ended", "reason", reason)
+		stop()
 		s.setLink(nil)
 		l.Close()
 		s.leases.End(lease.DeviceLost)

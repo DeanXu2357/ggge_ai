@@ -85,7 +85,11 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go svc.Run(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		svc.Run(ctx)
+		close(runDone)
+	}()
 	go func() {
 		<-ctx.Done()
 		gs.Stop()
@@ -93,6 +97,8 @@ func serve(args []string) error {
 	log.Info("device service listening", "socket", *socket, "serial", *serial, "gesture", *gesture)
 	err = gs.Serve(lis)
 	_ = os.Remove(*socket)
+	stop()
+	<-runDone
 	if ctx.Err() != nil {
 		return nil
 	}
