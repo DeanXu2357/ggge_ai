@@ -14,11 +14,6 @@ import (
 type Clock interface {
 	Now() int64
 	Wall() time.Time
-	AfterFunc(d time.Duration, f func()) Timer
-}
-
-type Timer interface {
-	Stop() bool
 }
 
 type System struct{}
@@ -32,5 +27,3 @@ func (System) Now() int64 {
 }
 
 func (System) Wall() time.Time { return time.Now() }
-
-func (System) AfterFunc(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) }
