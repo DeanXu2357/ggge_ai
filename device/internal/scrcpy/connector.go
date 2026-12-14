@@ -214,6 +214,12 @@ func (s *session) fail(err error) {
 func (s *session) Codec() string               { return s.codec }
 func (s *session) Packets() <-chan link.Packet { return s.packets }
 
+func (s *session) Size() (uint32, uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.width, s.height
+}
+
 func (s *session) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

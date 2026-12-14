@@ -23,6 +23,7 @@ func newFakeLink(c *clock.Fake) *fakeLink {
 }
 
 func (l *fakeLink) Codec() string               { return "h264" }
+func (l *fakeLink) Size() (uint32, uint32)      { return 0, 0 }
 func (l *fakeLink) Packets() <-chan link.Packet { return l.packets }
 func (l *fakeLink) Err() error                  { return errors.New("fake phone lost") }
 func (l *fakeLink) Close() error                { l.end(); return nil }

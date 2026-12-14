@@ -50,6 +50,9 @@ type Injected struct {
 // Link is one connected session with the phone.
 type Link interface {
 	Codec() string
+	// Size is the current video size. It is 0 before the phone sends it, and
+	// it can change during the session.
+	Size() (width, height uint32)
 	// Packets is closed when the session ends. Err then gives the cause.
 	Packets() <-chan Packet
 	Err() error
