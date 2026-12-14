@@ -50,6 +50,7 @@ type Hub struct {
 	estimator offsetEstimator
 	offset    Offset
 	bufSize   int
+	closed    bool
 }
 
 func NewHub(offsetWindow time.Duration, subscriberBuffer int) *Hub {
@@ -96,6 +97,10 @@ func (h *Hub) Subscribe() (*Sub, []Frame) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := &Sub{hub: h, items: make(chan Item, h.bufSize), done: make(chan struct{})}
+	if h.closed {
+		s.drop(nil)
+		return s, nil
+	}
 	h.subs[s] = struct{}{}
 	return s, h.cachedLocked(true)
 }
@@ -132,6 +137,9 @@ func (h *Hub) Offset() Offset {
 func (h *Hub) Publish(codec string, p link.Packet) Frame {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return Frame{}
+	}
 	f := Frame{N: h.next, Codec: codec, Packet: p}
 	h.next++
 	var changed *Offset
@@ -170,11 +178,30 @@ func (h *Hub) Publish(codec string, p link.Packet) Frame {
 func (h *Hub) Interrupt(reason string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
 	h.config = nil
 	h.gop = nil
 	h.estimator.reset()
 	h.offset.UpdatedNs = 0
 	h.sendLocked(Item{Interrupted: reason})
+}
+
+// Close ends the hub and closes all subscribers cleanly.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
+	h.closed = true
+	h.config = nil
+	h.gop = nil
+	for s := range h.subs {
+		delete(h.subs, s)
+		s.drop(nil)
+	}
 }
 
 func (h *Hub) sendLocked(it Item) {

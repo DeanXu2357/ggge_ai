@@ -159,7 +159,9 @@ func (s *Subscription) run(replay []stream.Frame) {
 		select {
 		case <-s.sub.Done():
 			s.err = s.sub.Err()
-			reason = StopError
+			if s.err != nil {
+				reason = StopError
+			}
 		default:
 		}
 		s.sub.Close()
