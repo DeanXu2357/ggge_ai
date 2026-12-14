@@ -1,0 +1,212 @@
+syntax = "proto3";
+
+package ggge.device.v1;
+
+option go_package = "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1;devicev1";
+
+// Time convention:
+// - host_*_ns: CLOCK_MONOTONIC of the host in nanoseconds. Python
+//   time.monotonic_ns() reads the same clock.
+// - device_*_ns: CLOCK_MONOTONIC of the phone in nanoseconds.
+// - ClockOffset converts between the two. Each field states if it is
+//   measured or derived with the offset.
+// Frame numbers: every packet from the phone, also a config packet, takes
+// the next number. Numbers do not restart while the service runs.
+
+service DeviceService {
+  // ---- Short calls: any client, no lease needed ----
+
+  rpc GetStatus(GetStatusRequest) returns (Status);
+
+  // Administrator call: end the current lease now.
+  rpc ForceRelease(ForceReleaseRequest) returns (ForceReleaseResponse);
+
+  // ---- Long connections ----
+
+  // Subscription. Any client. The service pushes every packet it receives.
+  // A new subscriber first gets the cached config packet and every packet
+  // since the last keyframe, then the live packets.
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeEvent);
+
+  // Control lease. Opening the stream asks for the lease. Gestures are sent
+  // only on this stream. The service does not limit where a gesture touches:
+  // danger areas are the client's responsibility. The first event is
+  // LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
+  // The lease ends when the client releases, when the stream closes, when the
+  // phone session ends, or on ForceRelease.
+  rpc Control(stream ControlRequest) returns (stream ControlEvent);
+}
+
+// ---------- Status ----------
+
+message GetStatusRequest {}
+
+message Status {
+  string device_serial = 1;
+  uint32 screen_width = 2;
+  uint32 screen_height = 3;
+  StreamConfig stream = 4;
+  LeaseHolder holder = 6;             // unset when nobody holds the lease
+  string contract_version = 8;
+  ClockOffset clock_offset = 9;
+  bool device_connected = 10;
+}
+
+// device time = host time + offset_ns.
+// The service estimates the offset from the stream: the largest value of
+// (device_capture_ns - host_receive_ns) in a sliding window. The estimate
+// includes the smallest transfer latency of the window, so a derived host
+// time is late by that latency.
+message ClockOffset {
+  int64 offset_ns = 1;
+  int64 window_ns = 2;
+  int64 updated_host_ns = 3;          // when the estimate last changed
+}
+
+message StreamConfig {
+  Codec codec = 1;
+  uint32 bit_rate = 2;
+  uint32 max_size = 3;                // 0: full resolution
+}
+
+message LeaseHolder {
+  string client_name = 1;             // given by the client in ControlRequest.open
+  uint32 client_pid = 2;
+  int64 since_host_ns = 3;
+}
+
+message ForceReleaseRequest {
+  string reason = 1;
+}
+
+message ForceReleaseResponse {
+  bool released = 1;                  // false: nobody held the lease
+  LeaseHolder previous = 2;
+}
+
+// ---------- Frames ----------
+
+enum Codec {
+  CODEC_UNSPECIFIED = 0;
+  CODEC_H264 = 1;
+  CODEC_H265 = 2;
+  CODEC_RAW = 3;                      // uncompressed pixels; see pixel_format (reserved for a later frame source)
+}
+
+enum PixelFormat {
+  PIXEL_FORMAT_UNSPECIFIED = 0;       // compressed codecs
+  PIXEL_FORMAT_RGBA8888 = 1;
+}
+
+message Frame {
+  uint64 n = 1;                       // frame number, one sequence for the service lifetime
+  Codec codec = 2;
+  PixelFormat pixel_format = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  int64 device_capture_ns = 6;        // measured: phone CLOCK_MONOTONIC (from the scrcpy PTS)
+  int64 host_capture_ns = 7;          // derived: device_capture_ns - offset
+  int64 host_receive_ns = 8;          // measured: arrival at the service
+  bool keyframe = 9;
+  bool config = 10;                   // codec config packet (SPS/PPS); carries no picture
+  bool replay = 11;                   // part of the catch-up for a new subscriber
+  bytes payload = 12;
+}
+
+// ---------- Subscription ----------
+
+message SubscribeRequest {
+  string client_name = 1;
+  repeated Codec accept = 2;          // the service refuses the stream if it cannot send one of these
+}
+
+message SubscribeEvent {
+  oneof event {
+    Frame frame = 1;
+    StreamInterrupted interrupted = 4;
+  }
+}
+
+message StreamInterrupted {
+  string reason = 1;                  // after a restart, the next frame is a config packet
+}
+
+// ---------- Control lease ----------
+
+message ControlRequest {
+  uint64 request_id = 1;
+  oneof op {
+    OpenLease open = 2;               // first message only
+    Release release = 4;
+    Gesture gesture = 5;
+  }
+}
+
+message OpenLease {
+  string client_name = 1;
+  uint32 client_pid = 2;
+}
+
+message Release {}
+
+// Screen pixels in the landscape frame (2340x1080).
+message Point {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+message Gesture {
+  oneof kind {
+    Tap tap = 1;
+    Swipe swipe = 2;
+    Key key = 3;
+  }
+}
+
+message Tap {
+  Point point = 1;
+}
+
+message Swipe {
+  Point start = 1;
+  Point end = 2;
+  double duration_s = 3;
+}
+
+message Key {
+  string code = 1;                    // Android key code name, for example KEYCODE_BACK
+}
+
+message ControlEvent {
+  uint64 request_id = 1;              // 0 for events that answer no request
+  oneof event {
+    LeaseGranted granted = 2;
+    GestureDone gesture_done = 4;
+    LeaseEnded ended = 5;             // the service closes the stream after it
+    RequestError error = 6;
+  }
+}
+
+message LeaseGranted {}
+
+// The service knows only its own times. It cannot know when the phone ran
+// the gesture.
+message GestureDone {
+  int64 host_sent_ns = 1;             // before the first event of the gesture was sent
+  int64 host_done_ns = 2;             // after the last event of the gesture was sent
+}
+
+message LeaseEnded {
+  LeaseEndReason reason = 1;
+}
+
+enum LeaseEndReason {
+  LEASE_END_REASON_UNSPECIFIED = 0;
+  LEASE_END_REASON_RELEASED = 1;
+  LEASE_END_REASON_FORCED = 3;
+  LEASE_END_REASON_DEVICE_LOST = 4;
+}
+
+message RequestError {
+  string message = 1;                 // the lease stays; for example a bad gesture
+}

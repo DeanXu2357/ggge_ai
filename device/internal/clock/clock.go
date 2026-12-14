@@ -1,0 +1,22 @@
+// Package clock reads the host clock that the device service and its
+// clients share.
+package clock
+
+import "golang.org/x/sys/unix"
+
+// Clock gives host CLOCK_MONOTONIC times in nanoseconds. Python
+// time.monotonic_ns() reads the same clock, so a client compares these
+// times with its own times directly.
+type Clock interface {
+	Now() int64
+}
+
+type System struct{}
+
+func (System) Now() int64 {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
+		panic(err)
+	}
+	return ts.Nano()
+}

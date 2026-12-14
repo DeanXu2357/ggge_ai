@@ -1,0 +1,185 @@
+// Package grpcserver serves the device service over gRPC. It maps the
+// messages of proto/ggge/device/v1/device.proto to the calls of core.Device
+// and keeps no rule of its own.
+package grpcserver
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
+	"github.com/DeanXu2357/ggge_ai/device/internal/core"
+)
+
+const ContractVersion = "1"
+
+type Server struct {
+	pb.UnimplementedDeviceServiceServer
+	d *core.Device
+}
+
+func New(d *core.Device) *Server { return &Server{d: d} }
+
+func (s *Server) GetStatus(context.Context, *pb.GetStatusRequest) (*pb.Status, error) {
+	return statusPB(s.d.Status()), nil
+}
+
+func (s *Server) ForceRelease(_ context.Context, req *pb.ForceReleaseRequest) (*pb.ForceReleaseResponse, error) {
+	prev, ok := s.d.ForceRelease(req.GetReason())
+	if !ok {
+		return &pb.ForceReleaseResponse{}, nil
+	}
+	return &pb.ForceReleaseResponse{Released: true, Previous: holderPB(prev)}, nil
+}
+
+func (s *Server) Subscribe(req *pb.SubscribeRequest, srv pb.DeviceService_SubscribeServer) error {
+	accept := make([]string, 0, len(req.GetAccept()))
+	for _, c := range req.GetAccept() {
+		accept = append(accept, codecName(c))
+	}
+
+	sub, err := s.d.Subscribe(req.GetClientName(), accept)
+	if errors.Is(err, core.ErrCodecNotAccepted) {
+		return status.Errorf(codes.FailedPrecondition, "the service sends %s only", s.d.Status().Codec)
+	}
+	if err != nil {
+		return err
+	}
+	defer sub.Close()
+
+	for {
+		select {
+		case <-srv.Context().Done():
+			return nil
+		case <-sub.Done():
+			return subEndErr(sub)
+		default:
+		}
+		select {
+		case <-srv.Context().Done():
+			return nil
+		case <-sub.Done():
+			return subEndErr(sub)
+		case ev, ok := <-sub.Events():
+			if !ok {
+				return subEndErr(sub)
+			}
+			if err := srv.Send(eventPB(ev)); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func subEndErr(sub core.Subscription) error {
+	if err := sub.Err(); err != nil {
+		return status.Error(codes.ResourceExhausted, err.Error())
+	}
+	return nil
+}
+
+// Control holds the control lease for one client. The stream is the lease:
+// when the stream closes, the lease ends.
+func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+
+	open := first.GetOpen()
+	if open == nil {
+		return status.Error(codes.InvalidArgument, "the first message must be open")
+	}
+
+	cs, err := s.d.Acquire(open.GetClientName(), open.GetClientPid())
+	var held *core.HeldError
+	switch {
+	case errors.Is(err, core.ErrPhoneNotConnected):
+		return status.Error(codes.Unavailable, err.Error())
+	case errors.As(err, &held):
+		return status.Error(codes.FailedPrecondition, held.Error())
+	case err != nil:
+		return err
+	}
+	defer cs.Close()
+
+	if err := stream.Send(&pb.ControlEvent{
+		RequestId: first.GetRequestId(),
+		Event:     &pb.ControlEvent_Granted{Granted: &pb.LeaseGranted{}},
+	}); err != nil {
+		return err
+	}
+
+	requests := make(chan *pb.ControlRequest)
+	recvErr := make(chan error, 1)
+	go func() {
+		for {
+			req, err := stream.Recv()
+			if err != nil {
+				recvErr <- err
+				return
+			}
+			select {
+			case requests <- req:
+			case <-stream.Context().Done():
+				return
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-cs.Done():
+			return stream.Send(endedPB(0, cs.Reason()))
+		default:
+		}
+		select {
+		case <-cs.Done():
+			return stream.Send(endedPB(0, cs.Reason()))
+		case err := <-recvErr:
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		case req := <-requests:
+			ev, done := s.control(stream.Context(), cs, req)
+			if ev != nil {
+				ev.RequestId = req.GetRequestId()
+				if err := stream.Send(ev); err != nil {
+					return err
+				}
+			}
+			if done {
+				return nil
+			}
+		}
+	}
+}
+
+// control answers one request. done is true when the stream must end.
+func (s *Server) control(ctx context.Context, cs core.ControlSession, req *pb.ControlRequest) (*pb.ControlEvent, bool) {
+	switch op := req.GetOp().(type) {
+	case *pb.ControlRequest_Release:
+		return endedPB(0, cs.Release()), true
+	case *pb.ControlRequest_Gesture:
+		g, err := gesture(op.Gesture)
+		if err != nil {
+			return requestError(err), false
+		}
+		inj, err := cs.Gesture(ctx, g)
+		if errors.Is(err, core.ErrLeaseEnded) {
+			return nil, false
+		}
+		if err != nil {
+			return requestError(err), false
+		}
+		return &pb.ControlEvent{Event: &pb.ControlEvent_GestureDone{GestureDone: &pb.GestureDone{HostSentNs: inj.SentNs, HostDoneNs: inj.DoneNs}}}, false
+	case *pb.ControlRequest_Open:
+		return requestError(errors.New("the lease is already open")), false
+	}
+	return requestError(errors.New("empty request")), false
+}

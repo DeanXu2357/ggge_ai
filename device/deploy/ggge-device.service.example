@@ -1,0 +1,25 @@
+# Template of a systemd system unit for the device service.
+# Copy it to /etc/systemd/system/ggge-device.service and replace each
+# <...> value. See docs/how-to/device-service.md.
+
+[Unit]
+Description=ggge_ai device service: the only connection to the phone
+After=network.target
+
+[Service]
+Type=simple
+User=<user>
+Group=<group>
+WorkingDirectory=<repository root>
+Environment=ADB_LIBUSB=1
+RuntimeDirectory=ggge-device
+RuntimeDirectoryMode=0750
+ExecStart=<repository root>/device/ggge-device \
+  --serial <adb serial> \
+  --socket /run/ggge-device/ggge-device.sock \
+  --scrcpy-server <repository root>/device/third_party/scrcpy-server
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
