@@ -8,20 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
-
-	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
 
 type Config struct {
-	Serial       string
-	Codec        string // h264 or h265
-	BitRate      uint32
-	MaxSize      uint32
-	OffsetWindow time.Duration
-	// SubscriberBuffer is the number of packets that a subscriber can fall
-	// behind before the service drops it.
-	SubscriberBuffer int
+	Serial  string
+	Codec   string // h264 or h265
+	BitRate uint32
+	MaxSize uint32
 }
 
 var (
@@ -53,31 +46,16 @@ func (e *HeldError) Unwrap() error { return ErrLeaseHeld }
 type Device struct {
 	cfg   Config
 	phone PhoneSession
-	hub   *stream.Hub
+	hub   StreamHub
 	log   *slog.Logger
 }
 
-func New(cfg Config, phone PhoneSession, log *slog.Logger) *Device {
-	d := &Device{
+func New(cfg Config, phone PhoneSession, hub StreamHub, log *slog.Logger) *Device {
+	return &Device{
 		cfg:   cfg,
 		phone: phone,
-		hub:   stream.NewHub(cfg.OffsetWindow, cfg.SubscriberBuffer),
+		hub:   hub,
 		log:   log,
-	}
-	if evs := phone.Events(); evs != nil {
-		go d.pipe(evs)
-	}
-	return d
-}
-
-func (d *Device) pipe(evs <-chan PhoneEvent) {
-	defer d.hub.Close()
-	for ev := range evs {
-		if ev.Packet != nil {
-			d.hub.Publish(ev.Codec, *ev.Packet)
-		} else {
-			d.hub.Interrupt(ev.Interrupted)
-		}
 	}
 }
 
@@ -89,7 +67,7 @@ type Status struct {
 	BitRate       uint32
 	MaxSize       uint32
 	Holder        *Holder // nil when no client holds the lease
-	Offset        stream.Offset
+	Offset        Offset
 }
 
 func (d *Device) Status() Status {

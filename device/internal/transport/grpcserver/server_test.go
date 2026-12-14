@@ -21,6 +21,7 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link/linktest"
 	"github.com/DeanXu2357/ggge_ai/device/internal/phonesession"
+	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
 
 type harness struct {
@@ -36,10 +37,10 @@ func newHarness(t *testing.T) *harness {
 	conn := linktest.NewConnector()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	phone := phonesession.New(conn, c, log)
+	hub := stream.NewHub(phone.Events(), time.Minute, 64)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
-		OffsetWindow: time.Minute, SubscriberBuffer: 64,
-	}, phone, log)
+	}, phone, hub, log)
 
 	lis := bufconn.Listen(1 << 20)
 	gs := grpc.NewServer()

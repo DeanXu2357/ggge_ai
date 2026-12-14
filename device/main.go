@@ -29,6 +29,7 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/phonesession"
 	"github.com/DeanXu2357/ggge_ai/device/internal/scrcpy"
+	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 	"github.com/DeanXu2357/ggge_ai/device/internal/transport/grpcserver"
 )
 
@@ -92,10 +93,10 @@ func run() error {
 	})
 	phone := phonesession.New(conn, c, log)
 	defer phone.Close()
+	hub := stream.NewHub(phone.Events(), *offsetWindow, subscriberBuffer)
 	dev := core.New(core.Config{
 		Serial: *serial, Codec: *codec, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
-		OffsetWindow: *offsetWindow, SubscriberBuffer: subscriberBuffer,
-	}, phone, log)
+	}, phone, hub, log)
 
 	gs := grpc.NewServer()
 	pb.RegisterDeviceServiceServer(gs, grpcserver.New(dev))

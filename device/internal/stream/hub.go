@@ -3,37 +3,17 @@
 package stream
 
 import (
-	"errors"
 	"sync"
 	"time"
 
+	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 )
 
-// Frame is one packet with its frame number and times.
-type Frame struct {
-	N               uint64
-	Codec           string
-	Packet          link.Packet
-	DeviceCaptureNs int64 // 0 for a config packet
-	HostCaptureNs   int64 // derived with the offset; 0 for a config packet
-	Replay          bool
-}
-
-// Offset is the clock offset estimate: device time = host time + OffsetNs.
-type Offset struct {
-	OffsetNs  int64
-	WindowNs  int64
-	UpdatedNs int64
-}
-
-// Item is what a subscriber reads: a frame or the end of a phone session.
-type Item struct {
-	Frame       *Frame
-	Interrupted string
-}
-
-var ErrOverflow = errors.New("the subscriber did not read fast enough")
+var (
+	_ core.StreamHub    = (*Hub)(nil)
+	_ core.Subscription = (*subscription)(nil)
+)
 
 // A GOP longer than this stops the cache. The phone sends a keyframe about
 // each 10 s; at 30 frames each second a GOP has about 300 packets.
@@ -42,65 +22,104 @@ const maxCachedPackets = 4096
 type Hub struct {
 	mu        sync.Mutex
 	next      uint64
-	config    *Frame
-	gop       []Frame
-	subs      map[*Sub]struct{}
+	nextSubID uint64
+	config    *core.Frame
+	gop       []core.Frame
+	subs      map[uint64]*subscription
 	estimator offsetEstimator
-	offset    Offset
+	offset    core.Offset
 	bufSize   int
 	closed    bool
 }
 
-func NewHub(offsetWindow time.Duration, subscriberBuffer int) *Hub {
-	return &Hub{
+// NewHub creates a Hub that consumes src, numbers frames, estimates clock
+// offset, caches the active replay GOP, and fans events out to subscribers.
+// When src closes, Hub closes all active subscriptions cleanly.
+func NewHub(src <-chan core.PhoneEvent, offsetWindow time.Duration, subscriberBuffer int) *Hub {
+	h := &Hub{
 		next:      1,
-		subs:      map[*Sub]struct{}{},
+		subs:      map[uint64]*subscription{},
 		estimator: offsetEstimator{window: int64(offsetWindow)},
-		offset:    Offset{WindowNs: int64(offsetWindow)},
+		offset:    core.Offset{WindowNs: int64(offsetWindow)},
 		bufSize:   subscriberBuffer,
 	}
+	if src != nil {
+		go h.run(src)
+	}
+	return h
 }
 
-type Sub struct {
-	hub   *Hub
-	items chan Item
-	done  chan struct{}
-	err   error
-	once  sync.Once
+func (h *Hub) run(src <-chan core.PhoneEvent) {
+	defer h.close()
+	for ev := range src {
+		if ev.Packet != nil {
+			h.publish(ev.Codec, *ev.Packet)
+		} else {
+			h.interrupt(ev.Interrupted)
+		}
+	}
 }
 
-func (s *Sub) Items() <-chan Item { return s.items }
-
-// Done is closed when the hub drops the subscriber. Err gives the cause.
-func (s *Sub) Done() <-chan struct{} { return s.done }
-func (s *Sub) Err() error            { return s.err }
-
-func (s *Sub) Close() {
-	s.hub.mu.Lock()
-	delete(s.hub.subs, s)
-	s.hub.mu.Unlock()
+type subscription struct {
+	id     uint64
+	hub    *Hub
+	events chan core.Event
+	done   chan struct{}
+	err    error // valid after done or events is closed
 }
 
-func (s *Sub) drop(err error) {
-	s.once.Do(func() {
-		s.err = err
-		close(s.done)
-	})
-}
+func (s *subscription) ID() uint64                 { return s.id }
+func (s *subscription) Events() <-chan core.Event  { return s.events }
+func (s *subscription) Done() <-chan struct{}      { return s.done }
+func (s *subscription) Err() error                 { return s.err }
+func (s *subscription) Close()                     { s.hub.unsubscribe(s.id) }
 
-// Subscribe adds a subscriber. It returns the cached config packet and the
-// packets since the last keyframe, marked as replay; the live packets come
-// on Items after them.
-func (h *Hub) Subscribe() (*Sub, []Frame) {
+// Subscribe adds a subscriber. Its channel first holds the cached config
+// packet and the packets since the last keyframe marked as replay, followed by
+// live events.
+func (h *Hub) Subscribe() core.Subscription {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := &Sub{hub: h, items: make(chan Item, h.bufSize), done: make(chan struct{})}
+	h.nextSubID++
+	id := h.nextSubID
 	if h.closed {
-		s.drop(nil)
-		return s, nil
+		ch := make(chan core.Event)
+		close(ch)
+		done := make(chan struct{})
+		close(done)
+		return &subscription{id: id, hub: h, events: ch, done: done}
 	}
-	h.subs[s] = struct{}{}
-	return s, h.replayLocked()
+	replay := h.replayLocked()
+	ch := make(chan core.Event, len(replay)+h.bufSize)
+	for i := range replay {
+		f := replay[i]
+		ch <- core.Event{Frame: &f}
+	}
+	s := &subscription{
+		id:     id,
+		hub:    h,
+		events: ch,
+		done:   make(chan struct{}),
+	}
+	h.subs[id] = s
+	return s
+}
+
+func (h *Hub) unsubscribe(id uint64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.removeLocked(id, nil)
+}
+
+func (h *Hub) removeLocked(id uint64, err error) {
+	s, ok := h.subs[id]
+	if !ok {
+		return
+	}
+	delete(h.subs, id)
+	s.err = err
+	close(s.done)
+	close(s.events)
 }
 
 // ReplayLen returns the number of packets in the replay cache.
@@ -113,11 +132,11 @@ func (h *Hub) ReplayLen() int {
 	return len(h.gop) + 1
 }
 
-func (h *Hub) replayLocked() []Frame {
+func (h *Hub) replayLocked() []core.Frame {
 	if h.config == nil {
 		return nil
 	}
-	out := make([]Frame, 0, len(h.gop)+1)
+	out := make([]core.Frame, 0, len(h.gop)+1)
 	out = append(out, *h.config)
 	out = append(out, h.gop...)
 	for i := range out {
@@ -126,21 +145,19 @@ func (h *Hub) replayLocked() []Frame {
 	return out
 }
 
-func (h *Hub) Offset() Offset {
+func (h *Hub) Offset() core.Offset {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.offset
 }
 
-// Publish numbers one packet and sends it to each subscriber. A subscriber
-// whose buffer is full is dropped: a decoder cannot skip packets.
-func (h *Hub) Publish(codec string, p link.Packet) Frame {
+func (h *Hub) publish(codec string, p link.Packet) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return Frame{}
+		return
 	}
-	f := Frame{N: h.next, Codec: codec, Packet: p}
+	f := core.Frame{N: h.next, Codec: codec, Packet: p}
 	h.next++
 	if !p.Config {
 		f.DeviceCaptureNs = p.PTSMicros * 1000
@@ -163,13 +180,10 @@ func (h *Hub) Publish(codec string, p link.Packet) Frame {
 	default:
 		h.gop = nil
 	}
-	h.sendLocked(Item{Frame: &f})
-	return f
+	h.sendLocked(core.Event{Frame: &f})
 }
 
-// Interrupt ends the phone session for each subscriber and clears the
-// cache. Frame numbers continue.
-func (h *Hub) Interrupt(reason string) {
+func (h *Hub) interrupt(reason string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
@@ -179,11 +193,10 @@ func (h *Hub) Interrupt(reason string) {
 	h.gop = nil
 	h.estimator.reset()
 	h.offset.UpdatedNs = 0
-	h.sendLocked(Item{Interrupted: reason})
+	h.sendLocked(core.Event{Interrupted: reason})
 }
 
-// Close ends the hub and closes all subscribers cleanly.
-func (h *Hub) Close() {
+func (h *Hub) close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
@@ -192,19 +205,17 @@ func (h *Hub) Close() {
 	h.closed = true
 	h.config = nil
 	h.gop = nil
-	for s := range h.subs {
-		delete(h.subs, s)
-		s.drop(nil)
+	for id := range h.subs {
+		h.removeLocked(id, nil)
 	}
 }
 
-func (h *Hub) sendLocked(it Item) {
-	for s := range h.subs {
+func (h *Hub) sendLocked(ev core.Event) {
+	for id, s := range h.subs {
 		select {
-		case s.items <- it:
+		case s.events <- ev:
 		default:
-			delete(h.subs, s)
-			s.drop(ErrOverflow)
+			h.removeLocked(id, core.ErrOverflow)
 		}
 	}
 }

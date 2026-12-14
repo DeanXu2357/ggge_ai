@@ -55,18 +55,31 @@ func (s *Server) Subscribe(req *pb.SubscribeRequest, srv pb.DeviceService_Subscr
 		select {
 		case <-srv.Context().Done():
 			return nil
+		case <-sub.Done():
+			return subEndErr(sub)
+		default:
+		}
+		select {
+		case <-srv.Context().Done():
+			return nil
+		case <-sub.Done():
+			return subEndErr(sub)
 		case ev, ok := <-sub.Events():
 			if !ok {
-				if err := sub.Err(); err != nil {
-					return status.Error(codes.ResourceExhausted, err.Error())
-				}
-				return nil
+				return subEndErr(sub)
 			}
 			if err := srv.Send(eventPB(ev)); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func subEndErr(sub core.Subscription) error {
+	if err := sub.Err(); err != nil {
+		return status.Error(codes.ResourceExhausted, err.Error())
+	}
+	return nil
 }
 
 // Control holds the control lease for one client. The stream is the lease:

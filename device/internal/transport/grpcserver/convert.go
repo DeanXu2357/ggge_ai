@@ -7,7 +7,6 @@ import (
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
-	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
 
 func statusPB(st core.Status) *pb.Status {
@@ -30,7 +29,7 @@ func holderPB(h core.Holder) *pb.LeaseHolder {
 	return &pb.LeaseHolder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs}
 }
 
-func offsetPB(o stream.Offset) *pb.ClockOffset {
+func offsetPB(o core.Offset) *pb.ClockOffset {
 	return &pb.ClockOffset{OffsetNs: o.OffsetNs, WindowNs: o.WindowNs, UpdatedHostNs: o.UpdatedNs}
 }
 
@@ -63,7 +62,7 @@ func eventPB(ev core.Event) *pb.SubscribeEvent {
 	return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_Interrupted{Interrupted: &pb.StreamInterrupted{Reason: ev.Interrupted}}}
 }
 
-func framePB(f *stream.Frame) *pb.Frame {
+func framePB(f *core.Frame) *pb.Frame {
 	return &pb.Frame{
 		N:               f.N,
 		Codec:           codecPB(f.Codec),

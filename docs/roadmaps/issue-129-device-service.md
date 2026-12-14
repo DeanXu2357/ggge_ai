@@ -233,6 +233,7 @@ Send only read commands to the phone. Do not send a gesture.
     - 移除 `device/internal/record`、`--record-dir` / `--record-name` 參數與 `Status.default_recording_dir`。
     - 自 `proto/ggge/device/v1/device.proto` 移除 `StartRecording`、`StopRecording`、`RecordingStarted`、`RecordingStopped`、`RecordingRejected` 與 `StopReason`，並將 `Subscribe` 從雙向串流改為單向 server-streaming（`rpc Subscribe(SubscribeRequest) returns (stream SubscribeEvent)`）。
     - 移除 `clock.Clock.Wall()` 與 `core.Device` 對 `clock.Clock` 的依賴，同步移除 `stream.Hub.Cached()` 與 `Item.Offset` 推播。
+37. 將核心型別（`PhoneEvent`、`Frame`、`Offset`、`Event`、`ErrOverflow`）與合約（`StreamHub`、`Subscription`）統一留在 `core`，對 `internal/stream` 做依賴反轉：`stream.Hub` 改為實作 `core.StreamHub`／`core.Subscription` 並直接消費 `phone.Events()` 做 fan-out，`hub.Subscribe()` 回傳含 `Events()`、`ID()`、`Done()`、`Err()` 與 `Close()` 的訂閱物件；`core.Device` 省去 `pipe` 與轉發 goroutine，`grpcserver` 不再依賴 `internal/stream` 且以 `<-sub.Done()` 優先檢查 `ErrOverflow`，改由 `main.go` 明確組裝 `phone.Events()` → `stream.NewHub` → `core.New`。
 
 ## 4. 合約草稿（grilling 前）
 

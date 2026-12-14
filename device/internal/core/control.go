@@ -46,10 +46,6 @@ type PhoneSession interface {
 	Status() (width, height uint32, holder *Holder, connected bool)
 	Acquire(client string, pid uint32) (ControlSession, error)
 	ForceRelease() (Holder, bool)
-	// Events returns the single-consumer stream of packets and interruptions.
-	// The PhoneSession owns the channel; closing it shuts down Device's
-	// downstream fan-out pipeline.
-	Events() <-chan PhoneEvent
 }
 
 // Acquire gives the lease, or refuses at once with ErrPhoneNotConnected or

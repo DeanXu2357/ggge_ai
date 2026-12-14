@@ -24,6 +24,7 @@ type harness struct {
 	dev   *core.Device
 	clock *clock.Fake
 	conn  *linktest.Connector
+	hub   *stream.Hub
 }
 
 func newHarness(t *testing.T) *harness {
@@ -33,11 +34,11 @@ func newHarness(t *testing.T) *harness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	phone := phonesession.New(conn, c, log)
 	t.Cleanup(phone.Close)
+	hub := stream.NewHub(phone.Events(), time.Minute, 64)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
-		OffsetWindow: time.Minute, SubscriberBuffer: 64,
-	}, phone, log)
-	return &harness{t: t, dev: dev, clock: c, conn: conn}
+	}, phone, hub, log)
+	return &harness{t: t, dev: dev, clock: c, conn: conn, hub: hub}
 }
 
 // connect gives the device a phone session and waits until it is used.
@@ -80,10 +81,10 @@ func gop(l *linktest.Link, c *clock.Fake, n int) {
 }
 
 func (h *harness) waitReplay(n int) {
-	require.Eventually(h.t, func() bool { return h.dev.ReplayLen() == n }, time.Second, time.Millisecond)
+	require.Eventually(h.t, func() bool { return h.hub.ReplayLen() == n }, time.Second, time.Millisecond)
 }
 
-func next(t *testing.T, s *core.Subscription) core.Event {
+func next(t *testing.T, s core.Subscription) core.Event {
 	t.Helper()
 	select {
 	case ev, ok := <-s.Events():
@@ -95,7 +96,7 @@ func next(t *testing.T, s *core.Subscription) core.Event {
 	}
 }
 
-func (h *harness) subscribe(name string) *core.Subscription {
+func (h *harness) subscribe(name string) core.Subscription {
 	s, err := h.dev.Subscribe(name, nil)
 	require.NoError(h.t, err)
 	h.t.Cleanup(s.Close)
@@ -226,13 +227,13 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 	gop(l, h.clock, 70)
 	require.Eventually(t, func() bool {
 		select {
-		case <-s.DoneChan():
+		case <-s.Done():
 			return true
 		default:
 			return false
 		}
 	}, time.Second, time.Millisecond)
-	require.ErrorIs(t, s.Err(), stream.ErrOverflow)
+	require.ErrorIs(t, s.Err(), core.ErrOverflow)
 }
 
 func TestPhoneLostEndsLeaseAndKeepsNumbers(t *testing.T) {
@@ -312,13 +313,11 @@ func (f *fakeControlSession) end(r core.EndReason) {
 }
 
 type fakePhoneSession struct {
-	events chan core.PhoneEvent
 	mu     sync.Mutex
 	holder *core.Holder
 	cs     *fakeControlSession
 }
 
-func (f *fakePhoneSession) Events() <-chan core.PhoneEvent { return f.events }
 func (f *fakePhoneSession) Status() (uint32, uint32, *core.Holder, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -354,10 +353,12 @@ func (f *fakePhoneSession) ForceRelease() (core.Holder, bool) {
 
 func TestDeviceUsesPhoneSessionContract(t *testing.T) {
 	c := clock.NewFake(1_000_000_000)
-	ps := &fakePhoneSession{events: make(chan core.PhoneEvent, 4)}
+	ps := &fakePhoneSession{}
+	evs := make(chan core.PhoneEvent, 4)
+	hub := stream.NewHub(evs, time.Minute, 16)
 	dev := core.New(core.Config{
-		Serial: "FAKE", Codec: "h264", OffsetWindow: time.Minute, SubscriberBuffer: 16,
-	}, ps, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		Serial: "FAKE", Codec: "h264",
+	}, ps, hub, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	cs, err := dev.Acquire("contract-client", 7)
 	require.NoError(t, err)
@@ -377,12 +378,12 @@ func TestDeviceUsesPhoneSessionContract(t *testing.T) {
 	require.NoError(t, err)
 	defer sub.Close()
 	pkt := link.Packet{Config: true, Width: 1280, Height: 720, ReceiveNs: c.Now(), Payload: []byte("cfg")}
-	ps.events <- core.PhoneEvent{Codec: "h264", Packet: &pkt}
+	evs <- core.PhoneEvent{Codec: "h264", Packet: &pkt}
 	require.True(t, next(t, sub).Frame.Packet.Config)
-	ps.events <- core.PhoneEvent{Interrupted: "contract lost"}
+	evs <- core.PhoneEvent{Interrupted: "contract lost"}
 	require.Equal(t, "contract lost", next(t, sub).Interrupted)
 
-	close(ps.events)
+	close(evs)
 	_, ok = <-sub.Events()
 	require.False(t, ok, "closing PhoneSession.Events must cascade to Subscription")
 	require.NoError(t, sub.Err())

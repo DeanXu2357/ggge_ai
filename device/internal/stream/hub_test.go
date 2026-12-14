@@ -1,60 +1,187 @@
 package stream_test
 
 import (
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
 
-func TestSubscribeBetweenConfigAndKeyframeGetsConfig(t *testing.T) {
-	hub := stream.NewHub(time.Minute, 16)
-	defer hub.Close()
+func newTestHub(bufSize int) (*stream.Hub, chan core.PhoneEvent, func()) {
+	src := make(chan core.PhoneEvent, 16)
+	hub := stream.NewHub(src, time.Minute, bufSize)
+	var once sync.Once
+	return hub, src, func() { once.Do(func() { close(src) }) }
+}
 
-	cfg := hub.Publish("h264", link.Packet{
-		Config: true, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("cfg|"),
-	})
-	require.Equal(t, uint64(1), cfg.N)
-	require.Equal(t, 1, hub.ReplayLen())
-
-	sub, replay := hub.Subscribe()
-	defer sub.Close()
-	require.Len(t, replay, 1)
-	require.Equal(t, uint64(1), replay[0].N)
-	require.True(t, replay[0].Packet.Config)
-	require.True(t, replay[0].Replay)
-	require.Equal(t, []byte("cfg|"), replay[0].Packet.Payload)
-
-	key := hub.Publish("h264", link.Packet{
-		Key: true, PTSMicros: 5_000_000, Width: 2340, Height: 1080, ReceiveNs: 1_100_000_000, Payload: []byte("key|"),
-	})
-	require.Equal(t, uint64(2), key.N)
-	require.Equal(t, 2, hub.ReplayLen())
-
+func nextEvent(t *testing.T, ch <-chan core.Event) core.Event {
+	t.Helper()
 	select {
-	case it := <-sub.Items():
-		require.NotNil(t, it.Frame)
-		require.Equal(t, uint64(2), it.Frame.N)
-		require.True(t, it.Frame.Packet.Key)
-		require.False(t, it.Frame.Replay)
+	case ev, ok := <-ch:
+		require.True(t, ok, "events channel closed unexpectedly")
+		return ev
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for live keyframe")
+		t.Fatal("timed out waiting for stream event")
+		return core.Event{}
 	}
 }
 
-func TestKeyframeWithoutConfigDoesNotPanic(t *testing.T) {
-	hub := stream.NewHub(time.Minute, 16)
-	defer hub.Close()
+func TestSubscribeBetweenConfigAndKeyframeGetsConfig(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, src, closeSrc := newTestHub(16)
+		defer closeSrc()
 
-	hub.Publish("h264", link.Packet{
-		Key: true, PTSMicros: 5_000_000, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("key|"),
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Config: true, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("cfg|"),
+			},
+		}
+		synctest.Wait()
+		require.Equal(t, 1, hub.ReplayLen())
+
+		sub := hub.Subscribe()
+		defer sub.Close()
+		ev1 := nextEvent(t, sub.Events())
+		require.NotNil(t, ev1.Frame)
+		require.Equal(t, uint64(1), ev1.Frame.N)
+		require.True(t, ev1.Frame.Packet.Config)
+		require.True(t, ev1.Frame.Replay)
+		require.Equal(t, []byte("cfg|"), ev1.Frame.Packet.Payload)
+
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Key: true, PTSMicros: 5_000_000, Width: 2340, Height: 1080, ReceiveNs: 1_100_000_000, Payload: []byte("key|"),
+			},
+		}
+		ev2 := nextEvent(t, sub.Events())
+		require.NotNil(t, ev2.Frame)
+		require.Equal(t, uint64(2), ev2.Frame.N)
+		require.True(t, ev2.Frame.Packet.Key)
+		require.False(t, ev2.Frame.Replay)
+		synctest.Wait()
+		require.Equal(t, 2, hub.ReplayLen())
 	})
-	require.Equal(t, 0, hub.ReplayLen())
+}
 
-	sub, replay := hub.Subscribe()
-	defer sub.Close()
-	require.Empty(t, replay)
+func TestKeyframeWithoutConfigDoesNotPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, src, closeSrc := newTestHub(16)
+		defer closeSrc()
+
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Key: true, PTSMicros: 5_000_000, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("key|"),
+			},
+		}
+		synctest.Wait()
+		require.Equal(t, 0, hub.ReplayLen())
+
+		sub := hub.Subscribe()
+		defer sub.Close()
+		select {
+		case ev := <-sub.Events():
+			t.Fatalf("expected no replay without config, got %+v", ev)
+		default:
+		}
+	})
+}
+
+func TestSubscriptionCloseStopsDeliveryAndClosesChannel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, src, closeSrc := newTestHub(16)
+		defer closeSrc()
+
+		s1 := hub.Subscribe()
+		s2 := hub.Subscribe()
+		defer s2.Close()
+		require.NotEqual(t, s1.ID(), s2.ID())
+
+		s1.Close()
+		s1.Close()
+		<-s1.Done()
+		_, ok := <-s1.Events()
+		require.False(t, ok)
+		require.NoError(t, s1.Err())
+
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Config: true, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("ok"),
+			},
+		}
+		ev := nextEvent(t, s2.Events())
+		require.NotNil(t, ev.Frame)
+		require.Equal(t, uint64(1), ev.Frame.N)
+		require.Equal(t, []byte("ok"), ev.Frame.Packet.Payload)
+	})
+}
+
+func TestOverflowDropsSlowSubscriberAndKeepsOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, src, closeSrc := newTestHub(2)
+		defer closeSrc()
+
+		slow := hub.Subscribe()
+		fast := hub.Subscribe()
+		defer fast.Close()
+
+		for i := range 3 {
+			src <- core.PhoneEvent{
+				Codec: "h264",
+				Packet: &link.Packet{
+					Key: i == 0, PTSMicros: int64(1_000_000 + i*100_000), Width: 2340, Height: 1080,
+					ReceiveNs: int64(1_000_000_000 + i*100_000_000), Payload: []byte{byte('a' + i)},
+				},
+			}
+			require.Equal(t, uint64(i+1), nextEvent(t, fast.Events()).Frame.N)
+		}
+
+		synctest.Wait()
+		select {
+		case <-slow.Done():
+		default:
+			t.Fatal("slow subscriber was not dropped on overflow")
+		}
+		require.ErrorIs(t, slow.Err(), core.ErrOverflow)
+		slow.Close()
+		require.ErrorIs(t, slow.Err(), core.ErrOverflow)
+
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				PTSMicros: 2_000_000, Width: 2340, Height: 1080, ReceiveNs: 2_000_000_000, Payload: []byte("d"),
+			},
+		}
+		require.Equal(t, uint64(4), nextEvent(t, fast.Events()).Frame.N)
+	})
+}
+
+func TestClosingSourceCascadesToSubscribers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub, _, closeSrc := newTestHub(4)
+
+		s1 := hub.Subscribe()
+		closeSrc()
+
+		<-s1.Done()
+		_, ok := <-s1.Events()
+		require.False(t, ok)
+		require.NoError(t, s1.Err())
+
+		s2 := hub.Subscribe()
+		defer s2.Close()
+		<-s2.Done()
+		_, ok = <-s2.Events()
+		require.False(t, ok)
+		require.NoError(t, s2.Err())
+	})
 }
