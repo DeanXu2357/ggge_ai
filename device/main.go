@@ -76,6 +76,12 @@ func run() error {
 	if *gesture != "scrcpy" && *gesture != "adb" {
 		return fmt.Errorf("unknown gesture path %q", *gesture)
 	}
+	if *maxSize < 0 {
+		return fmt.Errorf("negative --max-size %d", *maxSize)
+	}
+	if *offsetWindow <= 0 {
+		return fmt.Errorf("non-positive --offset-window %v", *offsetWindow)
+	}
 	if _, err := os.Stat(*server); err != nil {
 		return fmt.Errorf("scrcpy-server: %w (run scripts/fetch_scrcpy_server.sh)", err)
 	}
@@ -93,7 +99,7 @@ func run() error {
 	})
 	phone := phonesession.New(conn, c, log)
 	defer phone.Close()
-	hub := stream.NewHub(phone.Events(), *offsetWindow, subscriberBuffer)
+	hub := stream.NewHub(phone.Events(), *offsetWindow, subscriberBuffer, log)
 	dev := core.New(core.Config{
 		Serial: *serial, Codec: *codec, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
 	}, phone, hub, log)
@@ -146,6 +152,7 @@ func listen(path string) (net.Listener, error) {
 }
 
 func parseRate(s string) (int, error) {
+	orig := s
 	mult := 1
 	switch {
 	case strings.HasSuffix(s, "M"):
@@ -155,7 +162,7 @@ func parseRate(s string) (int, error) {
 	}
 	n, err := strconv.Atoi(s)
 	if err != nil || n <= 0 {
-		return 0, fmt.Errorf("bad bit rate %q", s)
+		return 0, fmt.Errorf("bad bit rate %q", orig)
 	}
 	return n * mult, nil
 }

@@ -2,12 +2,16 @@ package grpcserver
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"time"
 
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 )
+
+const maxSwipeDurationS = 30
 
 func statusPB(st core.Status) *pb.Status {
 	out := &pb.Status{
@@ -101,10 +105,11 @@ func gesture(g *pb.Gesture) (link.Gesture, error) {
 		return link.Tap{X: p.GetX(), Y: p.GetY()}, nil
 	case *pb.Gesture_Swipe:
 		a, b := k.Swipe.GetStart(), k.Swipe.GetEnd()
-		d := time.Duration(k.Swipe.GetDurationS() * float64(time.Second))
-		if d < 0 {
-			return nil, errors.New("negative swipe duration")
+		sec := k.Swipe.GetDurationS()
+		if math.IsNaN(sec) || math.IsInf(sec, 0) || sec < 0 || sec > maxSwipeDurationS {
+			return nil, fmt.Errorf("invalid swipe duration %v", sec)
 		}
+		d := time.Duration(sec * float64(time.Second))
 		return link.Swipe{X1: a.GetX(), Y1: a.GetY(), X2: b.GetX(), Y2: b.GetY(), Duration: d}, nil
 	case *pb.Gesture_Key:
 		code, err := link.KeyCode(k.Key.GetCode())

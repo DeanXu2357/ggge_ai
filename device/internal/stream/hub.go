@@ -3,6 +3,7 @@
 package stream
 
 import (
+	"log/slog"
 	"sync"
 	"time"
 
@@ -15,8 +16,7 @@ var (
 	_ core.Subscription = (*subscription)(nil)
 )
 
-// A GOP longer than this stops the cache. The phone sends a keyframe about
-// each 10 s; at 30 frames each second a GOP has about 300 packets.
+// A GOP longer than this clears the replay cache to bound memory.
 const maxCachedPackets = 4096
 
 type Hub struct {
@@ -30,18 +30,20 @@ type Hub struct {
 	offset    core.Offset
 	bufSize   int
 	closed    bool
+	log       *slog.Logger
 }
 
 // NewHub creates a Hub that consumes src, numbers frames, estimates clock
 // offset, caches the active replay GOP, and fans events out to subscribers.
 // When src closes, Hub closes all active subscriptions cleanly.
-func NewHub(src <-chan core.PhoneEvent, offsetWindow time.Duration, subscriberBuffer int) *Hub {
+func NewHub(src <-chan core.PhoneEvent, offsetWindow time.Duration, subscriberBuffer int, log *slog.Logger) *Hub {
 	h := &Hub{
 		next:      1,
 		subs:      map[uint64]*subscription{},
 		estimator: offsetEstimator{window: int64(offsetWindow)},
 		offset:    core.Offset{WindowNs: int64(offsetWindow)},
 		bufSize:   subscriberBuffer,
+		log:       log,
 	}
 	if src != nil {
 		go h.run(src)
@@ -178,7 +180,13 @@ func (h *Hub) publish(codec string, p link.Packet) {
 	case len(h.gop) > 0 && len(h.gop) < maxCachedPackets:
 		h.gop = append(h.gop, f)
 	default:
-		h.gop = nil
+		if len(h.gop) > 0 {
+			if h.log != nil {
+				h.log.Warn("GOP exceeded replay cache limit; cleared replay cache until next keyframe",
+					"packets", len(h.gop), "limit", maxCachedPackets, "frame", f.N)
+			}
+			h.gop = nil
+		}
 	}
 	h.sendLocked(core.Event{Frame: &f})
 }

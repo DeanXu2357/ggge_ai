@@ -134,6 +134,14 @@ func TestSessionForceRelease(t *testing.T) {
 	require.False(t, ok)
 }
 
+func TestEndReasonString(t *testing.T) {
+	require.Equal(t, "released", core.EndReleased.String())
+	require.Equal(t, "forced", core.EndForced.String())
+	require.Equal(t, "device_lost", core.EndDeviceLost.String())
+	require.Equal(t, "disconnected", core.EndDisconnected.String())
+	require.Equal(t, "unknown", core.EndReason(99).String())
+}
+
 func nextEvent(t *testing.T, ch <-chan core.PhoneEvent) core.PhoneEvent {
 	t.Helper()
 	select {

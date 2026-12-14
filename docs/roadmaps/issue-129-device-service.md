@@ -121,7 +121,7 @@ Each value of `video_codec_options` that was tried stops the server with `stack 
 
 - On a still screen, the game draws about 5 frames each second, and scrcpy sends the last frame again each 100 ms. Thus the stream gives about 10 frames each second.
 - On a still screen, the real bit rate is 2 to 3.5 Mbps at each setting from 4M to 32M.
-- One keyframe came at the start of each session. No second keyframe came in 30 s.
+- One keyframe came at the start of each session. No second keyframe came in 30 s. (2026-12-14 follow-up in §5.2 confirmed a keyframe arrives every 600 packets: ~20 s at 30 fps, or ~60 s on a 10 fps still screen.)
 - The scrcpy PTS is the phone CLOCK_MONOTONIC. The frame latency uses the PTS, a phone realtime-to-monotonic offset, and the phone-to-host offset. The absolute latency is accurate to about ±30 ms. The differences between settings are accurate to a few ms.
 
 #### Interpreter results on decoded frames
@@ -542,6 +542,14 @@ service 與錄影放在 scratchpad，不寫入 `data/`。當時用的 client 是
 之後用 scrcpy 送 tap（1170,416）叫出面板，再 swipe（1170,416 → 1900,416，0.6 s）拖開鎖定圖示，遮罩解除。小模型 subagent 確認畫面是「機動戰士鋼彈UC HARD STAGE 1」的關卡簡報（`- TAP TO NEXT -`），沒有遮罩。這次驗證共送 5 次 gesture，遊戲進度沒有前進。
 
 同一次驗證發現：service 剛連上就要求錄影時，因為還沒有 keyframe 而被拒絕。修正後（`e2067a9`）請求會等到第一個 keyframe。
+
+#### 補測：keyframe 間隔與重構後唯讀驗證（2026-12-14）
+
+以重編後的 `device/ggge-device` 連上實機 `R5CRC37JBYJ`（SM-G9900、Android 12、`2340x1080` H.264），透過唯讀 gRPC 測試工具（只呼叫 `GetStatus` 與 `Subscribe`，零手勢）量測 40.16 s（共 1202 幀、平均 29.93 fps）：
+
+- **keyframe 週期**：分別在 `n=602`（`replay=true`，389,504 B）、`n=1202`（`delta_n=600`、`19.36 s`，389,600 B）與 `n=1802`（`delta_n=600`、`20.76 s`，83,536 B）收到 keyframe，確認 `c2.qti.avc.encoder` 穩定每 **600 個封包**產生一次 keyframe（在 30 fps 動態畫面約 20 s；先前靜止畫面 ~10.5 fps 則需 ~60 s 才會出第 602 幀，因此 30 s 內沒等到）。
+- **replay 與關閉清理**：晚進訂閱者（`late-probe`）收到 `replay_count=2`（`config n=1` 加最近 keyframe `n=1802`）後無縫銜接 `first_live_n=1803`；全程服務 log 無 `WARN`，`SIGINT` 後正常印出 `phone session stopped` 並清除 Unix socket 與 `adb forward`。
+- **結論**：單一 GOP 上限 600 封包遠低於 `maxCachedPackets = 4096`，維持超出上限才印 `WARN` 清空即可，無需另送 `TYPE_RESET_VIDEO`。
 
 ### 5.3 未做
 

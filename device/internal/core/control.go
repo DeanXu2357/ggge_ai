@@ -15,6 +15,20 @@ const (
 	EndDisconnected
 )
 
+func (r EndReason) String() string {
+	switch r {
+	case EndReleased:
+		return "released"
+	case EndForced:
+		return "forced"
+	case EndDeviceLost:
+		return "device_lost"
+	case EndDisconnected:
+		return "disconnected"
+	}
+	return "unknown"
+}
+
 // PhoneEvent is one stream event from a PhoneSession. Either Packet is
 // non-nil (with Codec set) or Interrupted is non-empty.
 type PhoneEvent struct {

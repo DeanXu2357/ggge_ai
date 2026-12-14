@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func newHarness(t *testing.T) *harness {
 	conn := linktest.NewConnector()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	phone := phonesession.New(conn, c, log)
-	hub := stream.NewHub(phone.Events(), time.Minute, 64)
+	hub := stream.NewHub(phone.Events(), time.Minute, 64, log)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
 	}, phone, hub, log)
@@ -156,9 +157,17 @@ func TestControlStream(t *testing.T) {
 	require.Contains(t, ev.GetError().GetMessage(), "unknown key code")
 	require.NotNil(t, h.status().GetHolder(), "a bad request keeps the lease")
 
+	for _, dur := range []float64{math.NaN(), math.Inf(1), -0.5, 31} {
+		ev, err = c.do(gestureReq(&pb.Gesture{Kind: &pb.Gesture_Swipe{Swipe: &pb.Swipe{
+			Start: &pb.Point{X: 1, Y: 2}, End: &pb.Point{X: 3, Y: 4}, DurationS: dur}}}))
+		require.NoError(t, err)
+		require.Contains(t, ev.GetError().GetMessage(), "invalid swipe duration")
+		require.NotNil(t, h.status().GetHolder(), "a bad swipe duration keeps the lease")
+	}
+
 	ev, err = c.do(&pb.ControlRequest{Op: &pb.ControlRequest_Release{Release: &pb.Release{}}})
 	require.NoError(t, err)
-	require.Equal(t, uint64(6), ev.GetRequestId())
+	require.Equal(t, uint64(10), ev.GetRequestId())
 	require.Equal(t, pb.LeaseEndReason_LEASE_END_REASON_RELEASED, ev.GetEnded().GetReason())
 	_, err = c.st.Recv()
 	require.ErrorIs(t, err, io.EOF)

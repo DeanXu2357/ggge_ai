@@ -1,6 +1,10 @@
 package stream_test
 
 import (
+	"bytes"
+	"io"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -13,9 +17,30 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
 
-func newTestHub(bufSize int) (*stream.Hub, chan core.PhoneEvent, func()) {
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func discardLog() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func newTestHub(bufSize int, log *slog.Logger) (*stream.Hub, chan core.PhoneEvent, func()) {
 	src := make(chan core.PhoneEvent, 16)
-	hub := stream.NewHub(src, time.Minute, bufSize)
+	hub := stream.NewHub(src, time.Minute, bufSize, log)
 	var once sync.Once
 	return hub, src, func() { once.Do(func() { close(src) }) }
 }
@@ -34,7 +59,7 @@ func nextEvent(t *testing.T, ch <-chan core.Event) core.Event {
 
 func TestSubscribeBetweenConfigAndKeyframeGetsConfig(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hub, src, closeSrc := newTestHub(16)
+		hub, src, closeSrc := newTestHub(16, discardLog())
 		defer closeSrc()
 
 		src <- core.PhoneEvent{
@@ -73,7 +98,7 @@ func TestSubscribeBetweenConfigAndKeyframeGetsConfig(t *testing.T) {
 
 func TestKeyframeWithoutConfigDoesNotPanic(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hub, src, closeSrc := newTestHub(16)
+		hub, src, closeSrc := newTestHub(16, discardLog())
 		defer closeSrc()
 
 		src <- core.PhoneEvent{
@@ -97,7 +122,7 @@ func TestKeyframeWithoutConfigDoesNotPanic(t *testing.T) {
 
 func TestSubscriptionCloseStopsDeliveryAndClosesChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hub, src, closeSrc := newTestHub(16)
+		hub, src, closeSrc := newTestHub(16, discardLog())
 		defer closeSrc()
 
 		s1 := hub.Subscribe()
@@ -127,7 +152,7 @@ func TestSubscriptionCloseStopsDeliveryAndClosesChannel(t *testing.T) {
 
 func TestOverflowDropsSlowSubscriberAndKeepsOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hub, src, closeSrc := newTestHub(2)
+		hub, src, closeSrc := newTestHub(2, discardLog())
 		defer closeSrc()
 
 		slow := hub.Subscribe()
@@ -167,7 +192,7 @@ func TestOverflowDropsSlowSubscriberAndKeepsOthers(t *testing.T) {
 
 func TestClosingSourceCascadesToSubscribers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hub, _, closeSrc := newTestHub(4)
+		hub, _, closeSrc := newTestHub(4, discardLog())
 
 		s1 := hub.Subscribe()
 		closeSrc()
@@ -183,5 +208,60 @@ func TestClosingSourceCascadesToSubscribers(t *testing.T) {
 		_, ok = <-s2.Events()
 		require.False(t, ok)
 		require.NoError(t, s2.Err())
+	})
+}
+
+func TestGOPExceedingCacheLimitLogsWarnAndClearsCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logBuf syncBuffer
+		hub, src, closeSrc := newTestHub(16, slog.New(slog.NewTextHandler(&logBuf, nil)))
+		defer closeSrc()
+
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Config: true, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("cfg"),
+			},
+		}
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Key: true, PTSMicros: 1_000_000, Width: 2340, Height: 1080, ReceiveNs: 1_000_000_000, Payload: []byte("k1"),
+			},
+		}
+		for i := range 4095 {
+			src <- core.PhoneEvent{
+				Codec: "h264",
+				Packet: &link.Packet{
+					PTSMicros: int64(1_000_000 + (i+1)*1000), Width: 2340, Height: 1080,
+					ReceiveNs: int64(1_000_000_000 + (i+1)*1_000_000), Payload: []byte("p"),
+				},
+			}
+		}
+		synctest.Wait()
+		require.Equal(t, 4097, hub.ReplayLen())
+		require.NotContains(t, logBuf.String(), "level=WARN")
+
+		for i := range 2 {
+			src <- core.PhoneEvent{
+				Codec: "h264",
+				Packet: &link.Packet{
+					PTSMicros: int64(6_000_000 + i*1000), Width: 2340, Height: 1080,
+					ReceiveNs: int64(6_000_000_000 + i*1_000_000), Payload: []byte("over"),
+				},
+			}
+		}
+		synctest.Wait()
+		require.Equal(t, 1, hub.ReplayLen())
+		require.Equal(t, 1, strings.Count(logBuf.String(), "level=WARN"))
+
+		src <- core.PhoneEvent{
+			Codec: "h264",
+			Packet: &link.Packet{
+				Key: true, PTSMicros: 7_000_000, Width: 2340, Height: 1080, ReceiveNs: 7_000_000_000, Payload: []byte("k2"),
+			},
+		}
+		synctest.Wait()
+		require.Equal(t, 2, hub.ReplayLen())
 	})
 }

@@ -34,7 +34,7 @@ func newHarness(t *testing.T) *harness {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	phone := phonesession.New(conn, c, log)
 	t.Cleanup(phone.Close)
-	hub := stream.NewHub(phone.Events(), time.Minute, 64)
+	hub := stream.NewHub(phone.Events(), time.Minute, 64, log)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
 	}, phone, hub, log)
@@ -355,7 +355,7 @@ func TestDeviceUsesPhoneSessionContract(t *testing.T) {
 	c := clock.NewFake(1_000_000_000)
 	ps := &fakePhoneSession{}
 	evs := make(chan core.PhoneEvent, 4)
-	hub := stream.NewHub(evs, time.Minute, 16)
+	hub := stream.NewHub(evs, time.Minute, 16, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	dev := core.New(core.Config{
 		Serial: "FAKE", Codec: "h264",
 	}, ps, hub, slog.New(slog.NewTextHandler(io.Discard, nil)))
