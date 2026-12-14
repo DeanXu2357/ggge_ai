@@ -43,7 +43,7 @@ type DeviceServiceClient interface {
 	// danger areas are the client's responsibility. The first event is
 	// LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
 	// The lease ends when the client releases, when the stream closes, when the
-	// idle timeout passes, or on ForceRelease.
+	// phone session ends, or on ForceRelease.
 	Control(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ControlRequest, ControlEvent], error)
 }
 
@@ -119,7 +119,7 @@ type DeviceServiceServer interface {
 	// danger areas are the client's responsibility. The first event is
 	// LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
 	// The lease ends when the client releases, when the stream closes, when the
-	// idle timeout passes, or on ForceRelease.
+	// phone session ends, or on ForceRelease.
 	Control(grpc.BidiStreamingServer[ControlRequest, ControlEvent]) error
 	mustEmbedUnimplementedDeviceServiceServer()
 }

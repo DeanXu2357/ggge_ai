@@ -35,7 +35,7 @@ service DeviceService {
   // danger areas are the client's responsibility. The first event is
   // LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
   // The lease ends when the client releases, when the stream closes, when the
-  // idle timeout passes, or on ForceRelease.
+  // phone session ends, or on ForceRelease.
   rpc Control(stream ControlRequest) returns (stream ControlEvent);
 }
 
@@ -48,7 +48,6 @@ message Status {
   uint32 screen_width = 2;
   uint32 screen_height = 3;
   StreamConfig stream = 4;
-  double idle_timeout_s = 5;          // set at service start
   LeaseHolder holder = 6;             // unset when nobody holds the lease
   string default_recording_dir = 7;   // set at service start
   string contract_version = 8;
@@ -77,7 +76,6 @@ message LeaseHolder {
   string client_name = 1;             // given by the client in ControlRequest.open
   uint32 client_pid = 2;
   int64 since_host_ns = 3;
-  double idle_remaining_s = 4;
 }
 
 message ForceReleaseRequest {
@@ -191,7 +189,6 @@ message ControlRequest {
   uint64 request_id = 1;
   oneof op {
     OpenLease open = 2;               // first message only
-    Renew renew = 3;
     Release release = 4;
     Gesture gesture = 5;
   }
@@ -202,7 +199,6 @@ message OpenLease {
   uint32 client_pid = 2;
 }
 
-message Renew {}
 message Release {}
 
 // Screen pixels in the landscape frame (2340x1080).
@@ -237,20 +233,13 @@ message ControlEvent {
   uint64 request_id = 1;              // 0 for events that answer no request
   oneof event {
     LeaseGranted granted = 2;
-    Renewed renewed = 3;
     GestureDone gesture_done = 4;
     LeaseEnded ended = 5;             // the service closes the stream after it
     RequestError error = 6;
   }
 }
 
-message LeaseGranted {
-  double idle_timeout_s = 1;
-}
-
-message Renewed {
-  double idle_remaining_s = 1;
-}
+message LeaseGranted {}
 
 // The service knows only its own times. It cannot know when the phone ran
 // the gesture.
@@ -266,7 +255,6 @@ message LeaseEnded {
 enum LeaseEndReason {
   LEASE_END_REASON_UNSPECIFIED = 0;
   LEASE_END_REASON_RELEASED = 1;
-  LEASE_END_REASON_IDLE_TIMEOUT = 2;
   LEASE_END_REASON_FORCED = 3;
   LEASE_END_REASON_DEVICE_LOST = 4;
 }
