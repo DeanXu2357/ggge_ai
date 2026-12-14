@@ -13,7 +13,6 @@ import (
 
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
-	"github.com/DeanXu2357/ggge_ai/device/internal/lease"
 )
 
 const ContractVersion = "1"
@@ -42,14 +41,17 @@ func (s *Server) Subscribe(srv pb.DeviceService_SubscribeServer) error {
 	if err != nil {
 		return err
 	}
+
 	open := first.GetOpen()
 	if open == nil {
 		return status.Error(codes.InvalidArgument, "the first message must be open")
 	}
+
 	accept := make([]string, 0, len(open.GetAccept()))
 	for _, c := range open.GetAccept() {
 		accept = append(accept, codecName(c))
 	}
+
 	sub, err := s.d.Subscribe(open.GetClientName(), accept)
 	if errors.Is(err, core.ErrCodecNotAccepted) {
 		return status.Errorf(codes.FailedPrecondition, "the service sends %s only", s.d.Status().Codec)
@@ -111,11 +113,13 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 	if err != nil {
 		return err
 	}
+
 	open := first.GetOpen()
 	if open == nil {
 		return status.Error(codes.InvalidArgument, "the first message must be open")
 	}
-	cs, err := s.d.Acquire(stream.Context(), open.GetClientName(), open.GetClientPid())
+
+	cs, err := s.d.Acquire(open.GetClientName(), open.GetClientPid())
 	var held *core.HeldError
 	switch {
 	case errors.Is(err, core.ErrPhoneNotConnected):
@@ -125,9 +129,11 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 	case err != nil:
 		return err
 	}
+	defer cs.Close()
+
 	if err := stream.Send(&pb.ControlEvent{
 		RequestId: first.GetRequestId(),
-		Event:     &pb.ControlEvent_Granted{Granted: &pb.LeaseGranted{IdleTimeoutS: cs.IdleTimeout().Seconds()}},
+		Event:     &pb.ControlEvent_Granted{Granted: &pb.LeaseGranted{}},
 	}); err != nil {
 		return err
 	}
@@ -153,6 +159,11 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 		select {
 		case <-cs.Done():
 			return stream.Send(endedPB(0, cs.Reason()))
+		default:
+		}
+		select {
+		case <-cs.Done():
+			return stream.Send(endedPB(0, cs.Reason()))
 		case err := <-recvErr:
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -174,14 +185,8 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 }
 
 // control answers one request. done is true when the stream must end.
-func (s *Server) control(ctx context.Context, cs *core.ControlSession, req *pb.ControlRequest) (*pb.ControlEvent, bool) {
+func (s *Server) control(ctx context.Context, cs core.ControlSession, req *pb.ControlRequest) (*pb.ControlEvent, bool) {
 	switch op := req.GetOp().(type) {
-	case *pb.ControlRequest_Renew:
-		remain, err := cs.Renew()
-		if err != nil {
-			return nil, false // the Done case of the loop reports the end
-		}
-		return &pb.ControlEvent{Event: &pb.ControlEvent_Renewed{Renewed: &pb.Renewed{IdleRemainingS: remain.Seconds()}}}, false
 	case *pb.ControlRequest_Release:
 		return endedPB(0, cs.Release()), true
 	case *pb.ControlRequest_Gesture:
@@ -190,7 +195,7 @@ func (s *Server) control(ctx context.Context, cs *core.ControlSession, req *pb.C
 			return requestError(err), false
 		}
 		inj, err := cs.Gesture(ctx, g)
-		if errors.Is(err, lease.ErrEnded) {
+		if errors.Is(err, core.ErrLeaseEnded) {
 			return nil, false
 		}
 		if err != nil {

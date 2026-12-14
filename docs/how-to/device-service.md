@@ -46,7 +46,6 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 |---|---|---|
 | `--serial` | (required) | adb serial of the phone |
 | `--socket` | `$XDG_RUNTIME_DIR/ggge-device.sock` | Unix socket path |
-| `--idle-timeout` | `120s` | the lease ends after this idle time |
 | `--record-dir` | `data/recordings` | default recording directory |
 | `--record-name` | `{time}-{client}` | default recording name |
 | `--codec` | `h264` | `h264` or `h265` |

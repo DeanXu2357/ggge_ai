@@ -27,6 +27,7 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/adb"
 	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
+	"github.com/DeanXu2357/ggge_ai/device/internal/phonesession"
 	"github.com/DeanXu2357/ggge_ai/device/internal/scrcpy"
 	"github.com/DeanXu2357/ggge_ai/device/internal/transport/grpcserver"
 )
@@ -53,7 +54,6 @@ func run() error {
 	fs := flag.CommandLine
 	serial := fs.String("serial", "", "adb serial of the phone (required)")
 	socket := fs.String("socket", defaultSocket(), "Unix socket path")
-	idle := fs.Duration("idle-timeout", 120*time.Second, "the lease ends after this idle time")
 	recordDir := fs.String("record-dir", "data/recordings", "default recording directory")
 	recordName := fs.String("record-name", "{time}-{client}", "default recording name; {time} and {client} are filled")
 	codec := fs.String("codec", "h264", "video codec: h264 or h265")
@@ -81,45 +81,48 @@ func run() error {
 		return fmt.Errorf("scrcpy-server: %w (run scripts/fetch_scrcpy_server.sh)", err)
 	}
 
+	lis, err := listen(*socket)
+	if err != nil {
+		return err
+	}
+
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	c := clock.System{}
 	conn := scrcpy.NewConnector(scrcpy.Config{
 		Adb: adb.Runner{Path: *adbPath, Serial: *serial}, Clock: c, ServerPath: *server,
 		Codec: *codec, BitRate: rate, MaxSize: *maxSize, AdbInput: *gesture == "adb", Log: log,
 	})
+	phone := phonesession.New(conn, c, log)
+	defer phone.Close()
 	dev := core.New(core.Config{
 		Serial: *serial, Codec: *codec, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
 		RecordDir: *recordDir, RecordName: *recordName, OffsetWindow: *offsetWindow,
-		IdleTimeout: *idle, SubscriberBuffer: subscriberBuffer,
-	}, c, conn, log)
+		SubscriberBuffer: subscriberBuffer,
+	}, c, phone, log)
 
-	lis, err := listen(*socket)
-	if err != nil {
-		return err
-	}
 	gs := grpc.NewServer()
 	pb.RegisterDeviceServiceServer(gs, grpcserver.New(dev))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	runDone := make(chan struct{})
-	go func() {
-		dev.Run(ctx)
-		close(runDone)
-	}()
-	go func() {
-		<-ctx.Done()
-		gs.Stop()
-	}()
+
 	log.Info("device service listening", "socket", *socket, "serial", *serial, "gesture", *gesture)
-	err = gs.Serve(lis)
-	_ = os.Remove(*socket)
-	stop()
-	<-runDone
-	if ctx.Err() != nil {
-		return nil
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- gs.Serve(lis) }()
+
+	var serveResult error
+	select {
+	case serveResult = <-serveErr:
+		phone.Close()
+	case <-ctx.Done():
+		phone.Close()
+		t := time.AfterFunc(5*time.Second, gs.Stop)
+		gs.GracefulStop()
+		t.Stop()
+		<-serveErr
 	}
-	return err
+	_ = os.Remove(*socket)
+	return serveResult
 }
 
 // listen removes a socket file that no process serves, then listens.

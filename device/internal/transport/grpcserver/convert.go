@@ -6,7 +6,6 @@ import (
 
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
-	"github.com/DeanXu2357/ggge_ai/device/internal/lease"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
@@ -18,7 +17,6 @@ func statusPB(st core.Status) *pb.Status {
 		ScreenWidth:         st.Width,
 		ScreenHeight:        st.Height,
 		Stream:              &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize},
-		IdleTimeoutS:        st.IdleTimeout.Seconds(),
 		DefaultRecordingDir: st.RecordDir,
 		ContractVersion:     ContractVersion,
 		ClockOffset:         offsetPB(st.Offset),
@@ -29,8 +27,8 @@ func statusPB(st core.Status) *pb.Status {
 	return out
 }
 
-func holderPB(h core.HolderStatus) *pb.LeaseHolder {
-	return &pb.LeaseHolder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs, IdleRemainingS: h.IdleRemaining.Seconds()}
+func holderPB(h core.Holder) *pb.LeaseHolder {
+	return &pb.LeaseHolder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs}
 }
 
 func offsetPB(o stream.Offset) *pb.ClockOffset {
@@ -116,19 +114,17 @@ func stopReasonPB(r core.StopReason) pb.StopReason {
 	return pb.StopReason_STOP_REASON_UNSPECIFIED
 }
 
-func endedPB(requestID uint64, r lease.EndReason) *pb.ControlEvent {
+func endedPB(requestID uint64, r core.EndReason) *pb.ControlEvent {
 	return &pb.ControlEvent{RequestId: requestID, Event: &pb.ControlEvent_Ended{Ended: &pb.LeaseEnded{Reason: endReasonPB(r)}}}
 }
 
-func endReasonPB(r lease.EndReason) pb.LeaseEndReason {
+func endReasonPB(r core.EndReason) pb.LeaseEndReason {
 	switch r {
-	case lease.Released:
+	case core.EndReleased:
 		return pb.LeaseEndReason_LEASE_END_REASON_RELEASED
-	case lease.IdleTimeout:
-		return pb.LeaseEndReason_LEASE_END_REASON_IDLE_TIMEOUT
-	case lease.Forced:
+	case core.EndForced:
 		return pb.LeaseEndReason_LEASE_END_REASON_FORCED
-	case lease.DeviceLost:
+	case core.EndDeviceLost:
 		return pb.LeaseEndReason_LEASE_END_REASON_DEVICE_LOST
 	}
 	return pb.LeaseEndReason_LEASE_END_REASON_UNSPECIFIED

@@ -1,18 +1,16 @@
-// Package core is the device service without a transport. It owns the
-// phone session, gives the control lease to one client at a time, and sends
-// the stream to each subscriber. A transport, such as the gRPC server, maps
-// its messages to the calls of Device.
+// Package core is the device service without a transport. It coordinates
+// the phone session contract, gives the control lease to one client at a time,
+// and sends the stream to each subscriber. A transport, such as the gRPC
+// server, maps its messages to the calls of Device.
 package core
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
-	"github.com/DeanXu2357/ggge_ai/device/internal/lease"
-	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 )
 
@@ -24,7 +22,6 @@ type Config struct {
 	RecordDir    string
 	RecordName   string // template; see record.Name
 	OffsetWindow time.Duration
-	IdleTimeout  time.Duration
 	// SubscriberBuffer is the number of packets that a subscriber can fall
 	// behind before the service drops it.
 	SubscriberBuffer int
@@ -33,46 +30,60 @@ type Config struct {
 var (
 	ErrPhoneNotConnected = errors.New("the phone is not connected")
 	ErrCodecNotAccepted  = errors.New("the client does not accept the codec of the stream")
+	ErrLeaseHeld         = errors.New("a different client holds the lease")
+	ErrLeaseEnded        = errors.New("the lease has ended")
 )
 
-// HeldError refuses Acquire because a different client holds the lease.
-type HeldError = lease.HeldError
+// Holder identifies the client that currently holds or previously held the lease.
+type Holder struct {
+	Name    string
+	PID     uint32
+	SinceNs int64
+}
+
+// HeldError refuses Acquire because a different client holds the lease. It
+// matches ErrLeaseHeld.
+type HeldError struct {
+	Holder Holder
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("the lease is held by %q (pid %d)", e.Holder.Name, e.Holder.PID)
+}
+
+func (e *HeldError) Unwrap() error { return ErrLeaseHeld }
 
 type Device struct {
-	cfg       Config
-	clock     clock.Clock
-	connector link.Connector
-	hub       *stream.Hub
-	leases    *lease.Manager
-	log       *slog.Logger
-
-	// mu guards link. Acquire and the end of a phone session hold it, so a
-	// lease is never given after the phone is lost.
-	mu   sync.Mutex
-	link link.Link
+	cfg   Config
+	clock clock.Clock
+	phone PhoneSession
+	hub   *stream.Hub
+	log   *slog.Logger
 }
 
-func New(cfg Config, c clock.Clock, connector link.Connector, log *slog.Logger) *Device {
-	return &Device{
-		cfg:       cfg,
-		clock:     c,
-		connector: connector,
-		hub:       stream.NewHub(cfg.OffsetWindow, cfg.SubscriberBuffer),
-		leases:    lease.NewManager(c, cfg.IdleTimeout),
-		log:       log,
+func New(cfg Config, c clock.Clock, phone PhoneSession, log *slog.Logger) *Device {
+	d := &Device{
+		cfg:   cfg,
+		clock: c,
+		phone: phone,
+		hub:   stream.NewHub(cfg.OffsetWindow, cfg.SubscriberBuffer),
+		log:   log,
 	}
+	if evs := phone.Events(); evs != nil {
+		go d.pipe(evs)
+	}
+	return d
 }
 
-func (d *Device) currentLink() link.Link {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.link
-}
-
-// HolderStatus is a lease holder and the idle time that remains.
-type HolderStatus struct {
-	lease.Holder
-	IdleRemaining time.Duration
+func (d *Device) pipe(evs <-chan PhoneEvent) {
+	defer d.hub.Close()
+	for ev := range evs {
+		if ev.Packet != nil {
+			d.hub.Publish(ev.Codec, *ev.Packet)
+		} else {
+			d.hub.Interrupt(ev.Interrupted)
+		}
+	}
 }
 
 type Status struct {
@@ -82,39 +93,31 @@ type Status struct {
 	Codec         string
 	BitRate       uint32
 	MaxSize       uint32
-	IdleTimeout   time.Duration
-	Holder        *HolderStatus // nil when no client holds the lease
+	Holder        *Holder // nil when no client holds the lease
 	RecordDir     string
 	Offset        stream.Offset
 }
 
 func (d *Device) Status() Status {
 	st := Status{
-		Serial:      d.cfg.Serial,
-		Codec:       d.cfg.Codec,
-		BitRate:     d.cfg.BitRate,
-		MaxSize:     d.cfg.MaxSize,
-		IdleTimeout: d.cfg.IdleTimeout,
-		RecordDir:   d.cfg.RecordDir,
-		Offset:      d.hub.Offset(),
+		Serial:    d.cfg.Serial,
+		Codec:     d.cfg.Codec,
+		BitRate:   d.cfg.BitRate,
+		MaxSize:   d.cfg.MaxSize,
+		RecordDir: d.cfg.RecordDir,
+		Offset:    d.hub.Offset(),
 	}
-	if l := d.currentLink(); l != nil {
-		st.Connected = true
-		st.Width, st.Height = l.Size()
-	}
-	if h, remain, ok := d.leases.Status(); ok {
-		st.Holder = &HolderStatus{Holder: h, IdleRemaining: remain}
-	}
+	st.Width, st.Height, st.Holder, st.Connected = d.phone.Status()
 	return st
 }
 
 // ForceRelease ends the lease of the current holder. ok is false when no
 // client holds the lease.
-func (d *Device) ForceRelease(reason string) (previous HolderStatus, ok bool) {
-	h, remain, ok := d.leases.End(lease.Forced)
+func (d *Device) ForceRelease(reason string) (previous Holder, ok bool) {
+	prev, ok := d.phone.ForceRelease()
 	if !ok {
-		return HolderStatus{}, false
+		return Holder{}, false
 	}
-	d.log.Info("lease forced", "holder", h.Name, "pid", h.PID, "reason", reason)
-	return HolderStatus{Holder: h, IdleRemaining: remain}, true
+	d.log.Info("lease forced", "holder", prev.Name, "pid", prev.PID, "reason", reason)
+	return prev, true
 }

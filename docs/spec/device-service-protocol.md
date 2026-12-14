@@ -56,23 +56,19 @@ the `.proto` file cannot show.
 2. If a different client holds the lease, the stream ends at once with
    `FAILED_PRECONDITION`. The message gives the holder.
 3. If the phone is not connected, the stream ends with `UNAVAILABLE`.
-4. The first event is `granted`, with the idle timeout.
+4. The first event is `granted`.
 5. Each request has a `request_id`. Its reply has the same
    `request_id`. `ended` has `request_id` 0 when no request caused it.
-6. A gesture and a renew call start the idle time again. The idle time
-   also starts again when a gesture is done.
-7. The lease ends:
+6. The lease ends:
    - on `release`, with reason `RELEASED`;
-   - when the idle time reaches the idle timeout of the service, with
-     reason `IDLE_TIMEOUT`;
    - on `ForceRelease`, with reason `FORCED`;
    - when the phone session ends, with reason `DEVICE_LOST`;
    - when the client closes the stream. The client gets no event.
-8. After `ended`, the service closes the stream.
-9. A bad request, for example an unknown key code, gives `error`. The
+7. After `ended`, the service closes the stream.
+8. A bad request, for example an unknown key code, gives `error`. The
    lease stays.
-10. The service does not limit where a gesture touches. The client
-    checks its danger areas.
+9. The service does not limit where a gesture touches. The client
+   checks its danger areas.
 
 Gestures:
 

@@ -20,9 +20,8 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link/linktest"
+	"github.com/DeanXu2357/ggge_ai/device/internal/phonesession"
 )
-
-const idle = 120 * time.Second
 
 type harness struct {
 	t      *testing.T
@@ -37,18 +36,18 @@ func newHarness(t *testing.T) *harness {
 	c := clock.NewFake(1_000_000_000, time.Date(2026, 12, 11, 9, 30, 0, 0, time.UTC))
 	conn := linktest.NewConnector()
 	dir := t.TempDir()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	phone := phonesession.New(conn, c, log)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
 		RecordDir: dir, RecordName: "{time}-{client}", OffsetWindow: time.Minute,
-		IdleTimeout: idle, SubscriberBuffer: 64,
-	}, c, conn, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		SubscriberBuffer: 64,
+	}, c, phone, log)
 
-	ctx, cancel := context.WithCancel(context.Background())
 	lis := bufconn.Listen(1 << 20)
 	gs := grpc.NewServer()
 	pb.RegisterDeviceServiceServer(gs, New(dev))
 	go func() { _ = gs.Serve(lis) }()
-	go dev.Run(ctx)
 	cc, err := grpc.NewClient("passthrough:///bufnet",
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -56,7 +55,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() {
 		cc.Close()
 		gs.Stop()
-		cancel()
+		phone.Close()
 	})
 	return &harness{t: t, clock: c, conn: conn, client: pb.NewDeviceServiceClient(cc), dir: dir}
 }
@@ -108,7 +107,6 @@ func TestStatusAndRefusals(t *testing.T) {
 	require.Equal(t, "TEST", st.GetDeviceSerial())
 	require.False(t, st.GetDeviceConnected())
 	require.Nil(t, st.GetHolder())
-	require.Equal(t, idle.Seconds(), st.GetIdleTimeoutS())
 	require.Equal(t, h.dir, st.GetDefaultRecordingDir())
 	require.Equal(t, pb.Codec_CODEC_H264, st.GetStream().GetCodec())
 	require.Equal(t, ContractVersion, st.GetContractVersion())
@@ -132,7 +130,7 @@ func TestControlStream(t *testing.T) {
 	c, ev, err := h.open(context.Background(), "agent")
 	require.NoError(t, err)
 	require.Equal(t, uint64(1), ev.GetRequestId())
-	require.Equal(t, idle.Seconds(), ev.GetGranted().GetIdleTimeoutS())
+	require.NotNil(t, ev.GetGranted())
 	require.Equal(t, "agent", h.status().GetHolder().GetClientName())
 
 	_, _, err = h.open(context.Background(), "test script")
@@ -161,13 +159,9 @@ func TestControlStream(t *testing.T) {
 	require.Contains(t, ev.GetError().GetMessage(), "unknown key code")
 	require.NotNil(t, h.status().GetHolder(), "a bad request keeps the lease")
 
-	ev, err = c.do(&pb.ControlRequest{Op: &pb.ControlRequest_Renew{Renew: &pb.Renew{}}})
-	require.NoError(t, err)
-	require.Equal(t, idle.Seconds(), ev.GetRenewed().GetIdleRemainingS())
-
 	ev, err = c.do(&pb.ControlRequest{Op: &pb.ControlRequest_Release{Release: &pb.Release{}}})
 	require.NoError(t, err)
-	require.Equal(t, uint64(7), ev.GetRequestId())
+	require.Equal(t, uint64(6), ev.GetRequestId())
 	require.Equal(t, pb.LeaseEndReason_LEASE_END_REASON_RELEASED, ev.GetEnded().GetReason())
 	_, err = c.st.Recv()
 	require.ErrorIs(t, err, io.EOF)
