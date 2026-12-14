@@ -206,6 +206,27 @@ Send only read commands to the phone. Do not send a gesture.
 25. 實作中的判斷：訂閱被 hub 斷開（overflow）時立刻結束，不再送 `RecordingStopped`，原因寫在錄影索引裡；`StartRecording` 和 `StopRecording` 在訂閱收下請求後才返回，所以之後發布的 packet 一定排在請求後面。
 26. 測試分兩層：core 測規則（16 個），gRPC adapter 測對應（5 個）。共用的假手機放在 `internal/link/linktest`。
 
+### 第 5 輪（2026-12-13）：兩層職責拆解與無計時器 lease
+
+27. `Acquire` 的三條件改拆成兩層，每層只綁兩件事：
+    - 第一層（`core.phoneSession`）：綁「手機連線 ↔ 所有權」。`Device` 改持有單一 `phone *phoneSession`，斷線時 `ps.close()` 原子結束當次連線的 lease（`EndDeviceLost`）並拒絕後續取得；`Status()` 與 `Gesture()` 直接對該 `phoneSession` 操作，不再分開查 `link` 與 `leases`。
+    - 第二層（`ControlSession.Close()` + `grpcserver.Control`）：綁「所有權 ↔ control session 存活」。`Device.Acquire(client, pid)` 拿掉 `ctx` 並移除背景 `watch(ctx)` goroutine，改由呼叫端（`grpcserver.Control`）以 `defer cs.Close()` 同步釋放，與 `Subscribe` 對齊。
+28. `internal/lease` 改為純同步、無 timer 的所有權狀態機：只靠 `expiresAt`（與單調遞增 `revision`）在操作進入時懶惰判定過期；`Touch`/`touchLocked` 更名為 `Renew`，新增 `Revoke()`，且 `Status()` 維持純唯讀，讓下一次 `Acquire` 接手已過期租約時仍能取得前任資訊（`ControlSession.ExpiredPrevious()`，目前僅留在 `lease`/`core` 與 log，不改 `.proto`）。原本的 `Done()`、`Reason()`、`EndReason`、`onEnd`、`Close` 全數自 `internal/lease` 移回 `core`（`phoneSession` + `ControlSession`），`grpcserver` 不再直接依賴 `internal/lease`。
+29. 全模組僅 `lease` 使用 `clock.AfterFunc` / `clock.Timer`，一併自 `internal/clock` 移除。
+
+### 第 6 輪（2026-12-13）：取消 idle timeout 與 Renew
+
+30. 在本機 Unix socket 長連線模型下，client crash 或 `kill -9` 會由 OS 立即關閉 socket 並同步觸發 `defer cs.Close()` 釋放所有權；唯一需要 `idle_timeout` 的情境「行程活著但卡死」可改由 `GetStatus` + `ForceRelease` 處理。保留無 owner token 的 timeout 反而逼使 #130 Python client 必須維護背景心跳。因此決議完全取消 idle timeout 與 `Renew`：
+    - `.proto` 與產生的 Go stub：自 `Status` 移除 `idle_timeout_s`、自 `LeaseHolder` 移除 `idle_remaining_s`、自 `LeaseGranted` 移除 `idle_timeout_s`（改為空訊息）、移除 `ControlRequest.renew` / `Renew`、`ControlEvent.renewed` / `Renewed` 與 `LEASE_END_REASON_IDLE_TIMEOUT`。
+    - `device/main.go` 移除 `--idle-timeout` 參數。
+    - `internal/lease` 精簡為純單一持有者鎖（`Acquire`、`Check`、`Release`、`Revoke`、`Status`）；`internal/core` 移除 `EndIdleTimeout`、`IdleTimeout`、`Renew` 與 `ExpiredPrevious`；`grpcserver` 同步移除對應欄位與請求分支。
+    - 更新 `docs/spec/device-service-protocol.md`、`docs/how-to/device-service.md` 與 AC4 規則（控制權僅由 stream 生命週期、`Release`、`ForceRelease` 與 `DeviceLost` 決定）。
+31. 收掉整個 `internal/lease` package：移除原本多餘的 `Manager` / `Lease` / `Holder` 包裝，將單一持有者鎖、型別（`Holder`、`HeldError`、`ErrLeaseHeld`）與狀態直接整併進 `core.phoneSession`（沿用單一把 `sync.Mutex`）與 `core.ControlSession`。
+32. 將具體 `phoneSession` 與 `ControlSession` 實作移出 `core`，獨立成 `device/internal/phonesession`；`core` 僅定義並依賴 `PhoneConnector`、`PhoneSession` 與 `ControlSession` 合約，由 `main.go` 與測試組裝注入。
+33. 自 `core` 移除 `Device.Run`、`PhoneConnector` 與 `Device.mu`：`Device` 在初始化後即持有不可變的三方法 `PhoneSession` 合約，並對外提供 `Publish`/`Interrupt`；連線與重連迴圈改由獨立的 `phonesession.Run` 維護，重連時僅替換 `phonesession.Session` 內部的 `link`，不再替換 `Device` 持有的 session。
+34. 在 `core.PhoneSession` 新增 `Events() <-chan PhoneEvent`，移除 `phonesession.StreamSink` 與 `Device.Publish`/`Interrupt`；`core.New` 在 `Events() != nil` 時啟動內部 fan-out pipeline，當 `phonesession.Run` 結束並關閉 `Events()` 時自動級聯呼叫 `stream.Hub.Close()` 乾淨關閉所有 `Subscription`。
+35. 將 `phonesession.Run` 收進 `phonesession.New(connector, clock, log)` 成為內部背景 goroutine，並新增同步且冪等的 `Session.Close()`；`main.go` 改先執行 `listen(*socket)` 再建立 `phone` 與 `dev`，結束時以 `phone.Close()` 收尾。
+
 ## 4. 合約草稿（grilling 前）
 
 ```proto
