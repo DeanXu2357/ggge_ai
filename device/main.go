@@ -26,8 +26,9 @@ import (
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/adb"
 	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
+	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/scrcpy"
-	"github.com/DeanXu2357/ggge_ai/device/internal/service"
+	"github.com/DeanXu2357/ggge_ai/device/internal/transport/grpcserver"
 )
 
 // A subscriber can fall this many packets behind before the service drops
@@ -70,13 +71,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var codecPB pb.Codec
-	switch *codec {
-	case "h264":
-		codecPB = pb.Codec_CODEC_H264
-	case "h265":
-		codecPB = pb.Codec_CODEC_H265
-	default:
+	if *codec != "h264" && *codec != "h265" {
 		return fmt.Errorf("unknown codec %q", *codec)
 	}
 	if *gesture != "scrcpy" && *gesture != "adb" {
@@ -92,23 +87,24 @@ func run() error {
 		Adb: adb.Runner{Path: *adbPath, Serial: *serial}, Clock: c, ServerPath: *server,
 		Codec: *codec, BitRate: rate, MaxSize: *maxSize, AdbInput: *gesture == "adb", Log: log,
 	})
-	svc := service.New(service.Config{
-		Serial: *serial, Codec: codecPB, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
+	dev := core.New(core.Config{
+		Serial: *serial, Codec: *codec, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
 		RecordDir: *recordDir, RecordName: *recordName, OffsetWindow: *offsetWindow,
-	}, c, conn, *idle, subscriberBuffer, log)
+		IdleTimeout: *idle, SubscriberBuffer: subscriberBuffer,
+	}, c, conn, log)
 
 	lis, err := listen(*socket)
 	if err != nil {
 		return err
 	}
 	gs := grpc.NewServer()
-	pb.RegisterDeviceServiceServer(gs, svc)
+	pb.RegisterDeviceServiceServer(gs, grpcserver.New(dev))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	runDone := make(chan struct{})
 	go func() {
-		svc.Run(ctx)
+		dev.Run(ctx)
 		close(runDone)
 	}()
 	go func() {
