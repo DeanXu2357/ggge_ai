@@ -35,9 +35,7 @@ type DeviceServiceClient interface {
 	// Subscription. Any client. The service pushes every packet it receives.
 	// A new subscriber first gets the cached config packet and every packet
 	// since the last keyframe, then the live packets.
-	// The client can start and stop one recording on this stream.
-	// When the stream closes, the recording ends.
-	Subscribe(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[SubscribeRequest, SubscribeEvent], error)
+	Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEvent], error)
 	// Control lease. Opening the stream asks for the lease. Gestures are sent
 	// only on this stream. The service does not limit where a gesture touches:
 	// danger areas are the client's responsibility. The first event is
@@ -75,18 +73,24 @@ func (c *deviceServiceClient) ForceRelease(ctx context.Context, in *ForceRelease
 	return out, nil
 }
 
-func (c *deviceServiceClient) Subscribe(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[SubscribeRequest, SubscribeEvent], error) {
+func (c *deviceServiceClient) Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &DeviceService_ServiceDesc.Streams[0], DeviceService_Subscribe_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	x := &grpc.GenericClientStream[SubscribeRequest, SubscribeEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
 	return x, nil
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DeviceService_SubscribeClient = grpc.BidiStreamingClient[SubscribeRequest, SubscribeEvent]
+type DeviceService_SubscribeClient = grpc.ServerStreamingClient[SubscribeEvent]
 
 func (c *deviceServiceClient) Control(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ControlRequest, ControlEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -111,9 +115,7 @@ type DeviceServiceServer interface {
 	// Subscription. Any client. The service pushes every packet it receives.
 	// A new subscriber first gets the cached config packet and every packet
 	// since the last keyframe, then the live packets.
-	// The client can start and stop one recording on this stream.
-	// When the stream closes, the recording ends.
-	Subscribe(grpc.BidiStreamingServer[SubscribeRequest, SubscribeEvent]) error
+	Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[SubscribeEvent]) error
 	// Control lease. Opening the stream asks for the lease. Gestures are sent
 	// only on this stream. The service does not limit where a gesture touches:
 	// danger areas are the client's responsibility. The first event is
@@ -137,7 +139,7 @@ func (UnimplementedDeviceServiceServer) GetStatus(context.Context, *GetStatusReq
 func (UnimplementedDeviceServiceServer) ForceRelease(context.Context, *ForceReleaseRequest) (*ForceReleaseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ForceRelease not implemented")
 }
-func (UnimplementedDeviceServiceServer) Subscribe(grpc.BidiStreamingServer[SubscribeRequest, SubscribeEvent]) error {
+func (UnimplementedDeviceServiceServer) Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[SubscribeEvent]) error {
 	return status.Error(codes.Unimplemented, "method Subscribe not implemented")
 }
 func (UnimplementedDeviceServiceServer) Control(grpc.BidiStreamingServer[ControlRequest, ControlEvent]) error {
@@ -201,11 +203,15 @@ func _DeviceService_ForceRelease_Handler(srv interface{}, ctx context.Context, d
 }
 
 func _DeviceService_Subscribe_Handler(srv interface{}, stream grpc.ServerStream) error {
-	return srv.(DeviceServiceServer).Subscribe(&grpc.GenericServerStream[SubscribeRequest, SubscribeEvent]{ServerStream: stream})
+	m := new(SubscribeRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DeviceServiceServer).Subscribe(m, &grpc.GenericServerStream[SubscribeRequest, SubscribeEvent]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DeviceService_SubscribeServer = grpc.BidiStreamingServer[SubscribeRequest, SubscribeEvent]
+type DeviceService_SubscribeServer = grpc.ServerStreamingServer[SubscribeEvent]
 
 func _DeviceService_Control_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(DeviceServiceServer).Control(&grpc.GenericServerStream[ControlRequest, ControlEvent]{ServerStream: stream})
@@ -235,7 +241,6 @@ var DeviceService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "Subscribe",
 			Handler:       _DeviceService_Subscribe_Handler,
 			ServerStreams: true,
-			ClientStreams: true,
 		},
 		{
 			StreamName:    "Control",

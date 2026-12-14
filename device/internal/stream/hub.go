@@ -22,16 +22,14 @@ type Frame struct {
 
 // Offset is the clock offset estimate: device time = host time + OffsetNs.
 type Offset struct {
-	OffsetNs  int64 `json:"offset_ns"`
-	WindowNs  int64 `json:"window_ns"`
-	UpdatedNs int64 `json:"updated_host_ns"`
+	OffsetNs  int64
+	WindowNs  int64
+	UpdatedNs int64
 }
 
-// Item is what a subscriber reads: a frame, an offset change, or the end
-// of a phone session.
+// Item is what a subscriber reads: a frame or the end of a phone session.
 type Item struct {
 	Frame       *Frame
-	Offset      *Offset
 	Interrupted string
 }
 
@@ -105,32 +103,25 @@ func (h *Hub) Subscribe() (*Sub, []Frame) {
 	return s, h.replayLocked()
 }
 
-// Cached returns the config packet and the packets since the last keyframe,
-// and the number of the newest packet.
-func (h *Hub) Cached() ([]Frame, uint64) {
+// ReplayLen returns the number of packets in the replay cache.
+func (h *Hub) ReplayLen() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.config == nil || len(h.gop) == 0 {
-		return nil, h.next - 1
+	if h.config == nil {
+		return 0
 	}
-	return h.framesLocked(false), h.next - 1
+	return len(h.gop) + 1
 }
 
 func (h *Hub) replayLocked() []Frame {
 	if h.config == nil {
 		return nil
 	}
-	return h.framesLocked(true)
-}
-
-func (h *Hub) framesLocked(replay bool) []Frame {
 	out := make([]Frame, 0, len(h.gop)+1)
 	out = append(out, *h.config)
 	out = append(out, h.gop...)
-	if replay {
-		for i := range out {
-			out[i].Replay = true
-		}
+	for i := range out {
+		out[i].Replay = true
 	}
 	return out
 }
@@ -151,15 +142,12 @@ func (h *Hub) Publish(codec string, p link.Packet) Frame {
 	}
 	f := Frame{N: h.next, Codec: codec, Packet: p}
 	h.next++
-	var changed *Offset
 	if !p.Config {
 		f.DeviceCaptureNs = p.PTSMicros * 1000
 		est := h.estimator.add(p.ReceiveNs, f.DeviceCaptureNs-p.ReceiveNs)
 		if diff := est - h.offset.OffsetNs; h.offset.UpdatedNs == 0 || diff > int64(time.Millisecond) || diff < -int64(time.Millisecond) {
 			h.offset.OffsetNs = est
 			h.offset.UpdatedNs = p.ReceiveNs
-			o := h.offset
-			changed = &o
 		}
 		f.HostCaptureNs = f.DeviceCaptureNs - h.offset.OffsetNs
 	}
@@ -174,9 +162,6 @@ func (h *Hub) Publish(codec string, p link.Packet) Frame {
 		h.gop = append(h.gop, f)
 	default:
 		h.gop = nil
-	}
-	if changed != nil {
-		h.sendLocked(Item{Offset: changed})
 	}
 	h.sendLocked(Item{Frame: &f})
 	return f

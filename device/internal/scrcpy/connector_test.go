@@ -95,7 +95,7 @@ func TestStartCancelsCodecReadAndReapsServer(t *testing.T) {
 	}()
 
 	adbPath := writeFakeADB(t, "exec sleep 60")
-	clk := clock.NewFake(1_000_000_000, time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC))
+	clk := clock.NewFake(1_000_000_000)
 	s := newTestSession(t, adbPath, port, slog.New(slog.NewTextHandler(io.Discard, nil)), clk)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -139,7 +139,7 @@ func TestStartReturnsPromptlyWhenServerExitsEarly(t *testing.T) {
 
 	var logBuf syncBuffer
 	adbPath := writeFakeADB(t, "echo \"server boom\"\n\texit 1")
-	clk := clock.NewFake(1_000_000_000, time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC))
+	clk := clock.NewFake(1_000_000_000)
 	s := newTestSession(t, adbPath, port, slog.New(slog.NewTextHandler(&logBuf, nil)), clk)
 
 	errCh := make(chan error, 1)
@@ -210,7 +210,7 @@ func TestStartAndCloseCleanlyReapsServer(t *testing.T) {
 	}()
 
 	adbPath := writeFakeADB(t, "exec sleep 60")
-	clk := clock.NewFake(1_000_000_000, time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC))
+	clk := clock.NewFake(1_000_000_000)
 	s := newTestSession(t, adbPath, port, slog.New(slog.NewTextHandler(io.Discard, nil)), clk)
 
 	require.NoError(t, s.start(context.Background(), "00000001"))

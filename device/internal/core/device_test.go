@@ -2,12 +2,8 @@ package core_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -28,23 +24,20 @@ type harness struct {
 	dev   *core.Device
 	clock *clock.Fake
 	conn  *linktest.Connector
-	dir   string
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	c := clock.NewFake(1_000_000_000, time.Date(2026, 12, 11, 9, 30, 0, 0, time.UTC))
+	c := clock.NewFake(1_000_000_000)
 	conn := linktest.NewConnector()
-	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	phone := phonesession.New(conn, c, log)
 	t.Cleanup(phone.Close)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
-		RecordDir: dir, RecordName: "{time}-{client}", OffsetWindow: time.Minute,
-		SubscriberBuffer: 64,
-	}, c, phone, log)
-	return &harness{t: t, dev: dev, clock: c, conn: conn, dir: dir}
+		OffsetWindow: time.Minute, SubscriberBuffer: 64,
+	}, phone, log)
+	return &harness{t: t, dev: dev, clock: c, conn: conn}
 }
 
 // connect gives the device a phone session and waits until it is used.
@@ -86,8 +79,8 @@ func gop(l *linktest.Link, c *clock.Fake, n int) {
 	}
 }
 
-func (h *harness) waitCached(n int) {
-	require.Eventually(h.t, func() bool { return h.dev.CachedLen() == n }, time.Second, time.Millisecond)
+func (h *harness) waitReplay(n int) {
+	require.Eventually(h.t, func() bool { return h.dev.ReplayLen() == n }, time.Second, time.Millisecond)
 }
 
 func next(t *testing.T, s *core.Subscription) core.Event {
@@ -115,7 +108,6 @@ func TestStatusShowsPhoneAndHolder(t *testing.T) {
 	require.Equal(t, "TEST", st.Serial)
 	require.False(t, st.Connected)
 	require.Nil(t, st.Holder)
-	require.Equal(t, h.dir, st.RecordDir)
 
 	h.connect()
 	h.acquire("agent")
@@ -196,7 +188,7 @@ func TestSubscriberGetsCacheThenLivePackets(t *testing.T) {
 	h := newHarness(t)
 	l := h.connect()
 	gop(l, h.clock, 2)
-	h.waitCached(4)
+	h.waitReplay(4)
 
 	s := h.subscribe("viewer")
 	for i, want := range []struct {
@@ -243,111 +235,19 @@ func TestSlowSubscriberIsDropped(t *testing.T) {
 	require.ErrorIs(t, s.Err(), stream.ErrOverflow)
 }
 
-func readIndex(t *testing.T, path string) []map[string]any {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	require.NoError(t, err)
-	var rows []map[string]any
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		var m map[string]any
-		require.NoError(t, json.Unmarshal([]byte(line), &m))
-		rows = append(rows, m)
-	}
-	return rows
-}
-
-func TestRecordingStartsAtKeyframeAndStopsOnRequest(t *testing.T) {
-	h := newHarness(t)
-	l := h.connect()
-	gop(l, h.clock, 1)
-	h.waitCached(3)
-	s := h.subscribe("agent")
-	for range 3 {
-		next(t, s)
-	}
-	wall := h.clock.Wall()
-	s.StartRecording("", "")
-	started := next(t, s).RecordingStarted
-	require.Equal(t, filepath.Join(h.dir, "20261211-093000-agent.h264"), started.VideoPath)
-	require.Equal(t, uint64(2), started.KeyframeN)
-	require.Equal(t, uint64(4), started.FirstN)
-
-	h.clock.Advance(100 * time.Millisecond)
-	l.Send(link.Packet{PTSMicros: 5_200_000, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("c|")})
-	require.Equal(t, uint64(4), next(t, s).Frame.N)
-	s.StopRecording()
-	stopped := next(t, s).RecordingStopped
-	require.Equal(t, core.StopClient, stopped.Reason)
-	require.Equal(t, uint64(4), stopped.LastN)
-
-	video, err := os.ReadFile(started.VideoPath)
-	require.NoError(t, err)
-	require.Equal(t, "cfg|a|b|c|", string(video))
-	rows := readIndex(t, started.IndexPath)
-	require.Equal(t, "meta", rows[0]["type"])
-	require.Equal(t, float64(wall.UnixNano()), rows[0]["start_wall_unix_ns"])
-	var ns []float64
-	for _, r := range rows {
-		if r["type"] == "frame" {
-			ns = append(ns, r["n"].(float64))
-		}
-	}
-	require.Equal(t, []float64{1, 2, 3, 4}, ns)
-	require.Equal(t, "stop", rows[len(rows)-1]["type"])
-}
-
-func TestRecordingRefusesExistingFile(t *testing.T) {
-	h := newHarness(t)
-	l := h.connect()
-	gop(l, h.clock, 0)
-	h.waitCached(2)
-	require.NoError(t, os.WriteFile(filepath.Join(h.dir, "taken.index.jsonl"), nil, 0o644))
-	s := h.subscribe("agent")
-	next(t, s)
-	next(t, s)
-	s.StartRecording("", "taken")
-	require.Contains(t, next(t, s).RecordingRejected.Reason, "exists")
-	_, err := os.Stat(filepath.Join(h.dir, "taken.h264"))
-	require.True(t, os.IsNotExist(err), "a refused recording leaves no file")
-
-	other := t.TempDir()
-	s.StartRecording(other, "run1")
-	require.Equal(t, filepath.Join(other, "run1.h264"), next(t, s).RecordingStarted.VideoPath)
-}
-
-func TestRecordingEndsWhenSubscriptionCloses(t *testing.T) {
-	h := newHarness(t)
-	l := h.connect()
-	gop(l, h.clock, 0)
-	h.waitCached(2)
-	s := h.subscribe("agent")
-	next(t, s)
-	next(t, s)
-	s.StartRecording("", "r")
-	require.NotNil(t, next(t, s).RecordingStarted)
-	s.Close()
-	rows := readIndex(t, filepath.Join(h.dir, "r.index.jsonl"))
-	require.Equal(t, "STOP_REASON_DISCONNECT", rows[len(rows)-1]["reason"])
-	_, ok := <-s.Events()
-	require.False(t, ok, "a closed subscription sends no event")
-}
-
-func TestPhoneLostEndsLeaseRecordingAndKeepsNumbers(t *testing.T) {
+func TestPhoneLostEndsLeaseAndKeepsNumbers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
 		l := h.connect()
 		gop(l, h.clock, 0)
-		h.waitCached(2)
+		h.waitReplay(2)
 		cs := h.acquire("agent")
 		s := h.subscribe("agent")
 		next(t, s)
 		next(t, s)
-		s.StartRecording("", "lost")
-		require.NotNil(t, next(t, s).RecordingStarted)
 
 		l.End()
 		require.Equal(t, core.EndDeviceLost, waitEnded(t, cs))
-		require.Equal(t, core.StopDeviceLost, next(t, s).RecordingStopped.Reason)
 		require.Equal(t, linktest.ErrLost.Error(), next(t, s).Interrupted)
 		require.False(t, h.dev.Status().Connected)
 		_, err := h.dev.Acquire("agent", 42)
@@ -359,26 +259,6 @@ func TestPhoneLostEndsLeaseRecordingAndKeepsNumbers(t *testing.T) {
 		require.True(t, f.Packet.Config)
 		require.Equal(t, uint64(3), f.N, "numbers continue after a new phone session")
 	})
-}
-
-func TestRecordingWaitsForTheFirstKeyframe(t *testing.T) {
-	h := newHarness(t)
-	l := h.connect()
-	s := h.subscribe("agent")
-	s.StartRecording("", "early")
-	gop(l, h.clock, 1)
-	require.True(t, next(t, s).Frame.Packet.Config)
-	started := next(t, s).RecordingStarted
-	require.NotNil(t, started, "the recording starts at the first keyframe")
-	require.Equal(t, uint64(2), started.KeyframeN)
-	require.Equal(t, uint64(2), started.FirstN)
-	require.Equal(t, uint64(2), next(t, s).Frame.N)
-	require.Equal(t, uint64(3), next(t, s).Frame.N)
-	s.StopRecording()
-	require.NotNil(t, next(t, s).RecordingStopped)
-	video, err := os.ReadFile(started.VideoPath)
-	require.NoError(t, err)
-	require.Equal(t, "cfg|a|b|", string(video))
 }
 
 func TestSubscriberBetweenConfigAndKeyframeGetsConfig(t *testing.T) {
@@ -403,40 +283,6 @@ func TestSubscriberBetweenConfigAndKeyframeGetsConfig(t *testing.T) {
 	require.Equal(t, uint64(2), f2.N)
 	require.False(t, f2.Replay)
 	require.True(t, f2.Packet.Key)
-}
-
-func TestRecordingWaitsForKeyframeAfterConfig(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := newHarness(t)
-		l := h.connect()
-		s := h.subscribe("agent")
-
-		l.Send(link.Packet{Config: true, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("cfg|")})
-		f1 := next(t, s).Frame
-		require.NotNil(t, f1)
-		require.Equal(t, uint64(1), f1.N)
-		require.True(t, f1.Packet.Config)
-
-		s.StartRecording("", "after-cfg")
-		synctest.Wait()
-		h.clock.Advance(100 * time.Millisecond)
-		l.Send(link.Packet{Key: true, PTSMicros: 5_000_000, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("a|")})
-		h.clock.Advance(100 * time.Millisecond)
-		l.Send(link.Packet{PTSMicros: 5_100_000, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("b|")})
-
-		started := next(t, s).RecordingStarted
-		require.NotNil(t, started, "the recording starts at the first keyframe after config")
-		require.Equal(t, uint64(2), started.KeyframeN)
-		require.Equal(t, uint64(2), started.FirstN)
-		require.Equal(t, uint64(2), next(t, s).Frame.N)
-		require.Equal(t, uint64(3), next(t, s).Frame.N)
-
-		s.StopRecording()
-		require.Equal(t, core.StopClient, next(t, s).RecordingStopped.Reason)
-		video, err := os.ReadFile(started.VideoPath)
-		require.NoError(t, err)
-		require.Equal(t, "cfg|a|b|", string(video))
-	})
 }
 
 type fakeControlSession struct {
@@ -507,11 +353,11 @@ func (f *fakePhoneSession) ForceRelease() (core.Holder, bool) {
 }
 
 func TestDeviceUsesPhoneSessionContract(t *testing.T) {
-	c := clock.NewFake(1_000_000_000, time.Date(2026, 12, 11, 9, 30, 0, 0, time.UTC))
+	c := clock.NewFake(1_000_000_000)
 	ps := &fakePhoneSession{events: make(chan core.PhoneEvent, 4)}
 	dev := core.New(core.Config{
 		Serial: "FAKE", Codec: "h264", OffsetWindow: time.Minute, SubscriberBuffer: 16,
-	}, c, ps, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, ps, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	cs, err := dev.Acquire("contract-client", 7)
 	require.NoError(t, err)

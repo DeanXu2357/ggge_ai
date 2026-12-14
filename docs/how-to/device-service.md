@@ -33,9 +33,6 @@ is `proto/ggge/device/v1/device.proto`, and
 
 ## Run in the foreground
 
-Run the service from the repository root, so that the default recording
-directory `data/recordings` is in the repository.
-
 ```
 ADB_LIBUSB=1 device/ggge-device --serial R5CRC37JBYJ
 ```
@@ -46,8 +43,6 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 |---|---|---|
 | `--serial` | (required) | adb serial of the phone |
 | `--socket` | `$XDG_RUNTIME_DIR/ggge-device.sock` | Unix socket path |
-| `--record-dir` | `data/recordings` | default recording directory |
-| `--record-name` | `{time}-{client}` | default recording name |
 | `--codec` | `h264` | `h264` or `h265` |
 | `--bit-rate` | `8M` | video bit rate |
 | `--max-size` | `0` | longest video side; 0 is the full size |

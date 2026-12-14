@@ -36,23 +36,13 @@ func (s *Server) ForceRelease(_ context.Context, req *pb.ForceReleaseRequest) (*
 	return &pb.ForceReleaseResponse{Released: true, Previous: holderPB(prev)}, nil
 }
 
-func (s *Server) Subscribe(srv pb.DeviceService_SubscribeServer) error {
-	first, err := srv.Recv()
-	if err != nil {
-		return err
-	}
-
-	open := first.GetOpen()
-	if open == nil {
-		return status.Error(codes.InvalidArgument, "the first message must be open")
-	}
-
-	accept := make([]string, 0, len(open.GetAccept()))
-	for _, c := range open.GetAccept() {
+func (s *Server) Subscribe(req *pb.SubscribeRequest, srv pb.DeviceService_SubscribeServer) error {
+	accept := make([]string, 0, len(req.GetAccept()))
+	for _, c := range req.GetAccept() {
 		accept = append(accept, codecName(c))
 	}
 
-	sub, err := s.d.Subscribe(open.GetClientName(), accept)
+	sub, err := s.d.Subscribe(req.GetClientName(), accept)
 	if errors.Is(err, core.ErrCodecNotAccepted) {
 		return status.Errorf(codes.FailedPrecondition, "the service sends %s only", s.d.Status().Codec)
 	}
@@ -61,37 +51,10 @@ func (s *Server) Subscribe(srv pb.DeviceService_SubscribeServer) error {
 	}
 	defer sub.Close()
 
-	bad := make(chan error, 1)
-	go func() {
-		for {
-			req, err := srv.Recv()
-			if err != nil {
-				// io.EOF: the client sends no more commands, but it still
-				// reads frames. Other errors end the stream through its
-				// context.
-				return
-			}
-			switch op := req.GetOp().(type) {
-			case *pb.SubscribeRequest_StartRecording:
-				sub.StartRecording(op.StartRecording.GetDirectory(), op.StartRecording.GetFileName())
-			case *pb.SubscribeRequest_StopRecording:
-				sub.StopRecording()
-			case *pb.SubscribeRequest_Open:
-				bad <- status.Error(codes.InvalidArgument, "the subscription is already open")
-				return
-			default:
-				bad <- status.Error(codes.InvalidArgument, "empty request")
-				return
-			}
-		}
-	}()
-
 	for {
 		select {
 		case <-srv.Context().Done():
 			return nil
-		case err := <-bad:
-			return err
 		case ev, ok := <-sub.Events():
 			if !ok {
 				if err := sub.Err(); err != nil {

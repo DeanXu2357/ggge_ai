@@ -26,9 +26,7 @@ service DeviceService {
   // Subscription. Any client. The service pushes every packet it receives.
   // A new subscriber first gets the cached config packet and every packet
   // since the last keyframe, then the live packets.
-  // The client can start and stop one recording on this stream.
-  // When the stream closes, the recording ends.
-  rpc Subscribe(stream SubscribeRequest) returns (stream SubscribeEvent);
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeEvent);
 
   // Control lease. Opening the stream asks for the lease. Gestures are sent
   // only on this stream. The service does not limit where a gesture touches:
@@ -49,7 +47,6 @@ message Status {
   uint32 screen_height = 3;
   StreamConfig stream = 4;
   LeaseHolder holder = 6;             // unset when nobody holds the lease
-  string default_recording_dir = 7;   // set at service start
   string contract_version = 8;
   ClockOffset clock_offset = 9;
   bool device_connected = 10;
@@ -119,64 +116,15 @@ message Frame {
 // ---------- Subscription ----------
 
 message SubscribeRequest {
-  oneof op {
-    Subscribe open = 1;
-    StartRecording start_recording = 2;
-    StopRecording stop_recording = 3;
-  }
-}
-
-message Subscribe {
   string client_name = 1;
   repeated Codec accept = 2;          // the service refuses the stream if it cannot send one of these
 }
 
-message StartRecording {
-  // Both are optional. Empty: the service uses the defaults set at its start.
-  string directory = 1;
-  string file_name = 2;
-}
-
-message StopRecording {}
-
 message SubscribeEvent {
   oneof event {
     Frame frame = 1;
-    RecordingStarted recording_started = 2;
-    RecordingStopped recording_stopped = 3;
     StreamInterrupted interrupted = 4;
-    RecordingRejected recording_rejected = 5;
   }
-}
-
-// The subscription continues; only the recording request fails.
-message RecordingRejected {
-  string reason = 1;                  // for example: the file already exists
-  string path = 2;
-}
-
-message RecordingStarted {
-  string recording_id = 1;
-  string video_path = 2;              // config packet + H.264 packets, not encoded again
-  string index_path = 3;              // one row per frame: n, device_capture_ns, host_capture_ns, host_receive_ns, keyframe
-  int64 start_wall_unix_ns = 4;
-  ClockOffset clock_offset = 7;       // the index also records each new estimate
-  uint64 first_n = 5;                 // the first frame after the request
-  uint64 keyframe_n = 6;              // the keyframe where the file starts
-}
-
-message RecordingStopped {
-  string recording_id = 1;
-  uint64 last_n = 2;
-  StopReason reason = 3;
-}
-
-enum StopReason {
-  STOP_REASON_UNSPECIFIED = 0;
-  STOP_REASON_CLIENT = 1;
-  STOP_REASON_DISCONNECT = 2;
-  STOP_REASON_DEVICE_LOST = 3;
-  STOP_REASON_ERROR = 4;
 }
 
 message StreamInterrupted {

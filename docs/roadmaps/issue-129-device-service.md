@@ -227,6 +227,13 @@ Send only read commands to the phone. Do not send a gesture.
 34. 在 `core.PhoneSession` 新增 `Events() <-chan PhoneEvent`，移除 `phonesession.StreamSink` 與 `Device.Publish`/`Interrupt`；`core.New` 在 `Events() != nil` 時啟動內部 fan-out pipeline，當 `phonesession.Run` 結束並關閉 `Events()` 時自動級聯呼叫 `stream.Hub.Close()` 乾淨關閉所有 `Subscription`。
 35. 將 `phonesession.Run` 收進 `phonesession.New(connector, clock, log)` 成為內部背景 goroutine，並新增同步且冪等的 `Session.Close()`；`main.go` 改先執行 `listen(*socket)` 再建立 `phone` 與 `dev`，結束時以 `phone.Close()` 收尾。
 
+### 第 7 輪（2026-12-14）：移除 server 端錄影並簡化為單向 Subscribe
+
+36. 錄影本質上等同於多開一條訂閱連線將接收的封包寫檔，因此將錄影職責移出 `ggge-device` 至 client 端：
+    - 移除 `device/internal/record`、`--record-dir` / `--record-name` 參數與 `Status.default_recording_dir`。
+    - 自 `proto/ggge/device/v1/device.proto` 移除 `StartRecording`、`StopRecording`、`RecordingStarted`、`RecordingStopped`、`RecordingRejected` 與 `StopReason`，並將 `Subscribe` 從雙向串流改為單向 server-streaming（`rpc Subscribe(SubscribeRequest) returns (stream SubscribeEvent)`）。
+    - 移除 `clock.Clock.Wall()` 與 `core.Device` 對 `clock.Clock` 的依賴，同步移除 `stream.Hub.Cached()` 與 `Item.Offset` 推播。
+
 ## 4. 合約草稿（grilling 前）
 
 ```proto

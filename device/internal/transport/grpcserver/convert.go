@@ -12,14 +12,13 @@ import (
 
 func statusPB(st core.Status) *pb.Status {
 	out := &pb.Status{
-		DeviceSerial:        st.Serial,
-		DeviceConnected:     st.Connected,
-		ScreenWidth:         st.Width,
-		ScreenHeight:        st.Height,
-		Stream:              &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize},
-		DefaultRecordingDir: st.RecordDir,
-		ContractVersion:     ContractVersion,
-		ClockOffset:         offsetPB(st.Offset),
+		DeviceSerial:    st.Serial,
+		DeviceConnected: st.Connected,
+		ScreenWidth:     st.Width,
+		ScreenHeight:    st.Height,
+		Stream:          &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize},
+		ContractVersion: ContractVersion,
+		ClockOffset:     offsetPB(st.Offset),
 	}
 	if st.Holder != nil {
 		out.Holder = holderPB(*st.Holder)
@@ -58,28 +57,8 @@ func codecName(c pb.Codec) string {
 }
 
 func eventPB(ev core.Event) *pb.SubscribeEvent {
-	switch {
-	case ev.Frame != nil:
+	if ev.Frame != nil {
 		return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_Frame{Frame: framePB(ev.Frame)}}
-	case ev.RecordingStarted != nil:
-		r := ev.RecordingStarted
-		return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_RecordingStarted{RecordingStarted: &pb.RecordingStarted{
-			RecordingId:     r.ID,
-			VideoPath:       r.VideoPath,
-			IndexPath:       r.IndexPath,
-			StartWallUnixNs: r.StartWallUnixNs,
-			FirstN:          r.FirstN,
-			KeyframeN:       r.KeyframeN,
-			ClockOffset:     offsetPB(r.Offset),
-		}}}
-	case ev.RecordingStopped != nil:
-		r := ev.RecordingStopped
-		return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_RecordingStopped{RecordingStopped: &pb.RecordingStopped{
-			RecordingId: r.ID, LastN: r.LastN, Reason: stopReasonPB(r.Reason),
-		}}}
-	case ev.RecordingRejected != nil:
-		r := ev.RecordingRejected
-		return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_RecordingRejected{RecordingRejected: &pb.RecordingRejected{Reason: r.Reason, Path: r.Path}}}
 	}
 	return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_Interrupted{Interrupted: &pb.StreamInterrupted{Reason: ev.Interrupted}}}
 }
@@ -98,20 +77,6 @@ func framePB(f *stream.Frame) *pb.Frame {
 		Replay:          f.Replay,
 		Payload:         f.Packet.Payload,
 	}
-}
-
-func stopReasonPB(r core.StopReason) pb.StopReason {
-	switch r {
-	case core.StopClient:
-		return pb.StopReason_STOP_REASON_CLIENT
-	case core.StopDisconnect:
-		return pb.StopReason_STOP_REASON_DISCONNECT
-	case core.StopDeviceLost:
-		return pb.StopReason_STOP_REASON_DEVICE_LOST
-	case core.StopError:
-		return pb.StopReason_STOP_REASON_ERROR
-	}
-	return pb.StopReason_STOP_REASON_UNSPECIFIED
 }
 
 func endedPB(requestID uint64, r core.EndReason) *pb.ControlEvent {

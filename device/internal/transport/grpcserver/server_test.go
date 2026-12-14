@@ -28,21 +28,18 @@ type harness struct {
 	clock  *clock.Fake
 	conn   *linktest.Connector
 	client pb.DeviceServiceClient
-	dir    string
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	c := clock.NewFake(1_000_000_000, time.Date(2026, 12, 11, 9, 30, 0, 0, time.UTC))
+	c := clock.NewFake(1_000_000_000)
 	conn := linktest.NewConnector()
-	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	phone := phonesession.New(conn, c, log)
 	dev := core.New(core.Config{
 		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
-		RecordDir: dir, RecordName: "{time}-{client}", OffsetWindow: time.Minute,
-		SubscriberBuffer: 64,
-	}, c, phone, log)
+		OffsetWindow: time.Minute, SubscriberBuffer: 64,
+	}, phone, log)
 
 	lis := bufconn.Listen(1 << 20)
 	gs := grpc.NewServer()
@@ -57,7 +54,7 @@ func newHarness(t *testing.T) *harness {
 		gs.Stop()
 		phone.Close()
 	})
-	return &harness{t: t, clock: c, conn: conn, client: pb.NewDeviceServiceClient(cc), dir: dir}
+	return &harness{t: t, clock: c, conn: conn, client: pb.NewDeviceServiceClient(cc)}
 }
 
 func (h *harness) status() *pb.Status {
@@ -107,17 +104,16 @@ func TestStatusAndRefusals(t *testing.T) {
 	require.Equal(t, "TEST", st.GetDeviceSerial())
 	require.False(t, st.GetDeviceConnected())
 	require.Nil(t, st.GetHolder())
-	require.Equal(t, h.dir, st.GetDefaultRecordingDir())
 	require.Equal(t, pb.Codec_CODEC_H264, st.GetStream().GetCodec())
 	require.Equal(t, ContractVersion, st.GetContractVersion())
 
 	_, _, err := h.open(context.Background(), "agent")
 	require.Equal(t, codes.Unavailable, status.Code(err), "no phone")
 
-	sub, err := h.client.Subscribe(context.Background())
+	sub, err := h.client.Subscribe(context.Background(), &pb.SubscribeRequest{
+		ClientName: "x", Accept: []pb.Codec{pb.Codec_CODEC_H265},
+	})
 	require.NoError(t, err)
-	require.NoError(t, sub.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_Open{Open: &pb.Subscribe{
-		ClientName: "x", Accept: []pb.Codec{pb.Codec_CODEC_H265}}}}))
 	_, err = sub.Recv()
 	require.Equal(t, codes.FailedPrecondition, status.Code(err), "codec not accepted")
 }
@@ -200,9 +196,8 @@ type sub struct {
 }
 
 func (h *harness) subscribe(name string) *sub {
-	st, err := h.client.Subscribe(context.Background())
+	st, err := h.client.Subscribe(context.Background(), &pb.SubscribeRequest{ClientName: name})
 	require.NoError(h.t, err)
-	require.NoError(h.t, st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_Open{Open: &pb.Subscribe{ClientName: name}}}))
 	return &sub{t: h.t, st: st}
 }
 
@@ -234,16 +229,6 @@ func TestSubscribeStream(t *testing.T) {
 	s := h.subscribe("agent")
 	require.True(t, s.next().GetFrame().GetReplay())
 	require.True(t, s.next().GetFrame().GetReplay())
-	require.NoError(t, s.st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_StartRecording{StartRecording: &pb.StartRecording{FileName: "r"}}}))
-	started := s.next().GetRecordingStarted()
-	require.Equal(t, uint64(2), started.GetKeyframeN())
-	require.Equal(t, uint64(3), started.GetFirstN())
-	require.NoError(t, s.st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_StopRecording{StopRecording: &pb.StopRecording{}}}))
-	stopped := s.next().GetRecordingStopped()
-	require.Equal(t, started.GetRecordingId(), stopped.GetRecordingId())
-	require.Equal(t, pb.StopReason_STOP_REASON_CLIENT, stopped.GetReason())
-	require.NoError(t, s.st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_StartRecording{StartRecording: &pb.StartRecording{FileName: "r"}}}))
-	require.Contains(t, s.next().GetRecordingRejected().GetReason(), "exists")
 
 	h.clock.Advance(100 * time.Millisecond)
 	l.Send(link.Packet{PTSMicros: 5_100_000, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("b|")})
@@ -253,8 +238,4 @@ func TestSubscribeStream(t *testing.T) {
 
 	l.End()
 	require.NotEmpty(t, s.next().GetInterrupted().GetReason())
-
-	require.NoError(t, s.st.Send(&pb.SubscribeRequest{Op: &pb.SubscribeRequest_Open{Open: &pb.Subscribe{ClientName: "again"}}}))
-	_, err := s.st.Recv()
-	require.Equal(t, codes.InvalidArgument, status.Code(err))
 }

@@ -2,18 +2,13 @@
 // clients share.
 package clock
 
-import (
-	"time"
-
-	"golang.org/x/sys/unix"
-)
+import "golang.org/x/sys/unix"
 
 // Clock gives host CLOCK_MONOTONIC times in nanoseconds. Python
 // time.monotonic_ns() reads the same clock, so a client compares these
 // times with its own times directly.
 type Clock interface {
 	Now() int64
-	Wall() time.Time
 }
 
 type System struct{}
@@ -25,5 +20,3 @@ func (System) Now() int64 {
 	}
 	return ts.Nano()
 }
-
-func (System) Wall() time.Time { return time.Now() }

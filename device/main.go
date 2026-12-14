@@ -54,8 +54,6 @@ func run() error {
 	fs := flag.CommandLine
 	serial := fs.String("serial", "", "adb serial of the phone (required)")
 	socket := fs.String("socket", defaultSocket(), "Unix socket path")
-	recordDir := fs.String("record-dir", "data/recordings", "default recording directory")
-	recordName := fs.String("record-name", "{time}-{client}", "default recording name; {time} and {client} are filled")
 	codec := fs.String("codec", "h264", "video codec: h264 or h265")
 	bitRate := fs.String("bit-rate", "8M", "video bit rate, for example 8M")
 	maxSize := fs.Int("max-size", 0, "longest video side in pixels; 0 is the full size")
@@ -96,9 +94,8 @@ func run() error {
 	defer phone.Close()
 	dev := core.New(core.Config{
 		Serial: *serial, Codec: *codec, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
-		RecordDir: *recordDir, RecordName: *recordName, OffsetWindow: *offsetWindow,
-		SubscriberBuffer: subscriberBuffer,
-	}, c, phone, log)
+		OffsetWindow: *offsetWindow, SubscriberBuffer: subscriberBuffer,
+	}, phone, log)
 
 	gs := grpc.NewServer()
 	pb.RegisterDeviceServiceServer(gs, grpcserver.New(dev))

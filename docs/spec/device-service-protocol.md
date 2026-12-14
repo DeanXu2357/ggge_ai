@@ -29,7 +29,6 @@ the `.proto` file cannot show.
   the offset to the largest `device_capture_ns - host_receive_ns` in the
   last `window_ns`. Thus the derived `host_capture_ns` is late by the
   smallest transfer latency of the window.
-- `start_wall_unix_ns` of a recording is the host wall time.
 - A gesture reply gives only service times. The service cannot know
   when the phone ran the gesture.
 
@@ -46,7 +45,7 @@ the `.proto` file cannot show.
 |---|---|---|
 | `GetStatus` | unary | no |
 | `ForceRelease` | unary | no |
-| `Subscribe` | two-way stream | no |
+| `Subscribe` | server stream | no |
 | `Control` | two-way stream | the stream is the lease |
 
 ## Control lease
@@ -83,9 +82,8 @@ Gestures:
 
 ## Subscription
 
-1. The first message on `Subscribe` must be `open`. If `accept` is not
-   empty and does not contain the codec of the service, the stream ends
-   with `FAILED_PRECONDITION`.
+1. If `accept` is not empty and does not contain the codec of the
+   service, the stream ends with `FAILED_PRECONDITION`.
 2. The service first sends the cached config packet and each packet
    since the last keyframe, with `replay` true. Then it sends each live
    packet.
@@ -93,40 +91,3 @@ Gestures:
    packets fills, the stream ends with `RESOURCE_EXHAUSTED`.
 4. When the phone session ends, the subscriber gets `interrupted`. The
    next frame is the config packet of the new session.
-5. When the client closes its send side, the stream continues. The
-   stream ends when the client cancels it.
-
-## Recording
-
-1. A subscriber sends `start_recording` on its subscription. A
-   recording starts now. It cannot start at a time in the past.
-   If the stream has no keyframe yet, for example just after a phone
-   session started, the recording starts at the first keyframe, and
-   `first_n` is that keyframe. A `stop_recording` before it gives
-   `recording_rejected`.
-2. `directory` and `file_name` are optional. The defaults come from
-   `--record-dir` and `--record-name`. In the name template, `{time}`
-   becomes the start time as `yyyyMMdd-HHmmss`, and `{client}` becomes
-   the client name.
-3. The service writes two files: `<name>.h264` and
-   `<name>.index.jsonl`. If one of them exists, the service sends
-   `recording_rejected`, and the subscription continues.
-4. One subscription has a maximum of one recording at a time.
-5. The recording ends on `stop_recording` (reason `CLIENT`), when the
-   phone session ends (`DEVICE_LOST`), when a write fails (`ERROR`),
-   and when the subscription ends (`DISCONNECT`, no event).
-6. A recording keeps only the stream.
-
-`<name>.h264` is an Annex-B H.264 stream: the config packet, the last
-keyframe, and each packet after it, without a new encoding. It decodes
-alone.
-
-`<name>.index.jsonl` has one JSON object on each line. `type` gives
-the kind:
-
-| `type` | When | Fields |
-|---|---|---|
-| `meta` | the first line | `recording_id`, `start_wall_unix_ns`, `codec`, `width`, `height`, `first_n` (the first packet after the request), `keyframe_n` (the packet where the file starts), `clock_offset` |
-| `frame` | each packet | `n`, `device_capture_ns`, `host_capture_ns`, `host_receive_ns`, `keyframe`, `config`, `byte_offset` (in the `.h264` file), `size` |
-| `offset` | when the clock offset changes by more than 1 ms | `offset_ns`, `window_ns`, `updated_host_ns` |
-| `stop` | the last line | `last_n`, `reason` |

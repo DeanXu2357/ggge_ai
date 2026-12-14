@@ -18,7 +18,7 @@ import (
 )
 
 func newTestClock() *clock.Fake {
-	return clock.NewFake(1_000_000_000, time.Date(2026, 12, 11, 9, 30, 0, 0, time.UTC))
+	return clock.NewFake(1_000_000_000)
 }
 
 func discardLog() *slog.Logger {
