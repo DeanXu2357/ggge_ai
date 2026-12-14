@@ -103,7 +103,7 @@ func (s *Service) ForceRelease(_ context.Context, req *pb.ForceReleaseRequest) (
 	if h, r, ok := s.leases.Status(); ok {
 		holder, remain = h, r
 	}
-	ended, ok := s.leases.End(lease.Forced)
+	ended, _, ok := s.leases.End(lease.Forced)
 	if !ok {
 		return &pb.ForceReleaseResponse{}, nil
 	}

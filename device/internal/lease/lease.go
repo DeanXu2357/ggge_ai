@@ -3,6 +3,7 @@ package lease
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -30,6 +31,20 @@ type Holder struct {
 	PID     uint32
 	SinceNs int64
 }
+
+// HeldError refuses a lease because a different client holds it. It
+// matches ErrHeld.
+type HeldError struct {
+	Holder        Holder
+	IdleRemaining time.Duration
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("the lease is held by %q (pid %d), idle remaining %.1fs",
+		e.Holder.Name, e.Holder.PID, e.IdleRemaining.Seconds())
+}
+
+func (e *HeldError) Unwrap() error { return ErrHeld }
 
 type Lease struct {
 	holder Holder
@@ -62,12 +77,12 @@ func NewManager(c clock.Clock, idle time.Duration) *Manager {
 
 func (m *Manager) IdleTimeout() time.Duration { return m.idle }
 
-// Acquire gives the lease, or refuses at once with ErrHeld and the holder.
-func (m *Manager) Acquire(name string, pid uint32) (*Lease, Holder, error) {
+// Acquire gives the lease, or refuses at once with a *HeldError.
+func (m *Manager) Acquire(name string, pid uint32) (*Lease, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.cur != nil {
-		return nil, m.cur.holder, ErrHeld
+		return nil, &HeldError{Holder: m.cur.holder, IdleRemaining: m.remainLocked()}
 	}
 	m.nextID++
 	now := m.clock.Now()
@@ -77,7 +92,7 @@ func (m *Manager) Acquire(name string, pid uint32) (*Lease, Holder, error) {
 	}
 	m.cur = l
 	m.touchLocked(l, now)
-	return l, l.holder, nil
+	return l, nil
 }
 
 // Touch starts the idle time again. A gesture and a renew call touch the
@@ -117,16 +132,17 @@ func (m *Manager) Release(l *Lease, reason EndReason) {
 	m.endLocked(l, reason)
 }
 
-// End ends the current lease, if there is one.
-func (m *Manager) End(reason EndReason) (Holder, bool) {
+// End ends the current lease, if there is one. It gives the holder and the
+// idle time that remained.
+func (m *Manager) End(reason EndReason) (Holder, time.Duration, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.cur == nil {
-		return Holder{}, false
+		return Holder{}, 0, false
 	}
-	h := m.cur.holder
+	h, remain := m.cur.holder, m.remainLocked()
 	m.endLocked(m.cur, reason)
-	return h, true
+	return h, remain, true
 }
 
 func (m *Manager) endLocked(l *Lease, reason EndReason) {
@@ -150,6 +166,9 @@ func (m *Manager) Status() (Holder, time.Duration, bool) {
 	if m.cur == nil {
 		return Holder{}, 0, false
 	}
-	remain := m.idle - time.Duration(m.clock.Now()-m.cur.active)
-	return m.cur.holder, max(remain, 0), true
+	return m.cur.holder, m.remainLocked(), true
+}
+
+func (m *Manager) remainLocked() time.Duration {
+	return max(m.idle-time.Duration(m.clock.Now()-m.cur.active), 0)
 }

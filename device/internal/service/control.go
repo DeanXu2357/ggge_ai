@@ -26,11 +26,12 @@ func (s *Service) Control(stream pb.DeviceService_ControlServer) error {
 	if s.currentLink() == nil {
 		return status.Error(codes.Unavailable, "the phone is not connected")
 	}
-	l, holder, err := s.leases.Acquire(open.GetClientName(), open.GetClientPid())
-	if errors.Is(err, lease.ErrHeld) {
-		_, remain, _ := s.leases.Status()
-		return heldError(holder, remain)
+	l, err := s.leases.Acquire(open.GetClientName(), open.GetClientPid())
+	var held *lease.HeldError
+	if errors.As(err, &held) {
+		return heldError(held.Holder, held.IdleRemaining)
 	}
+	holder := l.Holder()
 	s.log.Info("lease granted", "holder", holder.Name, "pid", holder.PID)
 	defer s.leases.Release(l, lease.Disconnected)
 	if err := stream.Send(&pb.ControlEvent{
