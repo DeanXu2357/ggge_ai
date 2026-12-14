@@ -102,7 +102,7 @@ func (h *Hub) Subscribe() (*Sub, []Frame) {
 		return s, nil
 	}
 	h.subs[s] = struct{}{}
-	return s, h.cachedLocked(true)
+	return s, h.replayLocked()
 }
 
 // Cached returns the config packet and the packets since the last keyframe,
@@ -110,18 +110,27 @@ func (h *Hub) Subscribe() (*Sub, []Frame) {
 func (h *Hub) Cached() ([]Frame, uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.cachedLocked(false), h.next - 1
+	if h.config == nil || len(h.gop) == 0 {
+		return nil, h.next - 1
+	}
+	return h.framesLocked(false), h.next - 1
 }
 
-func (h *Hub) cachedLocked(replay bool) []Frame {
-	if h.config == nil || len(h.gop) == 0 {
+func (h *Hub) replayLocked() []Frame {
+	if h.config == nil {
 		return nil
 	}
+	return h.framesLocked(true)
+}
+
+func (h *Hub) framesLocked(replay bool) []Frame {
 	out := make([]Frame, 0, len(h.gop)+1)
 	out = append(out, *h.config)
 	out = append(out, h.gop...)
-	for i := range out {
-		out[i].Replay = replay
+	if replay {
+		for i := range out {
+			out[i].Replay = true
+		}
 	}
 	return out
 }
