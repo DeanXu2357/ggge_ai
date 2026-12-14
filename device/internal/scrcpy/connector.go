@@ -68,14 +68,16 @@ func (c *Connector) Connect(ctx context.Context) (link.Link, error) {
 }
 
 type session struct {
-	cfg     Config
-	port    string
-	server  *exec.Cmd
-	video   net.Conn
-	control net.Conn
-	codec   string
-	packets chan link.Packet
-	done    chan struct{}
+	cfg        Config
+	port       string
+	server     *exec.Cmd
+	serverDone chan struct{}
+	serverErr  error
+	video      net.Conn
+	control    net.Conn
+	codec      string
+	packets    chan link.Packet
+	done       chan struct{}
 
 	mu            sync.Mutex
 	width, height uint32
@@ -103,25 +105,36 @@ func (s *session) start(ctx context.Context, scid string) error {
 		return err
 	}
 	s.server = cmd
-	go s.logServer(out)
+	s.serverDone = make(chan struct{})
+	go func() {
+		defer close(s.serverDone)
+		s.logServer(out)
+		s.serverErr = cmd.Wait()
+	}()
 
-	video, err := s.dialFirst(ctx)
+	startCtx, cancelStart := context.WithCancel(ctx)
+	defer cancelStart()
+	go func() {
+		select {
+		case <-s.serverDone:
+			cancelStart()
+		case <-startCtx.Done():
+		}
+	}()
+
+	video, err := s.dialFirst(startCtx)
 	if err != nil {
-		return err
+		return s.startErr(ctx, err)
 	}
 	s.video = video
-	control, err := net.DialTimeout("tcp", "127.0.0.1:"+s.port, connectTimeout)
+	control, err := (&net.Dialer{Timeout: connectTimeout}).DialContext(startCtx, "tcp", "127.0.0.1:"+s.port)
 	if err != nil {
-		return fmt.Errorf("connect the control socket: %w", err)
+		return s.startErr(ctx, fmt.Errorf("connect the control socket: %w", err))
 	}
 	s.control = control
 
-	var id [4]byte
-	if _, err := io.ReadFull(s.video, id[:]); err != nil {
-		return fmt.Errorf("read the codec id: %w", err)
-	}
-	if s.codec, err = codecName(binary.BigEndian.Uint32(id[:])); err != nil {
-		return err
+	if s.codec, err = s.readCodecID(startCtx); err != nil {
+		return s.startErr(ctx, err)
 	}
 	go s.readVideo()
 	// The phone sends device messages (for example the clipboard) on the
@@ -129,10 +142,37 @@ func (s *session) start(ctx context.Context, scid string) error {
 	// phone side, so read them.
 	go func() { _, _ = io.Copy(io.Discard, s.control) }()
 	go func() {
-		err := cmd.Wait()
-		s.fail(fmt.Errorf("scrcpy-server ended: %v", err))
+		<-s.serverDone
+		s.fail(fmt.Errorf("scrcpy-server ended: %v", s.serverErr))
 	}()
 	return nil
+}
+
+func (s *session) startErr(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	select {
+	case <-s.serverDone:
+		return fmt.Errorf("scrcpy-server ended: %v", s.serverErr)
+	default:
+		return err
+	}
+}
+
+func (s *session) readCodecID(ctx context.Context) (string, error) {
+	_ = s.video.SetReadDeadline(time.Now().Add(connectTimeout))
+	stop := context.AfterFunc(ctx, func() { _ = s.video.Close() })
+	var id [4]byte
+	_, err := io.ReadFull(s.video, id[:])
+	if !stop() {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the codec id: %w", err)
+	}
+	_ = s.video.SetReadDeadline(time.Time{})
+	return codecName(binary.BigEndian.Uint32(id[:]))
 }
 
 // dialFirst connects the video socket. With an adb forward tunnel, a connect
@@ -140,24 +180,40 @@ func (s *session) start(ctx context.Context, scid string) error {
 // server accepted the socket.
 func (s *session) dialFirst(ctx context.Context) (net.Conn, error) {
 	deadline := time.Now().Add(connectTimeout)
+	dialer := net.Dialer{Timeout: time.Second}
 	for {
-		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+s.port, time.Second)
+		conn, err := dialer.DialContext(ctx, "tcp", "127.0.0.1:"+s.port)
 		if err == nil {
-			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			rd := time.Now().Add(2 * time.Second)
+			if rd.After(deadline) {
+				rd = deadline
+			}
+			_ = conn.SetReadDeadline(rd)
+			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 			var b [1]byte
-			if _, err = io.ReadFull(conn, b[:]); err == nil {
+			_, err = io.ReadFull(conn, b[:])
+			if !stop() {
+				conn.Close()
+				return nil, ctx.Err()
+			}
+			if err == nil {
 				_ = conn.SetReadDeadline(time.Time{})
 				return conn, nil
 			}
 			conn.Close()
 		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("connect the video socket: %w", err)
 		}
+		t := time.NewTimer(100 * time.Millisecond)
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+		case <-t.C:
 		}
 	}
 }
@@ -235,8 +291,15 @@ func (s *session) Close() error {
 		if s.control != nil {
 			s.control.Close()
 		}
-		if s.server != nil && s.server.Process != nil {
-			_ = s.server.Process.Kill()
+		if s.server != nil {
+			select {
+			case <-s.serverDone:
+			default:
+				if s.server.Process != nil {
+					_ = s.server.Process.Kill()
+				}
+				<-s.serverDone
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
 		defer cancel()
