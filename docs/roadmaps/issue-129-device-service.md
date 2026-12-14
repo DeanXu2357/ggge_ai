@@ -195,6 +195,17 @@ Send only read commands to the phone. Do not send a gesture.
 19. client 一律在執行檔以外：agent 和腳本用 #130 的 Python client library（`grpcio` 由 uv 管理，不需要系統工具）。grpcurl 只是開發者選用的除錯工具，不是 client。
 20. （未定）#130 之前，#129 的實機 lease 驗證用什麼 client。
 
+### 第 4 輪（2026-12-12）：core 與傳輸層分開
+
+21. `internal/service` 拆成 `internal/core`（不 import pb）和 `internal/transport/grpcserver`（只做 pb 轉換、第一則 open 的檢查、request_id、錯誤碼對應、stream 結束時結束對應的物件）。換協定時只換 transport。
+22. core 的合約：`Status`、`ForceRelease`、`Subscribe(client, accept) → Subscription`、`Acquire(ctx, client, pid) → ControlSession`、`Run`。
+    - `Subscription`：`Events()`、`Err()`、`StartRecording`、`StopRecording`、`Close()`。錄影結果一律走事件。
+    - `ControlSession`：`Gesture`（同步回傳 service 時間）、`Renew`、`Release`、`Done()`、`Reason()`。沒有 `Close()`：session 的存續由 `Acquire` 的 context 控制，context 結束就釋放 lease。
+23. 依賴元件的合約維持，只改兩處：`lease.Manager` 的 `Acquire` 拒絕時一次回傳持有者和剩餘時間（`*HeldError`），`End` 一次回傳被結束的持有者和剩餘時間；`link.Link` 加 `Size()`。
+24. 一併修正：取得 lease 和「手機是否連上」在同一把鎖內判斷，手機斷線後不會再發出 lease。
+25. 實作中的判斷：訂閱被 hub 斷開（overflow）時立刻結束，不再送 `RecordingStopped`，原因寫在錄影索引裡；`StartRecording` 和 `StopRecording` 在訂閱收下請求後才返回，所以之後發布的 packet 一定排在請求後面。
+26. 測試分兩層：core 測規則（16 個），gRPC adapter 測對應（5 個）。共用的假手機放在 `internal/link/linktest`。
+
 ## 4. 合約草稿（grilling 前）
 
 ```proto
