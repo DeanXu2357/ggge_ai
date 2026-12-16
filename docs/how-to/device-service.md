@@ -52,17 +52,19 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 
 ## Check the service
 
-The service log goes to standard error. A line `phone session started`
-shows that the stream runs.
+The service log goes to standard error. The service connects to the
+phone only after a client opens `Control`. Then a line `phone session
+started` shows that the stream runs.
 
 Clients use the gRPC contract. The Python client library of #130 is the
 client of the agent and of the scripts.
 
 ## Install as a system service
 
-The service starts at boot and starts again after a failure. While the
-phone is not connected, the service tries again with a delay up to
-30 s.
+The service starts at boot and starts again after a failure. The
+service connects to the phone only while a client holds the lease.
+While the phone is not connected, the service tries again with a delay
+up to 30 s.
 
 1. Build the binary and download scrcpy-server (see "Build").
 2. Copy the template and replace each `<...>` value: the user and the

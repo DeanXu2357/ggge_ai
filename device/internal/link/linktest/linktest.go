@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
@@ -20,6 +21,7 @@ type Link struct {
 	packets  chan link.Packet
 	mu       sync.Mutex
 	gestures []link.Gesture
+	closed   bool
 	once     sync.Once
 }
 
@@ -34,7 +36,14 @@ func (l *Link) Err() error                  { return ErrLost }
 func (l *Link) Close() error                { l.End(); return nil }
 
 // End ends the session as if the phone was lost.
-func (l *Link) End() { l.once.Do(func() { close(l.packets) }) }
+func (l *Link) End() {
+	l.once.Do(func() {
+		l.mu.Lock()
+		l.closed = true
+		l.mu.Unlock()
+		close(l.packets)
+	})
+}
 
 // Send gives one packet to the reader of Packets.
 func (l *Link) Send(p link.Packet) { l.packets <- p }
@@ -54,16 +63,36 @@ func (l *Link) Gestures() []link.Gesture {
 	return append([]link.Gesture(nil), l.gestures...)
 }
 
-// Connector gives the links that the test puts in Links.
-type Connector struct{ Links chan link.Link }
+// Closed is true after Close or End.
+func (l *Link) Closed() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}
 
-func NewConnector() *Connector { return &Connector{Links: make(chan link.Link)} }
+// Connector gives the links that the test puts in Links, and fails a
+// connect with each error that the test puts in Errs.
+type Connector struct {
+	Links chan link.Link
+	Errs  chan error
+	calls atomic.Int64
+}
+
+func NewConnector() *Connector {
+	return &Connector{Links: make(chan link.Link), Errs: make(chan error)}
+}
 
 func (c *Connector) Connect(ctx context.Context) (link.Link, error) {
+	c.calls.Add(1)
 	select {
 	case l := <-c.Links:
 		return l, nil
+	case err := <-c.Errs:
+		return nil, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
+
+// Calls gives the number of calls to Connect.
+func (c *Connector) Calls() int { return int(c.calls.Load()) }

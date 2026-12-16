@@ -15,8 +15,14 @@ the `.proto` file cannot show.
   gestures on its control socket. `--gesture=adb` sends the gestures
   with `adb shell input` instead.
 - The service does not decode the stream. The client decodes it.
-- When the phone session ends, the service connects again. The delay
-  starts at 1 s and doubles up to 30 s.
+- The service connects to the phone only while a client holds the
+  lease. When the lease ends, the service closes the phone session.
+- Each lease gets a new phone session. Thus the stream of each lease
+  starts with a config packet and a keyframe. The service keeps no
+  packet for a later client.
+- When the phone session ends while a client holds the lease, the
+  service connects again. The delay starts at 1 s and doubles up to
+  30 s. A phone session of 30 s or more sets the delay to 1 s again.
 
 ## Times
 
@@ -45,29 +51,57 @@ the `.proto` file cannot show.
 |---|---|---|
 | `GetStatus` | unary | no |
 | `ForceRelease` | unary | no |
-| `Subscribe` | server stream | no |
 | `Control` | two-way stream | the stream is the lease |
+
+## Phone state
+
+`GetStatus` gives `phone_state`, the state of the connection between
+the service and the phone:
+
+| Value | Meaning |
+|---|---|
+| `IDLE` | No client holds the lease. The service does not connect. |
+| `CONNECTING` | The first connect for the current lease. |
+| `CONNECTED` | The phone session runs. |
+| `RETRYING` | A connect failed or the phone session ended. The service connects again after the delay. |
+
+`screen_width` and `screen_height` are 0 when the phone session does
+not run.
 
 ## Control lease
 
 1. The first message on `Control` must be `open`. To open the stream is
    to ask for the lease.
-2. If a different client holds the lease, the stream ends at once with
+2. If `accept` is not empty and does not contain the codec of the
+   service, the stream ends with `FAILED_PRECONDITION`.
+3. If a different client holds the lease, the stream ends at once with
    `FAILED_PRECONDITION`. The message gives the holder.
-3. If the phone is not connected, the stream ends with `UNAVAILABLE`.
-4. The first event is `granted`.
-5. Each request has a `request_id`. Its reply has the same
-   `request_id`. `ended` has `request_id` 0 when no request caused it.
-6. The lease ends:
-   - on `release`, with reason `RELEASED`;
-   - on `ForceRelease`, with reason `FORCED`;
-   - when the phone session ends, with reason `DEVICE_LOST`;
-   - when the client closes the stream. The client gets no event.
-7. After `ended`, the service closes the stream.
-8. A bad request, for example an unknown key code, gives `error`. The
-   lease stays.
-9. The service does not limit where a gesture touches. The client
-   checks its danger areas.
+4. If the service stops, the stream ends with `UNAVAILABLE`.
+5. The first event is `granted`. Then the service connects to the
+   phone.
+6. Each request has a `request_id`. Its reply has the same
+   `request_id`. `frame`, `interrupted`, and an `ended` that no request
+   caused have `request_id` 0.
+7. The service sends each packet of the phone as `frame`, from the
+   config packet of each phone session.
+8. When the phone session ends, the client gets `interrupted`. The
+   lease stays. The next frame is the config packet of the next phone
+   session.
+9. A gesture waits up to 30 s for the phone session. If no phone
+   session comes, the reply is `error`. The lease stays.
+10. The lease ends:
+    - on `release`, with reason `RELEASED`;
+    - on `ForceRelease`, with reason `FORCED`;
+    - when the buffer of 1024 packets of the client fills, with reason
+      `OVERFLOW`. The service does not skip packets, because the client
+      cannot decode the stream after a skip;
+    - when the service stops, with reason `STOPPED`;
+    - when the client closes the stream. The client gets no event.
+11. After `ended`, the service closes the stream.
+12. A bad request, for example an unknown key code, gives `error`. The
+    lease stays.
+13. The service does not limit where a gesture touches. The client
+    checks its danger areas.
 
 Gestures:
 
@@ -79,15 +113,3 @@ Gestures:
   code.
 - Coordinates are pixels of the video frame (2340x1080 on the phone of
   this project, with `--max-size 0`).
-
-## Subscription
-
-1. If `accept` is not empty and does not contain the codec of the
-   service, the stream ends with `FAILED_PRECONDITION`.
-2. The service first sends the cached config packet and each packet
-   since the last keyframe, with `replay` true. Then it sends each live
-   packet.
-3. If the subscriber does not read fast enough and its buffer of 1024
-   packets fills, the stream ends with `RESOURCE_EXHAUSTED`.
-4. When the phone session ends, the subscriber gets `interrupted`. The
-   next frame is the config packet of the new session.

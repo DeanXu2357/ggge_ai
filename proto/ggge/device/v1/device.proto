@@ -21,19 +21,18 @@ service DeviceService {
   // Administrator call: end the current lease now.
   rpc ForceRelease(ForceReleaseRequest) returns (ForceReleaseResponse);
 
-  // ---- Long connections ----
+  // ---- Long connection ----
 
-  // Subscription. Any client. The service pushes every packet it receives.
-  // A new subscriber first gets the cached config packet and every packet
-  // since the last keyframe, then the live packets.
-  rpc Subscribe(SubscribeRequest) returns (stream SubscribeEvent);
-
-  // Control lease. Opening the stream asks for the lease. Gestures are sent
-  // only on this stream. The service does not limit where a gesture touches:
-  // danger areas are the client's responsibility. The first event is
-  // LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
-  // The lease ends when the client releases, when the stream closes, when the
-  // phone session ends, or on ForceRelease.
+  // Control lease: one client at a time reads the stream and sends
+  // gestures. Opening the stream asks for the lease. The service connects
+  // to the phone only while a client holds the lease. The service does not
+  // limit where a gesture touches: danger areas are the client's
+  // responsibility. The first event is LeaseGranted, or the stream ends
+  // with FAILED_PRECONDITION and the holder. Then the stream carries the
+  // frames of the phone, from the first config packet of each phone
+  // session. The lease ends when the client releases, when the stream
+  // closes, when the client reads too slowly, on ForceRelease, or when the
+  // service stops.
   rpc Control(stream ControlRequest) returns (stream ControlEvent);
 }
 
@@ -49,7 +48,18 @@ message Status {
   LeaseHolder holder = 6;             // unset when nobody holds the lease
   string contract_version = 8;
   ClockOffset clock_offset = 9;
-  bool device_connected = 10;
+  reserved 10;
+  reserved "device_connected";
+  PhoneState phone_state = 11;
+}
+
+// The state of the connection between the service and the phone.
+enum PhoneState {
+  PHONE_STATE_UNSPECIFIED = 0;
+  PHONE_STATE_IDLE = 1;               // nobody holds the lease, so the service does not connect
+  PHONE_STATE_CONNECTING = 2;         // the first connect for the current lease
+  PHONE_STATE_CONNECTED = 3;
+  PHONE_STATE_RETRYING = 4;           // a connect failed or the phone session ended; the service tries again
 }
 
 // device time = host time + offset_ns.
@@ -109,22 +119,9 @@ message Frame {
   int64 host_receive_ns = 8;          // measured: arrival at the service
   bool keyframe = 9;
   bool config = 10;                   // codec config packet (SPS/PPS); carries no picture
-  bool replay = 11;                   // part of the catch-up for a new subscriber
+  reserved 11;
+  reserved "replay";
   bytes payload = 12;
-}
-
-// ---------- Subscription ----------
-
-message SubscribeRequest {
-  string client_name = 1;
-  repeated Codec accept = 2;          // the service refuses the stream if it cannot send one of these
-}
-
-message SubscribeEvent {
-  oneof event {
-    Frame frame = 1;
-    StreamInterrupted interrupted = 4;
-  }
 }
 
 message StreamInterrupted {
@@ -145,6 +142,7 @@ message ControlRequest {
 message OpenLease {
   string client_name = 1;
   uint32 client_pid = 2;
+  repeated Codec accept = 3;          // the service refuses the lease if it cannot send one of these; empty accepts each codec
 }
 
 message Release {}
@@ -184,6 +182,8 @@ message ControlEvent {
     GestureDone gesture_done = 4;
     LeaseEnded ended = 5;             // the service closes the stream after it
     RequestError error = 6;
+    Frame frame = 7;
+    StreamInterrupted interrupted = 8;
   }
 }
 
@@ -204,7 +204,10 @@ enum LeaseEndReason {
   LEASE_END_REASON_UNSPECIFIED = 0;
   LEASE_END_REASON_RELEASED = 1;
   LEASE_END_REASON_FORCED = 3;
-  LEASE_END_REASON_DEVICE_LOST = 4;
+  reserved 4;
+  reserved "LEASE_END_REASON_DEVICE_LOST";
+  LEASE_END_REASON_OVERFLOW = 5;      // the client did not read the frames fast enough
+  LEASE_END_REASON_STOPPED = 6;       // the service stops
 }
 
 message RequestError {

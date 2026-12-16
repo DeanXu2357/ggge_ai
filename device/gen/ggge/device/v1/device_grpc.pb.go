@@ -21,7 +21,6 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	DeviceService_GetStatus_FullMethodName    = "/ggge.device.v1.DeviceService/GetStatus"
 	DeviceService_ForceRelease_FullMethodName = "/ggge.device.v1.DeviceService/ForceRelease"
-	DeviceService_Subscribe_FullMethodName    = "/ggge.device.v1.DeviceService/Subscribe"
 	DeviceService_Control_FullMethodName      = "/ggge.device.v1.DeviceService/Control"
 )
 
@@ -32,16 +31,16 @@ type DeviceServiceClient interface {
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*Status, error)
 	// Administrator call: end the current lease now.
 	ForceRelease(ctx context.Context, in *ForceReleaseRequest, opts ...grpc.CallOption) (*ForceReleaseResponse, error)
-	// Subscription. Any client. The service pushes every packet it receives.
-	// A new subscriber first gets the cached config packet and every packet
-	// since the last keyframe, then the live packets.
-	Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEvent], error)
-	// Control lease. Opening the stream asks for the lease. Gestures are sent
-	// only on this stream. The service does not limit where a gesture touches:
-	// danger areas are the client's responsibility. The first event is
-	// LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
-	// The lease ends when the client releases, when the stream closes, when the
-	// phone session ends, or on ForceRelease.
+	// Control lease: one client at a time reads the stream and sends
+	// gestures. Opening the stream asks for the lease. The service connects
+	// to the phone only while a client holds the lease. The service does not
+	// limit where a gesture touches: danger areas are the client's
+	// responsibility. The first event is LeaseGranted, or the stream ends
+	// with FAILED_PRECONDITION and the holder. Then the stream carries the
+	// frames of the phone, from the first config packet of each phone
+	// session. The lease ends when the client releases, when the stream
+	// closes, when the client reads too slowly, on ForceRelease, or when the
+	// service stops.
 	Control(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ControlRequest, ControlEvent], error)
 }
 
@@ -73,28 +72,9 @@ func (c *deviceServiceClient) ForceRelease(ctx context.Context, in *ForceRelease
 	return out, nil
 }
 
-func (c *deviceServiceClient) Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SubscribeEvent], error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DeviceService_ServiceDesc.Streams[0], DeviceService_Subscribe_FullMethodName, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	x := &grpc.GenericClientStream[SubscribeRequest, SubscribeEvent]{ClientStream: stream}
-	if err := x.ClientStream.SendMsg(in); err != nil {
-		return nil, err
-	}
-	if err := x.ClientStream.CloseSend(); err != nil {
-		return nil, err
-	}
-	return x, nil
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DeviceService_SubscribeClient = grpc.ServerStreamingClient[SubscribeEvent]
-
 func (c *deviceServiceClient) Control(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ControlRequest, ControlEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &DeviceService_ServiceDesc.Streams[1], DeviceService_Control_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &DeviceService_ServiceDesc.Streams[0], DeviceService_Control_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -112,16 +92,16 @@ type DeviceServiceServer interface {
 	GetStatus(context.Context, *GetStatusRequest) (*Status, error)
 	// Administrator call: end the current lease now.
 	ForceRelease(context.Context, *ForceReleaseRequest) (*ForceReleaseResponse, error)
-	// Subscription. Any client. The service pushes every packet it receives.
-	// A new subscriber first gets the cached config packet and every packet
-	// since the last keyframe, then the live packets.
-	Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[SubscribeEvent]) error
-	// Control lease. Opening the stream asks for the lease. Gestures are sent
-	// only on this stream. The service does not limit where a gesture touches:
-	// danger areas are the client's responsibility. The first event is
-	// LeaseGranted, or the stream ends with FAILED_PRECONDITION and the holder.
-	// The lease ends when the client releases, when the stream closes, when the
-	// phone session ends, or on ForceRelease.
+	// Control lease: one client at a time reads the stream and sends
+	// gestures. Opening the stream asks for the lease. The service connects
+	// to the phone only while a client holds the lease. The service does not
+	// limit where a gesture touches: danger areas are the client's
+	// responsibility. The first event is LeaseGranted, or the stream ends
+	// with FAILED_PRECONDITION and the holder. Then the stream carries the
+	// frames of the phone, from the first config packet of each phone
+	// session. The lease ends when the client releases, when the stream
+	// closes, when the client reads too slowly, on ForceRelease, or when the
+	// service stops.
 	Control(grpc.BidiStreamingServer[ControlRequest, ControlEvent]) error
 	mustEmbedUnimplementedDeviceServiceServer()
 }
@@ -138,9 +118,6 @@ func (UnimplementedDeviceServiceServer) GetStatus(context.Context, *GetStatusReq
 }
 func (UnimplementedDeviceServiceServer) ForceRelease(context.Context, *ForceReleaseRequest) (*ForceReleaseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ForceRelease not implemented")
-}
-func (UnimplementedDeviceServiceServer) Subscribe(*SubscribeRequest, grpc.ServerStreamingServer[SubscribeEvent]) error {
-	return status.Error(codes.Unimplemented, "method Subscribe not implemented")
 }
 func (UnimplementedDeviceServiceServer) Control(grpc.BidiStreamingServer[ControlRequest, ControlEvent]) error {
 	return status.Error(codes.Unimplemented, "method Control not implemented")
@@ -202,17 +179,6 @@ func _DeviceService_ForceRelease_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
-func _DeviceService_Subscribe_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(SubscribeRequest)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(DeviceServiceServer).Subscribe(m, &grpc.GenericServerStream[SubscribeRequest, SubscribeEvent]{ServerStream: stream})
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type DeviceService_SubscribeServer = grpc.ServerStreamingServer[SubscribeEvent]
-
 func _DeviceService_Control_Handler(srv interface{}, stream grpc.ServerStream) error {
 	return srv.(DeviceServiceServer).Control(&grpc.GenericServerStream[ControlRequest, ControlEvent]{ServerStream: stream})
 }
@@ -237,11 +203,6 @@ var DeviceService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams: []grpc.StreamDesc{
-		{
-			StreamName:    "Subscribe",
-			Handler:       _DeviceService_Subscribe_Handler,
-			ServerStreams: true,
-		},
 		{
 			StreamName:    "Control",
 			Handler:       _DeviceService_Control_Handler,

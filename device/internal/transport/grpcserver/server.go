@@ -1,6 +1,6 @@
 // Package grpcserver serves the device service over gRPC. It maps the
-// messages of proto/ggge/device/v1/device.proto to the calls of core.Device
-// and keeps no rule of its own.
+// messages of proto/ggge/device/v1/device.proto to the calls of
+// core.PhoneSession and core.ControlSession and keeps no rule of its own.
 package grpcserver
 
 import (
@@ -15,75 +15,36 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 )
 
-const ContractVersion = "1"
+const ContractVersion = "2"
 
 type Server struct {
 	pb.UnimplementedDeviceServiceServer
-	d *core.Device
+	phone core.PhoneSession
 }
 
-func New(d *core.Device) *Server { return &Server{d: d} }
+func New(phone core.PhoneSession) *Server { return &Server{phone: phone} }
 
 func (s *Server) GetStatus(context.Context, *pb.GetStatusRequest) (*pb.Status, error) {
-	return statusPB(s.d.Status()), nil
+	return statusPB(s.phone.Status()), nil
 }
 
 func (s *Server) ForceRelease(_ context.Context, req *pb.ForceReleaseRequest) (*pb.ForceReleaseResponse, error) {
-	prev, ok := s.d.ForceRelease(req.GetReason())
+	prev, ok := s.phone.ForceRelease(req.GetReason())
 	if !ok {
 		return &pb.ForceReleaseResponse{}, nil
 	}
 	return &pb.ForceReleaseResponse{Released: true, Previous: holderPB(prev)}, nil
 }
 
-func (s *Server) Subscribe(req *pb.SubscribeRequest, srv pb.DeviceService_SubscribeServer) error {
-	accept := make([]string, 0, len(req.GetAccept()))
-	for _, c := range req.GetAccept() {
-		accept = append(accept, codecName(c))
-	}
-
-	sub, err := s.d.Subscribe(req.GetClientName(), accept)
-	if errors.Is(err, core.ErrCodecNotAccepted) {
-		return status.Errorf(codes.FailedPrecondition, "the service sends %s only", s.d.Status().Codec)
-	}
-	if err != nil {
-		return err
-	}
-	defer sub.Close()
-
-	for {
-		select {
-		case <-srv.Context().Done():
-			return nil
-		case <-sub.Done():
-			return subEndErr(sub)
-		default:
-		}
-		select {
-		case <-srv.Context().Done():
-			return nil
-		case <-sub.Done():
-			return subEndErr(sub)
-		case ev, ok := <-sub.Events():
-			if !ok {
-				return subEndErr(sub)
-			}
-			if err := srv.Send(eventPB(ev)); err != nil {
-				return err
-			}
-		}
-	}
+// inbound is one item from the receive goroutine of Control: a reply to a
+// gesture, or a request that the send loop answers.
+type inbound struct {
+	reply *pb.ControlEvent
+	req   *pb.ControlRequest
 }
 
-func subEndErr(sub core.Subscription) error {
-	if err := sub.Err(); err != nil {
-		return status.Error(codes.ResourceExhausted, err.Error())
-	}
-	return nil
-}
-
-// Control holds the control lease for one client. The stream is the lease:
-// when the stream closes, the lease ends.
+// Control holds the control session of one client. The stream is the
+// control session: when the stream closes, the control session ends.
 func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 	first, err := stream.Recv()
 	if err != nil {
@@ -94,14 +55,20 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 	if open == nil {
 		return status.Error(codes.InvalidArgument, "the first message must be open")
 	}
+	accept := make([]string, 0, len(open.GetAccept()))
+	for _, c := range open.GetAccept() {
+		accept = append(accept, codecName(c))
+	}
 
-	cs, err := s.d.Acquire(open.GetClientName(), open.GetClientPid())
+	cs, err := s.phone.Open(open.GetClientName(), open.GetClientPid(), accept)
 	var held *core.HeldError
 	switch {
-	case errors.Is(err, core.ErrPhoneNotConnected):
-		return status.Error(codes.Unavailable, err.Error())
+	case errors.Is(err, core.ErrCodecNotAccepted):
+		return status.Errorf(codes.FailedPrecondition, "the service sends %s only", s.phone.Status().Codec)
 	case errors.As(err, &held):
 		return status.Error(codes.FailedPrecondition, held.Error())
+	case errors.Is(err, core.ErrStopped):
+		return status.Error(codes.Unavailable, err.Error())
 	case err != nil:
 		return err
 	}
@@ -114,7 +81,10 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 		return err
 	}
 
-	requests := make(chan *pb.ControlRequest)
+	// The receive goroutine runs each gesture itself, so that a gesture
+	// that waits for the phone does not stop the frames. One channel keeps
+	// the order of the gesture replies and the later requests.
+	in := make(chan inbound)
 	recvErr := make(chan error, 1)
 	go func() {
 		for {
@@ -123,8 +93,16 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 				recvErr <- err
 				return
 			}
+			item := inbound{req: req}
+			if g := req.GetGesture(); g != nil {
+				item = inbound{reply: s.gesture(stream.Context(), cs, g)}
+				if item.reply == nil {
+					continue
+				}
+				item.reply.RequestId = req.GetRequestId()
+			}
 			select {
-			case requests <- req:
+			case in <- item:
 			case <-stream.Context().Done():
 				return
 			}
@@ -140,18 +118,29 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 		select {
 		case <-cs.Done():
 			return stream.Send(endedPB(0, cs.Reason()))
+		case ev, ok := <-cs.Events():
+			if !ok {
+				return stream.Send(endedPB(0, cs.Reason()))
+			}
+			if err := stream.Send(eventPB(ev)); err != nil {
+				return err
+			}
 		case err := <-recvErr:
 			if errors.Is(err, io.EOF) {
 				return nil
 			}
 			return err
-		case req := <-requests:
-			ev, done := s.control(stream.Context(), cs, req)
-			if ev != nil {
-				ev.RequestId = req.GetRequestId()
-				if err := stream.Send(ev); err != nil {
+		case item := <-in:
+			if item.reply != nil {
+				if err := stream.Send(item.reply); err != nil {
 					return err
 				}
+				continue
+			}
+			ev, done := answer(cs, item.req)
+			ev.RequestId = item.req.GetRequestId()
+			if err := stream.Send(ev); err != nil {
+				return err
 			}
 			if done {
 				return nil
@@ -160,24 +149,29 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 	}
 }
 
-// control answers one request. done is true when the stream must end.
-func (s *Server) control(ctx context.Context, cs core.ControlSession, req *pb.ControlRequest) (*pb.ControlEvent, bool) {
-	switch op := req.GetOp().(type) {
+// gesture runs one gesture. It gives no reply when the control session has
+// ended, because the send loop then sends LeaseEnded.
+func (s *Server) gesture(ctx context.Context, cs core.ControlSession, pg *pb.Gesture) *pb.ControlEvent {
+	g, err := gesture(pg)
+	if err != nil {
+		return requestError(err)
+	}
+	inj, err := cs.Gesture(ctx, g)
+	if errors.Is(err, core.ErrLeaseEnded) {
+		return nil
+	}
+	if err != nil {
+		return requestError(err)
+	}
+	return &pb.ControlEvent{Event: &pb.ControlEvent_GestureDone{GestureDone: &pb.GestureDone{HostSentNs: inj.SentNs, HostDoneNs: inj.DoneNs}}}
+}
+
+// answer answers one request that is not a gesture. done is true when the
+// stream must end.
+func answer(cs core.ControlSession, req *pb.ControlRequest) (*pb.ControlEvent, bool) {
+	switch req.GetOp().(type) {
 	case *pb.ControlRequest_Release:
 		return endedPB(0, cs.Release()), true
-	case *pb.ControlRequest_Gesture:
-		g, err := gesture(op.Gesture)
-		if err != nil {
-			return requestError(err), false
-		}
-		inj, err := cs.Gesture(ctx, g)
-		if errors.Is(err, core.ErrLeaseEnded) {
-			return nil, false
-		}
-		if err != nil {
-			return requestError(err), false
-		}
-		return &pb.ControlEvent{Event: &pb.ControlEvent_GestureDone{GestureDone: &pb.GestureDone{HostSentNs: inj.SentNs, HostDoneNs: inj.DoneNs}}}, false
 	case *pb.ControlRequest_Open:
 		return requestError(errors.New("the lease is already open")), false
 	}

@@ -215,6 +215,9 @@ func TestStartAndCloseCleanlyReapsServer(t *testing.T) {
 
 	require.NoError(t, s.start(context.Background(), "00000001"))
 	require.Equal(t, "h264", s.Codec())
+	w, h := s.Size()
+	require.Equal(t, uint32(2340), w, "start reads the first session header")
+	require.Equal(t, uint32(1080), h)
 
 	select {
 	case pkt, ok := <-s.Packets():
@@ -243,4 +246,36 @@ func TestStartAndCloseCleanlyReapsServer(t *testing.T) {
 			t.Fatal("timed out waiting for Packets channel to close")
 		}
 	}
+}
+
+func TestStartRefusesStreamWithoutSessionHeader(t *testing.T) {
+	ln, port := listenLocal(t)
+	stopConn := make(chan struct{})
+	t.Cleanup(func() { close(stopConn) })
+	go func() {
+		v, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer v.Close()
+		_, _ = v.Write([]byte{0})
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+
+		var b [16]byte
+		binary.BigEndian.PutUint32(b[:4], codecH264)
+		binary.BigEndian.PutUint64(b[4:12], flagConfig)
+		binary.BigEndian.PutUint32(b[12:16], 3)
+		_, _ = v.Write(b[:])
+		<-stopConn
+	}()
+
+	adbPath := writeFakeADB(t, "exec sleep 60")
+	s := newTestSession(t, adbPath, port, slog.New(slog.NewTextHandler(io.Discard, nil)), clock.NewFake(1_000_000_000))
+	err := s.start(context.Background(), "00000001")
+	require.ErrorContains(t, err, "not a session header")
+	require.NoError(t, s.Close())
 }

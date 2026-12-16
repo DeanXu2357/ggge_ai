@@ -16,26 +16,63 @@ const (
 	healthyLink = maxBackoff
 )
 
-// run connects to the phone again each time the link ends, until ctx ends.
-// It closes Events when it returns.
+// run holds a phone session for each control session in turn, until ctx
+// ends.
 func (ps *Session) run(ctx context.Context, connector link.Connector) {
-	defer close(ps.events)
-	retry := backoff{next: firstBackoff}
 	for {
-		l, ok := ps.connect(ctx, connector, &retry)
+		cs, ok := ps.waitOwner(ctx)
 		if !ok {
 			return
 		}
+		ps.hold(connector, cs)
+	}
+}
+
+// waitOwner is false when ctx ends before a control session opens.
+func (ps *Session) waitOwner(ctx context.Context) (*controlSession, bool) {
+	for {
+		ps.mu.Lock()
+		cs := ps.cur
+		ps.mu.Unlock()
+		if cs != nil {
+			return cs, true
+		}
+		select {
+		case <-ps.wake:
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
+}
+
+// hold connects to the phone for cs, and connects again each time the
+// phone session ends, until cs ends. Close ends cs, so hold needs no other
+// context.
+func (ps *Session) hold(connector link.Connector, cs *controlSession) {
+	ctx := cs.ctx
+	retry := backoff{next: firstBackoff}
+	for {
+		l, err := connector.Connect(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			ps.log.Warn("connect to the phone", "err", err, "retry_in", retry.next)
+			ps.setState(cs, core.PhoneRetrying)
+			if !retry.wait(ctx) {
+				return
+			}
+			continue
+		}
 
 		started := time.Now()
-		reason := ps.serve(ctx, l)
-
+		reason := ps.serve(ctx, cs, l)
 		if ctx.Err() != nil {
-			ps.log.Info("phone session stopped")
 			return
 		}
 		ps.log.Warn("phone session ended", "reason", reason)
-		ps.emit(ctx, core.PhoneEvent{Interrupted: reason})
+		ps.setState(cs, core.PhoneRetrying)
+		ps.interrupt(cs, reason)
 
 		if time.Since(started) >= healthyLink {
 			retry.reset()
@@ -45,35 +82,19 @@ func (ps *Session) run(ctx context.Context, connector link.Connector) {
 	}
 }
 
-// connect is false when ctx ends before a link comes.
-func (ps *Session) connect(ctx context.Context, connector link.Connector, retry *backoff) (link.Link, bool) {
-	for {
-		l, err := connector.Connect(ctx)
-		if err == nil {
-			return l, true
-		}
-		if ctx.Err() != nil {
-			return nil, false
-		}
-		ps.log.Warn("connect to the phone", "err", err, "retry_in", retry.next)
-		if !retry.wait(ctx) {
-			return nil, false
-		}
-	}
-}
-
-// serve sends the packets of l until l or ctx ends, and gives the cause of
-// the end.
-func (ps *Session) serve(ctx context.Context, l link.Link) string {
-	ps.log.Info("phone session started", "codec", l.Codec())
-	ps.setLink(l)
-	// Close the link when the service stops, so that the server on the
-	// phone ends and the adb forward is removed.
+// serve sends the packets of l to cs until l or cs ends, and gives the
+// cause of the end.
+func (ps *Session) serve(ctx context.Context, cs *controlSession, l link.Link) string {
+	// Close the link when cs ends, so that the server on the phone ends and
+	// the adb forward is removed.
 	stop := context.AfterFunc(ctx, func() { l.Close() })
 	defer stop()
-	for p := range l.Packets() {
-		if !ps.emit(ctx, core.PhoneEvent{Codec: l.Codec(), Packet: &p}) {
-			break
+	if ps.setLink(cs, l) {
+		ps.log.Info("phone session started", "codec", l.Codec())
+		for p := range l.Packets() {
+			if !ps.publish(cs, l.Codec(), p) {
+				break
+			}
 		}
 	}
 	ps.clearLink(l)
@@ -82,20 +103,6 @@ func (ps *Session) serve(ctx context.Context, l link.Link) string {
 		return err.Error()
 	}
 	return "the phone session ended"
-}
-
-func (ps *Session) emit(ctx context.Context, ev core.PhoneEvent) bool {
-	// select picks a random case when both are ready. Check ctx first, so
-	// that no event goes out after Close.
-	if ctx.Err() != nil {
-		return false
-	}
-	select {
-	case ps.events <- ev:
-		return true
-	case <-ctx.Done():
-		return false
-	}
 }
 
 type backoff struct{ next time.Duration }

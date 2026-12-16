@@ -3,6 +3,7 @@ package phonesession
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -17,284 +18,418 @@ import (
 	"github.com/DeanXu2357/ggge_ai/device/internal/link/linktest"
 )
 
-func newTestClock() *clock.Fake {
-	return clock.NewFake(1_000_000_000)
+type harness struct {
+	t     *testing.T
+	clock *clock.Fake
+	conn  *linktest.Connector
+	ps    *Session
 }
 
-func discardLog() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+// newHarness must run inside a synctest bubble.
+func newHarness(t *testing.T, buffer int, log *slog.Logger) *harness {
+	t.Helper()
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	c := clock.NewFake(1_000_000_000)
+	conn := linktest.NewConnector()
+	ps := New(conn, Config{
+		Serial: "TEST", Codec: "h264", BitRate: 8_000_000,
+		OffsetWindow: time.Minute, Buffer: buffer,
+	}, c, log)
+	t.Cleanup(ps.Close)
+	return &harness{t: t, clock: c, conn: conn, ps: ps}
 }
 
-func TestSessionAcquireStatusAndHeldError(t *testing.T) {
-	c := newTestClock()
-	l := linktest.NewLink(c)
-	ps := newSession(c, discardLog())
-
-	_, _, holder, connected := ps.Status()
-	require.False(t, connected)
-	require.Nil(t, holder)
-
-	_, err := ps.Acquire("agent", 42)
-	require.ErrorIs(t, err, core.ErrPhoneNotConnected)
-
-	ps.setLink(l)
-	w, h, holder, connected := ps.Status()
-	require.True(t, connected)
-	require.Equal(t, uint32(2340), w)
-	require.Equal(t, uint32(1080), h)
-	require.Nil(t, holder)
-
-	cs, err := ps.Acquire("agent", 42)
-	require.NoError(t, err)
-	defer cs.Close()
-
-	_, _, holder, connected = ps.Status()
-	require.True(t, connected)
-	require.NotNil(t, holder)
-	require.Equal(t, "agent", holder.Name)
-	require.Equal(t, uint32(42), holder.PID)
-	require.Equal(t, c.Now(), holder.SinceNs)
-
-	_, err = ps.Acquire("other", 43)
-	var held *core.HeldError
-	require.ErrorAs(t, err, &held)
-	require.ErrorIs(t, err, core.ErrLeaseHeld)
-	require.Equal(t, "agent", held.Holder.Name)
-	require.Equal(t, uint32(42), held.Holder.PID)
+func (h *harness) open(name string) core.ControlSession {
+	h.t.Helper()
+	cs, err := h.ps.Open(name, 42, nil)
+	require.NoError(h.t, err)
+	h.t.Cleanup(cs.Close)
+	return cs
 }
 
-func TestSessionGestureAndEndedError(t *testing.T) {
-	c := newTestClock()
-	l := linktest.NewLink(c)
-	ps := newSession(c, discardLog())
-	ps.setLink(l)
-
-	cs, err := ps.Acquire("agent", 42)
-	require.NoError(t, err)
-
-	inj, err := cs.Gesture(context.Background(), link.Tap{X: 10, Y: 20})
-	require.NoError(t, err)
-	require.Equal(t, c.Now(), inj.SentNs)
-	require.Equal(t, c.Now()+1000, inj.DoneNs)
-	require.Equal(t, []link.Gesture{link.Tap{X: 10, Y: 20}}, l.Gestures())
-
-	require.Equal(t, core.EndReleased, cs.Release())
-	_, err = cs.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
-	require.ErrorIs(t, err, core.ErrLeaseEnded)
+// connect gives the next phone session to the connector, and waits until
+// the session uses it.
+func (h *harness) connect() *linktest.Link {
+	l := linktest.NewLink(h.clock)
+	h.conn.Links <- l
+	synctest.Wait()
+	return l
 }
 
-func TestSessionCloseIsIdempotentAndDoesNotDisturbNextHolder(t *testing.T) {
-	c := newTestClock()
-	l := linktest.NewLink(c)
-	ps := newSession(c, discardLog())
-	ps.setLink(l)
-
-	cs1, err := ps.Acquire("first", 1)
-	require.NoError(t, err)
-	cs1.Close()
-	<-cs1.Done()
-	require.Equal(t, core.EndDisconnected, cs1.Reason())
-
-	cs2, err := ps.Acquire("second", 2)
-	require.NoError(t, err)
-	defer cs2.Close()
-
-	// Closing cs1 again must not touch cs2.
-	cs1.Close()
-	_, _, holder, connected := ps.Status()
-	require.True(t, connected)
-	require.NotNil(t, holder)
-	require.Equal(t, "second", holder.Name)
-}
-
-func TestSessionForceRelease(t *testing.T) {
-	c := newTestClock()
-	l := linktest.NewLink(c)
-	ps := newSession(c, discardLog())
-
-	_, ok := ps.ForceRelease()
-	require.False(t, ok)
-
-	ps.setLink(l)
-	_, ok = ps.ForceRelease()
-	require.False(t, ok)
-
-	cs, err := ps.Acquire("agent", 42)
-	require.NoError(t, err)
-	prev, ok := ps.ForceRelease()
-	require.True(t, ok)
-	require.Equal(t, "agent", prev.Name)
-
-	<-cs.Done()
-	require.Equal(t, core.EndForced, cs.Reason())
-	_, err = cs.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
-	require.ErrorIs(t, err, core.ErrLeaseEnded)
-
-	_, ok = ps.ForceRelease()
-	require.False(t, ok)
-}
-
-func TestEndReasonString(t *testing.T) {
-	require.Equal(t, "released", core.EndReleased.String())
-	require.Equal(t, "forced", core.EndForced.String())
-	require.Equal(t, "device_lost", core.EndDeviceLost.String())
-	require.Equal(t, "disconnected", core.EndDisconnected.String())
-	require.Equal(t, "unknown", core.EndReason(99).String())
-}
-
-func nextEvent(t *testing.T, ch <-chan core.PhoneEvent) core.PhoneEvent {
+func next(t *testing.T, cs core.ControlSession) core.Event {
 	t.Helper()
 	select {
-	case ev, ok := <-ch:
-		require.True(t, ok, "events channel closed unexpectedly")
+	case ev, ok := <-cs.Events():
+		require.True(t, ok, "the control session ended")
 		return ev
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for phone event")
-		return core.PhoneEvent{}
+		t.Fatal("no event")
+		return core.Event{}
 	}
 }
 
-func TestRunConnectsPublishesClearsAndReconnects(t *testing.T) {
+func ended(cs core.ControlSession) bool {
+	select {
+	case <-cs.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// gop sends a config packet, a keyframe and n P-frames. The PTS of the
+// pictures starts at 5 s on the phone clock.
+func gop(l *linktest.Link, c *clock.Fake, n int) {
+	l.Send(link.Packet{Config: true, Width: 2340, Height: 1080, ReceiveNs: c.Now(), Payload: []byte("cfg|")})
+	for i := 0; i <= n; i++ {
+		c.Advance(100 * time.Millisecond)
+		l.Send(link.Packet{
+			Key: i == 0, PTSMicros: 5_000_000 + int64(i)*100_000, Width: 2340, Height: 1080,
+			ReceiveNs: c.Now(), Payload: []byte{byte('a' + i), '|'},
+		})
+	}
+}
+
+func TestIdleServiceDoesNotConnect(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newTestClock()
-		lc := linktest.NewConnector()
-		ps := New(lc, c, discardLog())
-		t.Cleanup(ps.Close)
-
-		l1 := linktest.NewLink(c)
-		lc.Links <- l1
-		require.Eventually(t, func() bool {
-			_, _, _, connected := ps.Status()
-			return connected
-		}, time.Second, time.Millisecond)
-
-		cs1, err := ps.Acquire("agent1", 42)
-		require.NoError(t, err)
-
-		l1.Send(link.Packet{Config: true, Width: 2340, Height: 1080, ReceiveNs: c.Now(), Payload: []byte("cfg1")})
-		ev1 := nextEvent(t, ps.Events())
-		require.Equal(t, "h264", ev1.Codec)
-		require.NotNil(t, ev1.Packet)
-		require.Equal(t, []byte("cfg1"), ev1.Packet.Payload)
-
-		l1.End()
-		<-cs1.Done()
-		require.Equal(t, core.EndDeviceLost, cs1.Reason())
-		ev2 := nextEvent(t, ps.Events())
-		require.Nil(t, ev2.Packet)
-		require.Equal(t, linktest.ErrLost.Error(), ev2.Interrupted)
-		require.Eventually(t, func() bool {
-			_, _, _, connected := ps.Status()
-			return !connected
-		}, time.Second, time.Millisecond)
-
-		_, err = ps.Acquire("nobody", 1)
-		require.ErrorIs(t, err, core.ErrPhoneNotConnected)
-
-		l2 := linktest.NewLink(c)
-		lc.Links <- l2
-		require.Eventually(t, func() bool {
-			_, _, _, connected := ps.Status()
-			return connected
-		}, time.Second, time.Millisecond)
-
-		// Stale control session from l1 cannot inject into reconnected l2.
-		_, err = cs1.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
-		require.ErrorIs(t, err, core.ErrLeaseEnded)
-		require.Empty(t, l2.Gestures())
-
-		cs2, err := ps.Acquire("agent2", 43)
-		require.NoError(t, err)
-		defer cs2.Close()
-		_, err = cs2.Gesture(context.Background(), link.Tap{X: 50, Y: 60})
-		require.NoError(t, err)
-		require.Equal(t, []link.Gesture{link.Tap{X: 50, Y: 60}}, l2.Gestures())
-
-		ps.Close()
-		ps.Close()
-		_, ok := <-ps.Events()
-		require.False(t, ok, "Events channel must close when Close returns")
+		h := newHarness(t, 64, nil)
+		synctest.Wait()
+		st := h.ps.Status()
+		require.Equal(t, "TEST", st.Serial)
+		require.Equal(t, core.PhoneIdle, st.State)
+		require.Nil(t, st.Holder)
+		require.Zero(t, h.conn.Calls())
 	})
 }
 
-func TestRunInterruptsBeforePacketsOfNextLink(t *testing.T) {
+func TestOpenConnectsAndStreamsFromConfig(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := newTestClock()
-		lc := linktest.NewConnector()
-		ps := New(lc, c, discardLog())
-		defer ps.Close()
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		synctest.Wait()
+		require.Equal(t, 1, h.conn.Calls())
+		st := h.ps.Status()
+		require.Equal(t, core.PhoneConnecting, st.State)
+		require.Equal(t, "agent", st.Holder.Name)
+		require.Equal(t, uint32(42), st.Holder.PID)
+		require.Equal(t, h.clock.Now(), st.Holder.SinceNs)
 
-		l1 := linktest.NewLink(c)
-		lc.Links <- l1
+		l := h.connect()
+		st = h.ps.Status()
+		require.Equal(t, core.PhoneConnected, st.State)
+		require.Equal(t, uint32(2340), st.Width, "the size comes from the phone session")
+
+		gop(l, h.clock, 1)
+		for i, want := range []struct{ config, key bool }{{true, false}, {false, true}, {false, false}} {
+			f := next(t, cs).Frame
+			require.Equal(t, uint64(i+1), f.N)
+			require.Equal(t, "h264", f.Codec)
+			require.Equal(t, want.config, f.Packet.Config, "frame %d", i)
+			require.Equal(t, want.key, f.Packet.Key, "frame %d", i)
+		}
+		h.clock.Advance(100 * time.Millisecond)
+		l.Send(link.Packet{PTSMicros: 5_200_000, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("c|")})
+		f := next(t, cs).Frame
+		require.Equal(t, uint64(4), f.N)
+		require.Equal(t, int64(5_200_000_000), f.DeviceCaptureNs)
+		// Each packet arrived with the same latency, so the derived capture
+		// time is the receive time.
+		require.Equal(t, h.clock.Now(), f.HostCaptureNs)
+		require.NotZero(t, h.ps.Status().Offset.UpdatedNs)
+	})
+}
+
+func TestSecondClientIsRefusedAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		h.open("agent")
+		_, err := h.ps.Open("test script", 43, nil)
+		var held *core.HeldError
+		require.ErrorAs(t, err, &held)
+		require.ErrorIs(t, err, core.ErrLeaseHeld)
+		require.Equal(t, "agent", held.Holder.Name)
+		require.Equal(t, uint32(42), held.Holder.PID)
+	})
+}
+
+func TestOpenRefusesUnacceptedCodec(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		_, err := h.ps.Open("x", 1, []string{"h265"})
+		require.ErrorIs(t, err, core.ErrCodecNotAccepted)
+		require.Nil(t, h.ps.Status().Holder)
+
+		cs, err := h.ps.Open("x", 1, []string{"h265", "h264"})
+		require.NoError(t, err)
+		cs.Close()
+	})
+}
+
+func TestGestureWaitsForThePhone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		type result struct {
+			inj link.Injected
+			err error
+		}
+		res := make(chan result, 1)
+		go func() {
+			inj, err := cs.Gesture(context.Background(), link.Tap{X: 100, Y: 200})
+			res <- result{inj, err}
+		}()
+		synctest.Wait()
+		require.Empty(t, res)
+
+		l := h.connect()
+		r := <-res
+		require.NoError(t, r.err)
+		require.Equal(t, h.clock.Now(), r.inj.SentNs)
+		require.Equal(t, h.clock.Now()+1000, r.inj.DoneNs)
+		require.Equal(t, []link.Gesture{link.Tap{X: 100, Y: 200}}, l.Gestures())
+	})
+}
+
+func TestGestureFailsWhenNoPhoneComes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		start := time.Now()
+		_, err := cs.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
+		require.ErrorIs(t, err, core.ErrPhoneNotConnected)
+		require.Equal(t, gestureTimeout, time.Since(start))
+		require.False(t, ended(cs), "the control session stays")
+	})
+}
+
+func TestEndOfControlSessionClosesThePhoneSession(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(*Session, core.ControlSession)
+		want core.EndReason
+	}{
+		{"release", func(_ *Session, cs core.ControlSession) { cs.Release() }, core.EndReleased},
+		{"close", func(_ *Session, cs core.ControlSession) { cs.Close() }, core.EndDisconnected},
+		{"force", func(ps *Session, _ core.ControlSession) { ps.ForceRelease("stuck") }, core.EndForced},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t, 64, nil)
+				cs := h.open("agent")
+				l := h.connect()
+
+				tc.end(h.ps, cs)
+				require.Equal(t, tc.want, cs.Reason())
+				_, err := cs.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
+				require.ErrorIs(t, err, core.ErrLeaseEnded)
+				_, ok := <-cs.Events()
+				require.False(t, ok, "Events closes when the control session ends")
+
+				synctest.Wait()
+				require.True(t, l.Closed())
+				st := h.ps.Status()
+				require.Equal(t, core.PhoneIdle, st.State)
+				require.Nil(t, st.Holder)
+				require.Zero(t, st.Width)
+				require.Empty(t, l.Gestures())
+			})
+		})
+	}
+}
+
+func TestCloseIsIdempotentAndDoesNotDisturbNextHolder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs1 := h.open("first")
+		cs1.Close()
+		require.Equal(t, core.EndDisconnected, cs1.Reason())
+
+		h.open("second")
+		cs1.Close()
+		require.Equal(t, core.EndDisconnected, cs1.Release(), "the first cause stays")
+		require.Equal(t, "second", h.ps.Status().Holder.Name)
+	})
+}
+
+func TestForceReleaseWithoutHolder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		_, ok := h.ps.ForceRelease("")
+		require.False(t, ok)
+
+		h.open("agent")
+		prev, ok := h.ps.ForceRelease("stuck")
+		require.True(t, ok)
+		require.Equal(t, "agent", prev.Name)
+
+		_, ok = h.ps.ForceRelease("")
+		require.False(t, ok)
+	})
+}
+
+func TestNextClientGetsANewPhoneSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs1 := h.open("first")
+		l1 := h.connect()
+		gop(l1, h.clock, 1)
+		for range 3 {
+			next(t, cs1)
+		}
+		cs1.Release()
+
+		cs2 := h.open("second")
+		synctest.Wait()
+		require.True(t, l1.Closed(), "the old phone session closes before the next connect")
+		require.Equal(t, 2, h.conn.Calls())
+		require.Equal(t, core.PhoneConnecting, h.ps.Status().State)
+
+		l2 := h.connect()
+		gop(l2, h.clock, 0)
+		f := next(t, cs2).Frame
+		require.True(t, f.Packet.Config, "the stream starts at a config packet")
+		require.Equal(t, uint64(4), f.N, "numbers continue")
+
+		_, err := cs2.Gesture(context.Background(), link.Tap{X: 5, Y: 6})
+		require.NoError(t, err)
+		require.Equal(t, []link.Gesture{link.Tap{X: 5, Y: 6}}, l2.Gestures())
+		require.Empty(t, l1.Gestures())
+	})
+}
+
+func TestPhoneLostKeepsControlSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		l1 := h.connect()
+		gop(l1, h.clock, 0)
+		next(t, cs)
+		next(t, cs)
+
 		l1.End()
-		l2 := linktest.NewLink(c)
-		lc.Links <- l2
-		l2.Send(link.Packet{Config: true, Payload: []byte("cfg2")})
+		require.Equal(t, linktest.ErrLost.Error(), next(t, cs).Interrupted)
+		require.False(t, ended(cs))
+		st := h.ps.Status()
+		require.Equal(t, core.PhoneRetrying, st.State)
+		require.Zero(t, st.Offset.UpdatedNs, "the offset estimate restarts")
 
-		require.Equal(t, linktest.ErrLost.Error(), nextEvent(t, ps.Events()).Interrupted)
-		require.Equal(t, []byte("cfg2"), nextEvent(t, ps.Events()).Packet.Payload)
+		l2 := h.connect()
+		require.Equal(t, core.PhoneConnected, h.ps.Status().State)
+		gop(l2, h.clock, 0)
+		f := next(t, cs).Frame
+		require.True(t, f.Packet.Config)
+		require.Equal(t, uint64(3), f.N, "numbers continue after a new phone session")
+
+		_, err := cs.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
+		require.NoError(t, err)
+		require.Equal(t, []link.Gesture{link.Tap{X: 1, Y: 1}}, l2.Gestures())
+	})
+}
+
+func TestConnectFailureRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		h.conn.Errs <- errors.New("no device")
+		synctest.Wait()
+		require.Equal(t, core.PhoneRetrying, h.ps.Status().State)
+		require.False(t, ended(cs))
+
+		start := time.Now()
+		h.connect()
+		require.Equal(t, firstBackoff, time.Since(start))
+		require.Equal(t, core.PhoneConnected, h.ps.Status().State)
+	})
+}
+
+func TestSlowClientEndsWithOverflow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 4, nil)
+		cs := h.open("slow")
+		l := h.connect()
+		// The client reads nothing, so the fifth packet finds the buffer
+		// full.
+		gop(l, h.clock, 3)
+		require.Equal(t, core.EndOverflow, cs.Reason())
+		synctest.Wait()
+		require.True(t, l.Closed())
+		require.Nil(t, h.ps.Status().Holder)
 	})
 }
 
 // endAndReconnect ends l, then gives the next link to Connect. It returns
 // the next link and the time from the end of l to the next Connect.
-func endAndReconnect(t *testing.T, ps *Session, lc *linktest.Connector, l *linktest.Link) (*linktest.Link, time.Duration) {
+func endAndReconnect(t *testing.T, h *harness, cs core.ControlSession, l *linktest.Link) (*linktest.Link, time.Duration) {
 	t.Helper()
 	l.End()
-	require.NotEmpty(t, nextEvent(t, ps.Events()).Interrupted)
+	require.NotEmpty(t, next(t, cs).Interrupted)
 	ended := time.Now()
-	next := linktest.NewLink(newTestClock())
-	lc.Links <- next
+	next := h.connect()
 	return next, time.Since(ended)
 }
 
 func TestRunWaitsLongerAfterEachShortLink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		lc := linktest.NewConnector()
-		ps := New(lc, newTestClock(), discardLog())
-		defer ps.Close()
-		l := linktest.NewLink(newTestClock())
-		lc.Links <- l
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		l := h.connect()
 
-		l, delay := endAndReconnect(t, ps, lc, l)
+		l, delay := endAndReconnect(t, h, cs, l)
 		require.Equal(t, firstBackoff, delay)
-		l, delay = endAndReconnect(t, ps, lc, l)
+		l, delay = endAndReconnect(t, h, cs, l)
 		require.Equal(t, 2*firstBackoff, delay)
-		_, delay = endAndReconnect(t, ps, lc, l)
+		_, delay = endAndReconnect(t, h, cs, l)
 		require.Equal(t, 4*firstBackoff, delay)
 	})
 }
 
 func TestRunReconnectsAtOnceAfterHealthyLink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		lc := linktest.NewConnector()
-		ps := New(lc, newTestClock(), discardLog())
-		defer ps.Close()
-		l := linktest.NewLink(newTestClock())
-		lc.Links <- l
-		l, delay := endAndReconnect(t, ps, lc, l)
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		l := h.connect()
+		l, delay := endAndReconnect(t, h, cs, l)
 		require.Equal(t, firstBackoff, delay)
 
 		time.Sleep(healthyLink)
-		l, delay = endAndReconnect(t, ps, lc, l)
+		l, delay = endAndReconnect(t, h, cs, l)
 		require.Zero(t, delay)
-		_, delay = endAndReconnect(t, ps, lc, l)
+		_, delay = endAndReconnect(t, h, cs, l)
 		require.Equal(t, firstBackoff, delay, "a healthy link resets the delay")
+	})
+}
+
+func TestCloseStopsControlSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, 64, nil)
+		cs := h.open("agent")
+		l := h.connect()
+
+		h.ps.Close()
+		h.ps.Close()
+		require.Equal(t, core.EndStopped, cs.Reason())
+		require.True(t, l.Closed())
+		_, err := h.ps.Open("late", 1, nil)
+		require.ErrorIs(t, err, core.ErrStopped)
 	})
 }
 
 func TestCloseSendsNoInterruption(t *testing.T) {
 	// Close and the last event race, so one run can pass by chance.
 	for range 50 {
-		c := newTestClock()
+		c := clock.NewFake(1_000_000_000)
 		lc := linktest.NewConnector()
-		ps := New(lc, c, discardLog())
+		ps := New(lc, Config{Codec: "h264", Buffer: 64, OffsetWindow: time.Minute}, c, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		cs, err := ps.Open("agent", 1, nil)
+		require.NoError(t, err)
 		l := linktest.NewLink(c)
 		lc.Links <- l
 		l.Send(link.Packet{Config: true, Payload: []byte("cfg")})
 
 		ps.Close()
-		for ev := range ps.Events() {
+		for ev := range cs.Events() {
 			require.Empty(t, ev.Interrupted)
 		}
 	}
@@ -310,16 +445,15 @@ func TestCloseLogsNoWarning(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				c := newTestClock()
-				lc := linktest.NewConnector()
 				var buf bytes.Buffer
-				ps := New(lc, c, slog.New(slog.NewTextHandler(&buf, nil)))
+				h := newHarness(t, 64, slog.New(slog.NewTextHandler(&buf, nil)))
+				h.open("agent")
 				if tc.connected {
-					lc.Links <- linktest.NewLink(c)
+					h.connect()
 				}
 				synctest.Wait()
 
-				ps.Close()
+				h.ps.Close()
 				require.NotContains(t, buf.String(), "level=WARN")
 			})
 		})
