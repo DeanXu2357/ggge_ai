@@ -13,8 +13,8 @@ import (
 
 var (
 	ErrCodecNotAccepted  = errors.New("the client does not accept the codec of the stream")
-	ErrLeaseHeld         = errors.New("a different client holds the lease")
-	ErrLeaseEnded        = errors.New("the lease has ended")
+	ErrControlHeld       = errors.New("a different client holds the control session")
+	ErrControlEnded      = errors.New("the control session has ended")
 	ErrPhoneNotConnected = errors.New("the phone is not connected")
 	ErrStopped           = errors.New("the service stops")
 )
@@ -39,7 +39,7 @@ type ControlSession interface {
 	// session. It is closed when the control session ends.
 	Events() <-chan Event
 	// Gesture waits for the phone, injects g and gives the service times
-	// around the injection. It returns ErrLeaseEnded when the control
+	// around the injection. It returns ErrControlEnded when the control
 	// session has ended, and ErrPhoneNotConnected when no phone session
 	// comes in time.
 	Gesture(ctx context.Context, g link.Gesture) (link.Injected, error)
@@ -97,16 +97,16 @@ type Holder struct {
 }
 
 // HeldError refuses Open because a different client holds the control
-// session. It matches ErrLeaseHeld.
+// session. It matches ErrControlHeld.
 type HeldError struct {
 	Holder Holder
 }
 
 func (e *HeldError) Error() string {
-	return fmt.Sprintf("the lease is held by %q (pid %d)", e.Holder.Name, e.Holder.PID)
+	return fmt.Sprintf("the control session is held by %q (pid %d)", e.Holder.Name, e.Holder.PID)
 }
 
-func (e *HeldError) Unwrap() error { return ErrLeaseHeld }
+func (e *HeldError) Unwrap() error { return ErrControlHeld }
 
 type EndReason int
 

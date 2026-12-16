@@ -29,18 +29,18 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type DeviceServiceClient interface {
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*Status, error)
-	// Administrator call: end the current lease now.
+	// Administrator call: end the current control session now.
 	ForceRelease(ctx context.Context, in *ForceReleaseRequest, opts ...grpc.CallOption) (*ForceReleaseResponse, error)
-	// Control lease: one client at a time reads the stream and sends
-	// gestures. Opening the stream asks for the lease. The service connects
-	// to the phone only while a client holds the lease. The service does not
-	// limit where a gesture touches: danger areas are the client's
-	// responsibility. The first event is LeaseGranted, or the stream ends
-	// with FAILED_PRECONDITION and the holder. Then the stream carries the
-	// frames of the phone, from the first config packet of each phone
-	// session. The lease ends when the client releases, when the stream
-	// closes, when the client reads too slowly, on ForceRelease, or when the
-	// service stops.
+	// Control session: one client at a time reads the stream and sends
+	// gestures. Opening the stream asks for the control session. The service
+	// connects to the phone only while a control session is open. The
+	// service does not limit where a gesture touches: danger areas are the
+	// client's responsibility. The first event is ControlGranted, or the
+	// stream ends with FAILED_PRECONDITION and the holder. Then the stream
+	// carries the frames of the phone, from the first config packet of each
+	// phone session. The control session ends when the client releases,
+	// when the stream closes, when the client reads too slowly, on
+	// ForceRelease, or when the service stops.
 	Control(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ControlRequest, ControlEvent], error)
 }
 
@@ -90,18 +90,18 @@ type DeviceService_ControlClient = grpc.BidiStreamingClient[ControlRequest, Cont
 // for forward compatibility.
 type DeviceServiceServer interface {
 	GetStatus(context.Context, *GetStatusRequest) (*Status, error)
-	// Administrator call: end the current lease now.
+	// Administrator call: end the current control session now.
 	ForceRelease(context.Context, *ForceReleaseRequest) (*ForceReleaseResponse, error)
-	// Control lease: one client at a time reads the stream and sends
-	// gestures. Opening the stream asks for the lease. The service connects
-	// to the phone only while a client holds the lease. The service does not
-	// limit where a gesture touches: danger areas are the client's
-	// responsibility. The first event is LeaseGranted, or the stream ends
-	// with FAILED_PRECONDITION and the holder. Then the stream carries the
-	// frames of the phone, from the first config packet of each phone
-	// session. The lease ends when the client releases, when the stream
-	// closes, when the client reads too slowly, on ForceRelease, or when the
-	// service stops.
+	// Control session: one client at a time reads the stream and sends
+	// gestures. Opening the stream asks for the control session. The service
+	// connects to the phone only while a control session is open. The
+	// service does not limit where a gesture touches: danger areas are the
+	// client's responsibility. The first event is ControlGranted, or the
+	// stream ends with FAILED_PRECONDITION and the holder. Then the stream
+	// carries the frames of the phone, from the first config packet of each
+	// phone session. The control session ends when the client releases,
+	// when the stream closes, when the client reads too slowly, on
+	// ForceRelease, or when the service stops.
 	Control(grpc.BidiStreamingServer[ControlRequest, ControlEvent]) error
 	mustEmbedUnimplementedDeviceServiceServer()
 }

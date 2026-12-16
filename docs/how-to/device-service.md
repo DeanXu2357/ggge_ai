@@ -62,7 +62,7 @@ client of the agent and of the scripts.
 ## Install as a system service
 
 The service starts at boot and starts again after a failure. The
-service connects to the phone only while a client holds the lease.
+service connects to the phone only while a control session is open.
 While the phone is not connected, the service tries again with a delay
 up to 30 s.
 

@@ -76,7 +76,7 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 
 	if err := stream.Send(&pb.ControlEvent{
 		RequestId: first.GetRequestId(),
-		Event:     &pb.ControlEvent_Granted{Granted: &pb.LeaseGranted{}},
+		Event:     &pb.ControlEvent_Granted{Granted: &pb.ControlGranted{}},
 	}); err != nil {
 		return err
 	}
@@ -150,14 +150,14 @@ func (s *Server) Control(stream pb.DeviceService_ControlServer) error {
 }
 
 // gesture runs one gesture. It gives no reply when the control session has
-// ended, because the send loop then sends LeaseEnded.
+// ended, because the send loop then sends ControlEnded.
 func (s *Server) gesture(ctx context.Context, cs core.ControlSession, pg *pb.Gesture) *pb.ControlEvent {
 	g, err := gesture(pg)
 	if err != nil {
 		return requestError(err)
 	}
 	inj, err := cs.Gesture(ctx, g)
-	if errors.Is(err, core.ErrLeaseEnded) {
+	if errors.Is(err, core.ErrControlEnded) {
 		return nil
 	}
 	if err != nil {
@@ -173,7 +173,7 @@ func answer(cs core.ControlSession, req *pb.ControlRequest) (*pb.ControlEvent, b
 	case *pb.ControlRequest_Release:
 		return endedPB(0, cs.Release()), true
 	case *pb.ControlRequest_Open:
-		return requestError(errors.New("the lease is already open")), false
+		return requestError(errors.New("the control session is already open")), false
 	}
 	return requestError(errors.New("empty request")), false
 }

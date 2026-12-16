@@ -148,7 +148,7 @@ func TestSecondClientIsRefusedAtOnce(t *testing.T) {
 		_, err := h.ps.Open("test script", 43, nil)
 		var held *core.HeldError
 		require.ErrorAs(t, err, &held)
-		require.ErrorIs(t, err, core.ErrLeaseHeld)
+		require.ErrorIs(t, err, core.ErrControlHeld)
 		require.Equal(t, "agent", held.Holder.Name)
 		require.Equal(t, uint32(42), held.Holder.PID)
 	})
@@ -223,7 +223,7 @@ func TestEndOfControlSessionClosesThePhoneSession(t *testing.T) {
 				tc.end(h.ps, cs)
 				require.Equal(t, tc.want, cs.Reason())
 				_, err := cs.Gesture(context.Background(), link.Tap{X: 1, Y: 1})
-				require.ErrorIs(t, err, core.ErrLeaseEnded)
+				require.ErrorIs(t, err, core.ErrControlEnded)
 				_, ok := <-cs.Events()
 				require.False(t, ok, "Events closes when the control session ends")
 

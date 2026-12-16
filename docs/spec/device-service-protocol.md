@@ -15,12 +15,13 @@ the `.proto` file cannot show.
   gestures on its control socket. `--gesture=adb` sends the gestures
   with `adb shell input` instead.
 - The service does not decode the stream. The client decodes it.
-- The service connects to the phone only while a client holds the
-  lease. When the lease ends, the service closes the phone session.
-- Each lease gets a new phone session. Thus the stream of each lease
-  starts with a config packet and a keyframe. The service keeps no
+- The service connects to the phone only while a control session is
+  open. When the control session ends, the service closes the phone
+  session.
+- Each control session gets a new phone session. Thus the stream of
+  each control session starts with a config packet and a keyframe. The service keeps no
   packet for a later client.
-- When the phone session ends while a client holds the lease, the
+- When the phone session ends while a control session is open, the
   service connects again. The delay starts at 1 s and doubles up to
   30 s. A phone session of 30 s or more sets the delay to 1 s again.
 
@@ -47,11 +48,11 @@ the `.proto` file cannot show.
 
 ## Calls
 
-| Call | Kind | Lease needed |
+| Call | Kind | Control session needed |
 |---|---|---|
 | `GetStatus` | unary | no |
 | `ForceRelease` | unary | no |
-| `Control` | two-way stream | the stream is the lease |
+| `Control` | two-way stream | the stream is the control session |
 
 ## Phone state
 
@@ -60,22 +61,22 @@ the service and the phone:
 
 | Value | Meaning |
 |---|---|
-| `IDLE` | No client holds the lease. The service does not connect. |
-| `CONNECTING` | The first connect for the current lease. |
+| `IDLE` | No control session is open. The service does not connect. |
+| `CONNECTING` | The first connect for the current control session. |
 | `CONNECTED` | The phone session runs. |
 | `RETRYING` | A connect failed or the phone session ended. The service connects again after the delay. |
 
 `screen_width` and `screen_height` are 0 when the phone session does
 not run.
 
-## Control lease
+## Control session
 
 1. The first message on `Control` must be `open`. To open the stream is
-   to ask for the lease.
+   to ask for the control session.
 2. If `accept` is not empty and does not contain the codec of the
    service, the stream ends with `FAILED_PRECONDITION`.
-3. If a different client holds the lease, the stream ends at once with
-   `FAILED_PRECONDITION`. The message gives the holder.
+3. If a different client holds the control session, the stream ends at
+   once with `FAILED_PRECONDITION`. The message gives the holder.
 4. If the service stops, the stream ends with `UNAVAILABLE`.
 5. The first event is `granted`. Then the service connects to the
    phone.
@@ -85,11 +86,11 @@ not run.
 7. The service sends each packet of the phone as `frame`, from the
    config packet of each phone session.
 8. When the phone session ends, the client gets `interrupted`. The
-   lease stays. The next frame is the config packet of the next phone
-   session.
+   control session stays. The next frame is the config packet of the
+   next phone session.
 9. A gesture waits up to 30 s for the phone session. If no phone
-   session comes, the reply is `error`. The lease stays.
-10. The lease ends:
+   session comes, the reply is `error`. The control session stays.
+10. The control session ends:
     - on `release`, with reason `RELEASED`;
     - on `ForceRelease`, with reason `FORCED`;
     - when the buffer of 1024 packets of the client fills, with reason
@@ -99,7 +100,7 @@ not run.
     - when the client closes the stream. The client gets no event.
 11. After `ended`, the service closes the stream.
 12. A bad request, for example an unknown key code, gives `error`. The
-    lease stays.
+    control session stays.
 13. The service does not limit where a gesture touches. The client
     checks its danger areas.
 

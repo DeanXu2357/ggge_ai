@@ -149,7 +149,7 @@ func (ps *Session) Open(client string, pid uint32, accept []string) (core.Contro
 	case ps.wake <- struct{}{}:
 	default:
 	}
-	ps.log.Info("lease granted", "holder", client, "pid", pid)
+	ps.log.Info("control session opened", "holder", client, "pid", pid)
 	return cs, nil
 }
 
@@ -161,7 +161,7 @@ func (ps *Session) ForceRelease(reason string) (core.Holder, bool) {
 	if !ended {
 		return core.Holder{}, false
 	}
-	ps.log.Info("lease forced", "holder", cs.holder.Name, "pid", cs.holder.PID, "reason", reason)
+	ps.log.Info("control session forced", "holder", cs.holder.Name, "pid", cs.holder.PID, "reason", reason)
 	return cs.holder, true
 }
 
@@ -180,7 +180,7 @@ func (ps *Session) endLocked(cs *controlSession, reason core.EndReason) bool {
 	close(cs.events)
 	close(cs.done)
 	cs.cancel()
-	ps.log.Info("lease ended", "holder", cs.holder.Name, "pid", cs.holder.PID, "reason", reason)
+	ps.log.Info("control session ended", "holder", cs.holder.Name, "pid", cs.holder.PID, "reason", reason)
 	return true
 }
 
@@ -237,7 +237,7 @@ func (ps *Session) waitLink(ctx context.Context, cs *controlSession) (link.Link,
 		select {
 		case <-up:
 		case <-cs.done:
-			return nil, core.ErrLeaseEnded
+			return nil, core.ErrControlEnded
 		case <-ctx.Done():
 			return nil, fmt.Errorf("%w: %w", core.ErrPhoneNotConnected, ctx.Err())
 		}
@@ -309,7 +309,7 @@ func (cs *controlSession) Reason() core.EndReason {
 
 func (cs *controlSession) Gesture(ctx context.Context, g link.Gesture) (link.Injected, error) {
 	if cs.ended() {
-		return link.Injected{}, core.ErrLeaseEnded
+		return link.Injected{}, core.ErrControlEnded
 	}
 	gctx, cancel := context.WithTimeout(ctx, gestureTimeout)
 	defer cancel()
@@ -318,7 +318,7 @@ func (cs *controlSession) Gesture(ctx context.Context, g link.Gesture) (link.Inj
 		return link.Injected{}, err
 	}
 	if cs.ended() {
-		return link.Injected{}, core.ErrLeaseEnded
+		return link.Injected{}, core.ErrControlEnded
 	}
 	return l.Inject(gctx, g)
 }

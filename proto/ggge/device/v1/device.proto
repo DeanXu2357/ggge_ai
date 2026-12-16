@@ -14,25 +14,25 @@ option go_package = "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1;dev
 // the next number. Numbers do not restart while the service runs.
 
 service DeviceService {
-  // ---- Short calls: any client, no lease needed ----
+  // ---- Short calls: any client, no control session needed ----
 
   rpc GetStatus(GetStatusRequest) returns (Status);
 
-  // Administrator call: end the current lease now.
+  // Administrator call: end the current control session now.
   rpc ForceRelease(ForceReleaseRequest) returns (ForceReleaseResponse);
 
   // ---- Long connection ----
 
-  // Control lease: one client at a time reads the stream and sends
-  // gestures. Opening the stream asks for the lease. The service connects
-  // to the phone only while a client holds the lease. The service does not
-  // limit where a gesture touches: danger areas are the client's
-  // responsibility. The first event is LeaseGranted, or the stream ends
-  // with FAILED_PRECONDITION and the holder. Then the stream carries the
-  // frames of the phone, from the first config packet of each phone
-  // session. The lease ends when the client releases, when the stream
-  // closes, when the client reads too slowly, on ForceRelease, or when the
-  // service stops.
+  // Control session: one client at a time reads the stream and sends
+  // gestures. Opening the stream asks for the control session. The service
+  // connects to the phone only while a control session is open. The
+  // service does not limit where a gesture touches: danger areas are the
+  // client's responsibility. The first event is ControlGranted, or the
+  // stream ends with FAILED_PRECONDITION and the holder. Then the stream
+  // carries the frames of the phone, from the first config packet of each
+  // phone session. The control session ends when the client releases,
+  // when the stream closes, when the client reads too slowly, on
+  // ForceRelease, or when the service stops.
   rpc Control(stream ControlRequest) returns (stream ControlEvent);
 }
 
@@ -45,7 +45,7 @@ message Status {
   uint32 screen_width = 2;
   uint32 screen_height = 3;
   StreamConfig stream = 4;
-  LeaseHolder holder = 6;             // unset when nobody holds the lease
+  Holder holder = 6;                  // unset when no control session is open
   string contract_version = 8;
   ClockOffset clock_offset = 9;
   reserved 10;
@@ -56,8 +56,8 @@ message Status {
 // The state of the connection between the service and the phone.
 enum PhoneState {
   PHONE_STATE_UNSPECIFIED = 0;
-  PHONE_STATE_IDLE = 1;               // nobody holds the lease, so the service does not connect
-  PHONE_STATE_CONNECTING = 2;         // the first connect for the current lease
+  PHONE_STATE_IDLE = 1;               // no control session is open, so the service does not connect
+  PHONE_STATE_CONNECTING = 2;         // the first connect for the current control session
   PHONE_STATE_CONNECTED = 3;
   PHONE_STATE_RETRYING = 4;           // a connect failed or the phone session ended; the service tries again
 }
@@ -79,7 +79,7 @@ message StreamConfig {
   uint32 max_size = 3;                // 0: full resolution
 }
 
-message LeaseHolder {
+message Holder {
   string client_name = 1;             // given by the client in ControlRequest.open
   uint32 client_pid = 2;
   int64 since_host_ns = 3;
@@ -90,8 +90,8 @@ message ForceReleaseRequest {
 }
 
 message ForceReleaseResponse {
-  bool released = 1;                  // false: nobody held the lease
-  LeaseHolder previous = 2;
+  bool released = 1;                  // false: no control session was open
+  Holder previous = 2;
 }
 
 // ---------- Frames ----------
@@ -128,21 +128,21 @@ message StreamInterrupted {
   string reason = 1;                  // after a restart, the next frame is a config packet
 }
 
-// ---------- Control lease ----------
+// ---------- Control session ----------
 
 message ControlRequest {
   uint64 request_id = 1;
   oneof op {
-    OpenLease open = 2;               // first message only
+    OpenControl open = 2;               // first message only
     Release release = 4;
     Gesture gesture = 5;
   }
 }
 
-message OpenLease {
+message OpenControl {
   string client_name = 1;
   uint32 client_pid = 2;
-  repeated Codec accept = 3;          // the service refuses the lease if it cannot send one of these; empty accepts each codec
+  repeated Codec accept = 3;          // the service refuses the control session if it cannot send one of these; empty accepts each codec
 }
 
 message Release {}
@@ -178,16 +178,16 @@ message Key {
 message ControlEvent {
   uint64 request_id = 1;              // 0 for events that answer no request
   oneof event {
-    LeaseGranted granted = 2;
+    ControlGranted granted = 2;
     GestureDone gesture_done = 4;
-    LeaseEnded ended = 5;             // the service closes the stream after it
+    ControlEnded ended = 5;             // the service closes the stream after it
     RequestError error = 6;
     Frame frame = 7;
     StreamInterrupted interrupted = 8;
   }
 }
 
-message LeaseGranted {}
+message ControlGranted {}
 
 // The service knows only its own times. It cannot know when the phone ran
 // the gesture.
@@ -196,20 +196,19 @@ message GestureDone {
   int64 host_done_ns = 2;             // after the last event of the gesture was sent
 }
 
-message LeaseEnded {
-  LeaseEndReason reason = 1;
+message ControlEnded {
+  ControlEndReason reason = 1;
 }
 
-enum LeaseEndReason {
-  LEASE_END_REASON_UNSPECIFIED = 0;
-  LEASE_END_REASON_RELEASED = 1;
-  LEASE_END_REASON_FORCED = 3;
+enum ControlEndReason {
+  CONTROL_END_REASON_UNSPECIFIED = 0;
+  CONTROL_END_REASON_RELEASED = 1;
+  CONTROL_END_REASON_FORCED = 3;
   reserved 4;
-  reserved "LEASE_END_REASON_DEVICE_LOST";
-  LEASE_END_REASON_OVERFLOW = 5;      // the client did not read the frames fast enough
-  LEASE_END_REASON_STOPPED = 6;       // the service stops
+  CONTROL_END_REASON_OVERFLOW = 5;      // the client did not read the frames fast enough
+  CONTROL_END_REASON_STOPPED = 6;       // the service stops
 }
 
 message RequestError {
-  string message = 1;                 // the lease stays; for example a bad gesture
+  string message = 1;                 // the control session stays; for example a bad gesture
 }

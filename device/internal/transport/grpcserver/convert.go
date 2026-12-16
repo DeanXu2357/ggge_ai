@@ -43,8 +43,8 @@ func phoneStatePB(s core.PhoneState) pb.PhoneState {
 	return pb.PhoneState_PHONE_STATE_UNSPECIFIED
 }
 
-func holderPB(h core.Holder) *pb.LeaseHolder {
-	return &pb.LeaseHolder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs}
+func holderPB(h core.Holder) *pb.Holder {
+	return &pb.Holder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs}
 }
 
 func offsetPB(o core.Offset) *pb.ClockOffset {
@@ -96,21 +96,21 @@ func framePB(f *core.Frame) *pb.Frame {
 }
 
 func endedPB(requestID uint64, r core.EndReason) *pb.ControlEvent {
-	return &pb.ControlEvent{RequestId: requestID, Event: &pb.ControlEvent_Ended{Ended: &pb.LeaseEnded{Reason: endReasonPB(r)}}}
+	return &pb.ControlEvent{RequestId: requestID, Event: &pb.ControlEvent_Ended{Ended: &pb.ControlEnded{Reason: endReasonPB(r)}}}
 }
 
-func endReasonPB(r core.EndReason) pb.LeaseEndReason {
+func endReasonPB(r core.EndReason) pb.ControlEndReason {
 	switch r {
 	case core.EndReleased:
-		return pb.LeaseEndReason_LEASE_END_REASON_RELEASED
+		return pb.ControlEndReason_CONTROL_END_REASON_RELEASED
 	case core.EndForced:
-		return pb.LeaseEndReason_LEASE_END_REASON_FORCED
+		return pb.ControlEndReason_CONTROL_END_REASON_FORCED
 	case core.EndOverflow:
-		return pb.LeaseEndReason_LEASE_END_REASON_OVERFLOW
+		return pb.ControlEndReason_CONTROL_END_REASON_OVERFLOW
 	case core.EndStopped:
-		return pb.LeaseEndReason_LEASE_END_REASON_STOPPED
+		return pb.ControlEndReason_CONTROL_END_REASON_STOPPED
 	}
-	return pb.LeaseEndReason_LEASE_END_REASON_UNSPECIFIED
+	return pb.ControlEndReason_CONTROL_END_REASON_UNSPECIFIED
 }
 
 func gesture(g *pb.Gesture) (link.Gesture, error) {

@@ -83,7 +83,7 @@ func (h *harness) open(ctx context.Context, name string, accept ...pb.Codec) (*c
 	st, err := h.client.Control(ctx)
 	require.NoError(h.t, err)
 	c := &control{t: h.t, st: st}
-	ev, err := c.do(&pb.ControlRequest{Op: &pb.ControlRequest_Open{Open: &pb.OpenLease{ClientName: name, ClientPid: 42, Accept: accept}}})
+	ev, err := c.do(&pb.ControlRequest{Op: &pb.ControlRequest_Open{Open: &pb.OpenControl{ClientName: name, ClientPid: 42, Accept: accept}}})
 	return c, ev, err
 }
 
@@ -154,14 +154,14 @@ func TestControlStream(t *testing.T) {
 	ev, err = c.do(gestureReq(&pb.Gesture{Kind: &pb.Gesture_Key{Key: &pb.Key{Code: "NOT_A_KEY"}}}))
 	require.NoError(t, err)
 	require.Contains(t, ev.GetError().GetMessage(), "unknown key code")
-	require.NotNil(t, h.status().GetHolder(), "a bad request keeps the lease")
+	require.NotNil(t, h.status().GetHolder(), "a bad request keeps the control session")
 
 	for _, dur := range []float64{math.NaN(), math.Inf(1), -0.5, 31} {
 		ev, err = c.do(gestureReq(&pb.Gesture{Kind: &pb.Gesture_Swipe{Swipe: &pb.Swipe{
 			Start: &pb.Point{X: 1, Y: 2}, End: &pb.Point{X: 3, Y: 4}, DurationS: dur}}}))
 		require.NoError(t, err)
 		require.Contains(t, ev.GetError().GetMessage(), "invalid swipe duration")
-		require.NotNil(t, h.status().GetHolder(), "a bad swipe duration keeps the lease")
+		require.NotNil(t, h.status().GetHolder(), "a bad swipe duration keeps the control session")
 	}
 
 	l.Send(link.Packet{Config: true, Width: 2340, Height: 1080, ReceiveNs: h.clock.Now(), Payload: []byte("cfg|")})
@@ -181,12 +181,12 @@ func TestControlStream(t *testing.T) {
 
 	l.End()
 	require.Equal(t, linktest.ErrLost.Error(), c.next().GetInterrupted().GetReason())
-	require.NotNil(t, h.status().GetHolder(), "a lost phone keeps the lease")
+	require.NotNil(t, h.status().GetHolder(), "a lost phone keeps the control session")
 
 	ev, err = c.do(&pb.ControlRequest{Op: &pb.ControlRequest_Release{Release: &pb.Release{}}})
 	require.NoError(t, err)
 	require.Equal(t, uint64(10), ev.GetRequestId())
-	require.Equal(t, pb.LeaseEndReason_LEASE_END_REASON_RELEASED, ev.GetEnded().GetReason())
+	require.Equal(t, pb.ControlEndReason_CONTROL_END_REASON_RELEASED, ev.GetEnded().GetReason())
 	_, err = c.st.Recv()
 	require.ErrorIs(t, err, io.EOF)
 	st := h.status()
@@ -194,7 +194,7 @@ func TestControlStream(t *testing.T) {
 	require.Equal(t, pb.PhoneState_PHONE_STATE_IDLE, st.GetPhoneState())
 }
 
-func TestLeaseEndIsSentOnTheStream(t *testing.T) {
+func TestControlEndIsSentOnTheStream(t *testing.T) {
 	h := newHarness(t)
 	c, _, err := h.open(context.Background(), "agent")
 	require.NoError(t, err)
@@ -204,12 +204,12 @@ func TestLeaseEndIsSentOnTheStream(t *testing.T) {
 	require.Equal(t, "agent", r.GetPrevious().GetClientName())
 	ev, err := c.st.Recv()
 	require.NoError(t, err)
-	require.Equal(t, pb.LeaseEndReason_LEASE_END_REASON_FORCED, ev.GetEnded().GetReason())
+	require.Equal(t, pb.ControlEndReason_CONTROL_END_REASON_FORCED, ev.GetEnded().GetReason())
 	_, err = c.st.Recv()
 	require.ErrorIs(t, err, io.EOF)
 }
 
-func TestClosedControlStreamReleasesLease(t *testing.T) {
+func TestClosedControlStreamEndsControlSession(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	_, _, err := h.open(ctx, "agent")
