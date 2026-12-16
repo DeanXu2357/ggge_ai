@@ -1,4 +1,4 @@
-package stream
+package phonesession
 
 // offsetEstimator estimates device time minus host time from the packets.
 // For each packet, device capture minus host receive is the offset minus

@@ -16,7 +16,7 @@ const maxSwipeDurationS = 30
 func statusPB(st core.Status) *pb.Status {
 	out := &pb.Status{
 		DeviceSerial:    st.Serial,
-		DeviceConnected: st.Connected,
+		PhoneState:      phoneStatePB(st.State),
 		ScreenWidth:     st.Width,
 		ScreenHeight:    st.Height,
 		Stream:          &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize},
@@ -29,8 +29,22 @@ func statusPB(st core.Status) *pb.Status {
 	return out
 }
 
-func holderPB(h core.Holder) *pb.LeaseHolder {
-	return &pb.LeaseHolder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs}
+func phoneStatePB(s core.PhoneState) pb.PhoneState {
+	switch s {
+	case core.PhoneIdle:
+		return pb.PhoneState_PHONE_STATE_IDLE
+	case core.PhoneConnecting:
+		return pb.PhoneState_PHONE_STATE_CONNECTING
+	case core.PhoneConnected:
+		return pb.PhoneState_PHONE_STATE_CONNECTED
+	case core.PhoneRetrying:
+		return pb.PhoneState_PHONE_STATE_RETRYING
+	}
+	return pb.PhoneState_PHONE_STATE_UNSPECIFIED
+}
+
+func holderPB(h core.Holder) *pb.Holder {
+	return &pb.Holder{ClientName: h.Name, ClientPid: h.PID, SinceHostNs: h.SinceNs}
 }
 
 func offsetPB(o core.Offset) *pb.ClockOffset {
@@ -59,11 +73,11 @@ func codecName(c pb.Codec) string {
 	return ""
 }
 
-func eventPB(ev core.Event) *pb.SubscribeEvent {
+func eventPB(ev core.Event) *pb.ControlEvent {
 	if ev.Frame != nil {
-		return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_Frame{Frame: framePB(ev.Frame)}}
+		return &pb.ControlEvent{Event: &pb.ControlEvent_Frame{Frame: framePB(ev.Frame)}}
 	}
-	return &pb.SubscribeEvent{Event: &pb.SubscribeEvent_Interrupted{Interrupted: &pb.StreamInterrupted{Reason: ev.Interrupted}}}
+	return &pb.ControlEvent{Event: &pb.ControlEvent_Interrupted{Interrupted: &pb.StreamInterrupted{Reason: ev.Interrupted}}}
 }
 
 func framePB(f *core.Frame) *pb.Frame {
@@ -77,25 +91,26 @@ func framePB(f *core.Frame) *pb.Frame {
 		HostReceiveNs:   f.Packet.ReceiveNs,
 		Keyframe:        f.Packet.Key,
 		Config:          f.Packet.Config,
-		Replay:          f.Replay,
 		Payload:         f.Packet.Payload,
 	}
 }
 
 func endedPB(requestID uint64, r core.EndReason) *pb.ControlEvent {
-	return &pb.ControlEvent{RequestId: requestID, Event: &pb.ControlEvent_Ended{Ended: &pb.LeaseEnded{Reason: endReasonPB(r)}}}
+	return &pb.ControlEvent{RequestId: requestID, Event: &pb.ControlEvent_Ended{Ended: &pb.ControlEnded{Reason: endReasonPB(r)}}}
 }
 
-func endReasonPB(r core.EndReason) pb.LeaseEndReason {
+func endReasonPB(r core.EndReason) pb.ControlEndReason {
 	switch r {
 	case core.EndReleased:
-		return pb.LeaseEndReason_LEASE_END_REASON_RELEASED
+		return pb.ControlEndReason_CONTROL_END_REASON_RELEASED
 	case core.EndForced:
-		return pb.LeaseEndReason_LEASE_END_REASON_FORCED
-	case core.EndDeviceLost:
-		return pb.LeaseEndReason_LEASE_END_REASON_DEVICE_LOST
+		return pb.ControlEndReason_CONTROL_END_REASON_FORCED
+	case core.EndOverflow:
+		return pb.ControlEndReason_CONTROL_END_REASON_OVERFLOW
+	case core.EndStopped:
+		return pb.ControlEndReason_CONTROL_END_REASON_STOPPED
 	}
-	return pb.LeaseEndReason_LEASE_END_REASON_UNSPECIFIED
+	return pb.ControlEndReason_CONTROL_END_REASON_UNSPECIFIED
 }
 
 func gesture(g *pb.Gesture) (link.Gesture, error) {

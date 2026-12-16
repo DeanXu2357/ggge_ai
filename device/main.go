@@ -1,6 +1,6 @@
-// Command ggge-device is the device service. It owns one phone, gives the
-// control lease to one client at a time, and sends the screen stream to
-// each subscriber. Clients talk to it over gRPC on a Unix socket; the
+// Command ggge-device is the device service. It owns one phone and gives
+// it to one client at a time: that client reads the screen stream and sends
+// gestures. The service connects to the phone only while a client holds it. Clients talk to it over gRPC on a Unix socket; the
 // contract is proto/ggge/device/v1/device.proto.
 //
 //	ggge-device --serial R5CRC37JBYJ --scrcpy-server device/third_party/scrcpy-server
@@ -26,16 +26,14 @@ import (
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/adb"
 	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
-	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/phonesession"
 	"github.com/DeanXu2357/ggge_ai/device/internal/scrcpy"
-	"github.com/DeanXu2357/ggge_ai/device/internal/stream"
 	"github.com/DeanXu2357/ggge_ai/device/internal/transport/grpcserver"
 )
 
-// A subscriber can fall this many packets behind before the service drops
-// it: about 100 s at 10 frames each second.
-const subscriberBuffer = 1024
+// A client can fall this many packets behind before the service ends its
+// control session: about 100 s at 10 frames each second.
+const clientBuffer = 1024
 
 func main() {
 	if err := run(); err != nil {
@@ -97,15 +95,14 @@ func run() error {
 		Adb: adb.Runner{Path: *adbPath, Serial: *serial}, Clock: c, ServerPath: *server,
 		Codec: *codec, BitRate: rate, MaxSize: *maxSize, AdbInput: *gesture == "adb", Log: log,
 	})
-	phone := phonesession.New(conn, c, log)
-	defer phone.Close()
-	hub := stream.NewHub(phone.Events(), *offsetWindow, subscriberBuffer, log)
-	dev := core.New(core.Config{
+	phone := phonesession.New(conn, phonesession.Config{
 		Serial: *serial, Codec: *codec, BitRate: uint32(rate), MaxSize: uint32(*maxSize),
-	}, phone, hub, log)
+		OffsetWindow: *offsetWindow, Buffer: clientBuffer,
+	}, c, log)
+	defer phone.Close()
 
 	gs := grpc.NewServer()
-	pb.RegisterDeviceServiceServer(gs, grpcserver.New(dev))
+	pb.RegisterDeviceServiceServer(gs, grpcserver.New(phone))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

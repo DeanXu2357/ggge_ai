@@ -133,10 +133,11 @@ func (s *session) start(ctx context.Context, scid string) error {
 	}
 	s.control = control
 
-	if s.codec, err = s.readCodecID(startCtx); err != nil {
+	r := bufio.NewReaderSize(s.video, 1<<20)
+	if err := s.readStart(startCtx, func() error { return s.readStreamStart(r) }); err != nil {
 		return s.startErr(ctx, err)
 	}
-	go s.readVideo()
+	go s.readVideo(r)
 	// The phone sends device messages (for example the clipboard) on the
 	// control socket. Nothing uses them, but a full socket buffer blocks the
 	// phone side, so read them.
@@ -160,19 +161,44 @@ func (s *session) startErr(ctx context.Context, err error) error {
 	}
 }
 
-func (s *session) readCodecID(ctx context.Context) (string, error) {
+// readStart runs read under connectTimeout, and closes the video socket
+// when ctx ends, so that read returns.
+func (s *session) readStart(ctx context.Context, read func() error) error {
 	_ = s.video.SetReadDeadline(time.Now().Add(connectTimeout))
 	stop := context.AfterFunc(ctx, func() { _ = s.video.Close() })
-	var id [4]byte
-	_, err := io.ReadFull(s.video, id[:])
+	err := read()
 	if !stop() {
-		return "", ctx.Err()
+		return ctx.Err()
 	}
 	if err != nil {
-		return "", fmt.Errorf("read the codec id: %w", err)
+		return err
 	}
 	_ = s.video.SetReadDeadline(time.Time{})
-	return codecName(binary.BigEndian.Uint32(id[:]))
+	return nil
+}
+
+// readStreamStart reads the codec id and the first session header, so that
+// Size is known when Connect returns.
+func (s *session) readStreamStart(r *bufio.Reader) error {
+	var id [4]byte
+	if _, err := io.ReadFull(r, id[:]); err != nil {
+		return fmt.Errorf("read the codec id: %w", err)
+	}
+	codec, err := codecName(binary.BigEndian.Uint32(id[:]))
+	if err != nil {
+		return err
+	}
+	h, err := readHeader(r)
+	if err != nil {
+		return fmt.Errorf("read the session header: %w", err)
+	}
+	if !h.session {
+		return errors.New("the first header of the video socket is not a session header")
+	}
+	s.mu.Lock()
+	s.codec, s.width, s.height = codec, h.width, h.height
+	s.mu.Unlock()
+	return nil
 }
 
 // dialFirst connects the video socket. With an adb forward tunnel, a connect
@@ -225,8 +251,7 @@ func (s *session) logServer(r io.Reader) {
 	}
 }
 
-func (s *session) readVideo() {
-	r := bufio.NewReaderSize(s.video, 1<<20)
+func (s *session) readVideo(r *bufio.Reader) {
 	defer close(s.packets)
 	for {
 		h, err := readHeader(r)
