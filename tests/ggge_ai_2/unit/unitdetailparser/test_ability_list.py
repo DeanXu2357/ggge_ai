@@ -224,3 +224,18 @@ def test_reads_each_header_of_a_decoded_frame_and_no_panel_on_its_bar(
         if header.top - ROWS <= panel.top <= header.top + 30
     ]
     assert on_a_bar == []
+
+
+# Frames that the device service stream gave in run 20261218-004550 of #130. The rule under
+# each title spreads over 3 rows. Each rule is 11 or 12 rows above the first panel of its card.
+@pytest.mark.parametrize(
+    ("frame_seq", "rules"),
+    [(123157, [306, 658]), (123256, [373, 640])],
+)
+def test_reads_each_title_whose_rule_spreads_over_rows(frame_seq: int, rules: list[int]) -> None:
+    listing = read_ability_list(_decoded_list(frame_seq), [])
+
+    assert len(listing.titles) == len(rules)
+    assert all(
+        abs(title.bottom - rule) <= ROWS for title, rule in zip(listing.titles, rules, strict=True)
+    )

@@ -64,11 +64,13 @@ CHIP_SHARE = 0.3
 CHIP_SEARCH = 8
 CHIP_SCORE = 0.8
 ICON_ROWS = 40
-# The rule under a title is a gray line across the panel band.
-RULE = (190, 180, 174)
-RULE_TOLERANCE = 12
-RULE_SHARE = 0.8
+# The rule under a title is a gray line across the panel band, 40 darker than the card in
+# luminance. A video stream spreads it over up to 3 rows, and the darkest row is 30 darker.
+RULE_CONTRAST = 20
+RULE_ROWS = 3
 RULE_BLEND = 2
+# The luminance weights of the blue, green and red channels.
+LUMINANCE = np.array([0.114, 0.587, 0.299])
 GAP_ROWS = 3
 # The icon tile of a regular card starts 12 to 64 rows under the card top. The portrait of a
 # group stands lower, centered in the group.
@@ -147,13 +149,15 @@ def _outside_rows(
 def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tuple[int, int]]:
     """Return the top of the card and the last row of the rule under each whole title.
 
-    The top edge of a shadow has the rule color too, but a rule has card rows on both
-    sides. A rule can blend into the card rows next to it.
+    A shadow is darker than the card too, but a rule has card rows on both sides and is at
+    most 'RULE_ROWS' high. A rule can blend into the card rows next to it.
     """
-    band = _band(pixels, PANEL_BAND, dx)
-    rule = share(band, RULE, RULE_TOLERANCE) > RULE_SHARE
+    luminance = np.median(_band(pixels, PANEL_BAND, dx) @ LUMINANCE, axis=1)
+    rule = float(np.array(CARD) @ LUMINANCE) - luminance > RULE_CONTRAST
     found: list[tuple[int, int]] = []
     for first, last in runs(rule, 1):
+        if last - first + 1 > RULE_ROWS:
+            continue
         below = last + 1 + RULE_BLEND
         row = first - 1 - RULE_BLEND
         if below >= LIST_BOTTOM or row < LIST_TOP or not card_rows[below - LIST_TOP]:
