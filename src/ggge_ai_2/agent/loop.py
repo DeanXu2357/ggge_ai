@@ -80,7 +80,10 @@ class Agent[P: Plan]:
     belief: Belief
     stop: Event = field(default_factory=Event)
     runlog: RunLog | None = None
+    first_delay: float = 0.0
+    pair_gap: float = 0.0
     _after: Instant = field(default=0.0, init=False)
+    _step_at: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
     _outside_candidates: bool = field(default=False, init=False)
@@ -156,14 +159,14 @@ class Agent[P: Plan]:
     def sense(self) -> Sensed | None:
         started = now()
         candidates = self.candidates(self.belief)
-        first = self._capture()
+        first = self._capture(self._step_at + self.first_delay)
         first_situation = self.interpreter.interpret(first, candidates)
         if first_situation is None:
             first_situation = self.fallback.interpret(first, candidates)
         while True:
             if self.stop.is_set():
                 return None
-            second = self._capture()
+            second = self._capture(first.captured_at + self.pair_gap)
             situation = self.interpreter.interpret(second, candidates)
             if situation is None:
                 situation = self.fallback.interpret(second, candidates)
@@ -287,6 +290,7 @@ class Agent[P: Plan]:
         if gesture is None:
             at = now()
             self._after = at
+            self._step_at = at
             log.info("wait", extra={"step": name})
             return Dispatch(at, at)
         try:
@@ -295,6 +299,7 @@ class Agent[P: Plan]:
             log.info("blocked", extra={"step": name})
             return None
         self._after = dispatch.t0
+        self._step_at = dispatch.t0
         log.info(
             "act", extra={"step": name, "gesture": gesture, "t0": dispatch.t0, "t1": dispatch.t1}
         )
@@ -335,8 +340,10 @@ class Agent[P: Plan]:
         if matched is False:
             self.runlog.save_frame(frame)
 
-    def _capture(self) -> Frame:
+    def _capture(self, not_before: Instant) -> Frame:
         frame = self.stream.latest()
+        while frame.captured_at < not_before:
+            frame = self.stream.latest()
         assert frame.captured_at > self._after, "stream returned a frame older than the cutoff"
         self._after = frame.captured_at
         return frame

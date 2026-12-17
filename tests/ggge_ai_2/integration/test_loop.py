@@ -332,6 +332,48 @@ def test_sense_settles_on_the_second_of_two_equal_interpretations(
     assert unsettled.__dict__["second"] == (Screen.SORTIE_PREP, None)
 
 
+@dataclass
+class ReadingInterpreter(FakeInterpreter):
+    read: list[int] = field(default_factory=list[int])
+
+    def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
+        self.read.append(frame.seq)
+        return super().interpret(frame, candidates)
+
+
+def test_sense_skips_frames_before_the_first_delay():
+    stream = FakeStream([frame(1, 10.1), frame(2, 10.5), frame(3, 11.2)])
+    shows = dict.fromkeys(range(1, 4), Screen.SORTIE_PREP)
+    interpreter = ReadingInterpreter(shows)
+    agent = replace(
+        make_agent(stream, shows, ScriptedController([], goals=[]), interpreter=interpreter),
+        first_delay=0.4,
+    )
+    agent.act(step())
+
+    sensed = agent.sense()
+
+    assert sensed is not None
+    assert sensed.still == StillWindow(10.5, 11.2, 3)
+    assert interpreter.read == [2, 3]
+
+
+def test_sense_spaces_the_two_frames_by_the_pair_gap():
+    stream = FakeStream([frame(1, 1.0), frame(2, 1.2), frame(3, 1.7)])
+    shows = dict.fromkeys(range(1, 4), Screen.SORTIE_PREP)
+    interpreter = ReadingInterpreter(shows)
+    agent = replace(
+        make_agent(stream, shows, ScriptedController([], goals=[]), interpreter=interpreter),
+        pair_gap=0.6,
+    )
+
+    sensed = agent.sense()
+
+    assert sensed is not None
+    assert sensed.still == StillWindow(1.0, 1.7, 3)
+    assert interpreter.read == [1, 3]
+
+
 def test_different_auto_values_do_not_settle():
     stream = FakeStream([frame(1, 1.0), frame(2, 1.4), frame(3, 1.8)])
     shows = dict.fromkeys(range(1, 4), Screen.SORTIE_PREP)
