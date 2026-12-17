@@ -98,8 +98,34 @@ def check_screens(data: Raw) -> None:
         if names.count(name) > 1
     ]
     problems += [f"'{name}' has no definition" for name in sorted(screens - set(names))]
+    problems += _check_blinking(data)
     if problems:
         raise InvalidScreens(problems)
+
+
+def _check_blinking(data: Raw) -> list[str]:
+    blinking: Any = data.get("blinking_blocks", [])
+    if not isinstance(data.get("blinking_blocks", []), list):
+        return ["'blinking_blocks' is not a list"]
+    known = {block.value for block in ModelReadingBlock}
+    shown = {block for raw in data["screens"] for block in raw.get("reading_blocks", ())}
+    return [
+        *(
+            f"'{block}' in 'blinking_blocks' is not a ModelReadingBlock"
+            for block in blinking
+            if block not in known
+        ),
+        *(
+            f"'{block}' is in 'blinking_blocks' more than one time"
+            for block in sorted(set(blinking))
+            if blinking.count(block) > 1
+        ),
+        *(
+            f"'{block}' in 'blinking_blocks' is in the 'reading_blocks' of no screen"
+            for block in blinking
+            if block in known and block not in shown
+        ),
+    ]
 
 
 def definitions_from_screens(data: Raw) -> tuple[ScreenDefinition, ...]:
@@ -179,3 +205,11 @@ def scroll_structures(path: Path = SCREENS) -> Mapping[ModelScreen, ScrollStruct
 def scroll_structure(screen: ModelScreen, path: Path = SCREENS) -> ScrollStructure:
     """Return the declared scroll structure of 'screen'."""
     return scroll_structures(path)[screen]
+
+
+@cache
+def blinking_blocks(path: Path = SCREENS) -> frozenset[ModelReadingBlock]:
+    """Return the reading blocks whose values blink, so that one frame can show a dim value."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    check_screens(data)
+    return frozenset(ModelReadingBlock(block) for block in data.get("blinking_blocks", ()))

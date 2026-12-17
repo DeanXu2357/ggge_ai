@@ -1,4 +1,5 @@
 {
+  "blinking_blocks": ["mech_parameters", "pilot_parameters"],
   "screens": [
     {
       "screen": "player_phase_overview",

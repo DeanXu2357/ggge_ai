@@ -1,8 +1,11 @@
 import json
 from dataclasses import asdict
 
+import cv2
+import numpy as np
 import pytest
 
+from ggge_ai_2.screenmodel.screens import blinking_blocks
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser import glyphs
 from ggge_ai_2.unitdetailparser.contract import BlocksNotShown, ReadingBlock
@@ -127,3 +130,37 @@ def test_card_level_ignores_white_portrait_highlight_at_left_edge() -> None:
     assert reading.unmatched == ()
     assert reading.mech_parameters is not None
     assert reading.mech_parameters.level == expected_level
+
+
+def _half_size_color(image: np.ndarray) -> np.ndarray:
+    luma, red, blue = cv2.split(cv2.cvtColor(image, cv2.COLOR_BGR2YCrCb))
+    height, width = luma.shape
+    red, blue = (
+        cv2.resize(
+            cv2.resize(channel, (width // 2, height // 2), interpolation=cv2.INTER_AREA),
+            (width, height),
+            interpolation=cv2.INTER_LINEAR,
+        )
+        for channel in (red, blue)
+    )
+    return cv2.cvtColor(cv2.merge((luma, red, blue)), cv2.COLOR_YCrCb2BGR)
+
+
+BLINKING = frozenset(ReadingBlock(block.value) for block in blinking_blocks())
+BLINKING_CASES = [
+    case
+    for case in RULED
+    if case.unit_detail is not None
+    and all(case.unit_detail.get(block.value) is not None for block in BLINKING)
+]
+
+
+# A video stream keeps the color at half size. A blinking block is read by its contrast to
+# the background, so the color size does not change the reading.
+@pytest.mark.parametrize("case", BLINKING_CASES, ids=[case.id for case in BLINKING_CASES])
+def test_reads_the_blinking_blocks_the_same_with_the_color_at_half_size(case: Case) -> None:
+    parser = OpenCvUnitDetailParser()
+    lossless = _frame(case)
+    stream = Frame(_half_size_color(lossless.image), captured_at=0.0, seq=case.index)
+
+    assert parser.parse(stream, BLINKING) == parser.parse(lossless, BLINKING)
