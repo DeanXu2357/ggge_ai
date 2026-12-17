@@ -54,7 +54,13 @@ CARD_EDGE_SHARE = 0.5
 BORDER_ROWS = 2
 # The blue bar at the left of a header.
 HEADER_BAR_X = 790
-BLUE_LEAD = 90
+# The bar differs from the list background by 41 to 68 in luminance; the cards at the
+# bar column differ by less.
+BAR_CONTRAST = 40
+# The rows of 'bar_rows' start up to 3 rows above the bar: the edge rows of the bar blend
+# with the background. A header match looks this many more rows down, and the header top is
+# the row where its template matches.
+BAR_EDGE = 4
 # A bar that the list edge cuts is shorter.
 HEADER_BAR_ROWS = 25
 # The header template holds the bar, the icon and the word, from the top of the bar.
@@ -133,6 +139,18 @@ def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0)
 
 def share(band: np.ndarray, color: tuple[int, int, int], tolerance: int) -> np.ndarray:
     return (np.abs(band - np.array(color)).sum(axis=2) <= tolerance).mean(axis=1)
+
+
+def bar_rows(image: np.ndarray, left: int, right: int) -> np.ndarray:
+    """Return the rows of the list area where a header bar can stand, from 'LIST_TOP'.
+
+    The median of the columns is the list background.
+    """
+    # The rows use the luminance only. A video stream keeps the color at half size, so the
+    # blue lead of the bar loses the edge rows of the bar.
+    area = np.ascontiguousarray(image[LIST_TOP:LIST_BOTTOM, left:right])
+    luminance = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY).astype(np.int32)
+    return (np.abs(luminance - int(np.median(luminance))) > BAR_CONTRAST).any(axis=1)
 
 
 def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[int, int]]:

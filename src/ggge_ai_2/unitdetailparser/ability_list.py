@@ -15,10 +15,10 @@ from ggge_ai_2.unitdetailparser.contract import (
     TextImage,
     slice_by_headers,
 )
-from ggge_ai_2.unitdetailparser.glyphs import shows_none, similarity, templates
+from ggge_ai_2.unitdetailparser.glyphs import best_match, shows_none, similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_list import (
     BAND,
-    BLUE_LEAD,
+    BAR_EDGE,
     CARD,
     CARD_SHARE,
     CARD_TOLERANCE,
@@ -34,6 +34,7 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     SHADOW_SHARE,
     SHADOW_TOLERANCE,
     VIEW_COLUMNS,
+    bar_rows,
     read_level,
     runs,
     share,
@@ -235,26 +236,25 @@ def _headers(image: np.ndarray, dx: int) -> list[tuple[AbilityHeader, int]]:
     The two '能力' headers have the same word. Their icons, a robot and a helmet, tell them
     apart, so a frame that shows only one of them still gives its section.
     """
-    column = image[LIST_TOP:LIST_BOTTOM, HEADER_BAR_X + dx].astype(np.int32)
-    bar = (column[:, 0] - column[:, 2] > BLUE_LEAD) & (column[:, 0] > 150)
+    bar = bar_rows(image, HEADER_BAR_X + dx, HEADER_BAR_X + dx + 1)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     found: list[tuple[AbilityHeader, int]] = []
     for top, last in runs(bar, HEADER_BAR_ROWS):
         left, up, right, down = HEADER_BOX
         x = HEADER_BAR_X + dx
         patch = gray[
-            top + up - HEADER_SEARCH : top + down + HEADER_SEARCH,
+            top + up - HEADER_SEARCH : top + down + HEADER_SEARCH + BAR_EDGE,
             x + left - HEADER_SEARCH : x + right + HEADER_SEARCH,
         ]
-        section, score = max(
+        section, (score, row) = max(
             (
-                (AbilitySection(name), similarity(patch, template))
+                (AbilitySection(name), best_match(patch, template))
                 for name, template in templates("abilityheader").items()
             ),
-            key=lambda item: item[1],
+            key=lambda item: item[1][0],
         )
         if score >= HEADER_SCORE:
-            found.append((AbilityHeader(section, top), last))
+            found.append((AbilityHeader(section, top - HEADER_SEARCH + row), last))
     return found
 
 

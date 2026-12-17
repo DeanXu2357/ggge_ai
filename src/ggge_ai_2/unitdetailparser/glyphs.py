@@ -168,6 +168,12 @@ def similarity(a: np.ndarray, b: np.ndarray) -> float:
     return float(best)
 
 
+def best_match(a: np.ndarray, b: np.ndarray) -> tuple[float, int]:
+    """Return the similarity of 'b' in 'a' and the row of 'a' where 'b' matches best."""
+    _, best, _, (_, row) = cv2.minMaxLoc(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED))
+    return float(best), int(row)
+
+
 def read_glyphs(mask: np.ndarray, font: str, split: bool = True) -> list[str] | None:
     """Return the label of each glyph, or None when a glyph matches no template."""
     labels: list[str] = []

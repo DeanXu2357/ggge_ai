@@ -14,15 +14,16 @@ from ggge_ai_2.unitdetailparser.contract import (
     TextImage,
     slice_by_headers,
 )
-from ggge_ai_2.unitdetailparser.glyphs import shows_none, similarity, templates
+from ggge_ai_2.unitdetailparser.glyphs import best_match, shows_none, similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_list import (
-    BLUE_LEAD,
     HEADER_BAR_X,
     HEADER_BOX,
     LIST_BOTTOM,
     LIST_TOP,
     PANEL,
+    BAR_EDGE,
     VIEW_COLUMNS,
+    bar_rows,
     runs,
 )
 
@@ -32,7 +33,6 @@ BAR_ROWS = 18
 # The bar is wider on a JPG recording frame than on a PNG screenshot. The PNG bar ends left
 # of 'HEADER_BAR_X', so one column of this band is enough.
 BAR_COLUMNS = (-4, 3)
-BAR_BLUE = 150
 SEARCH = 4
 # The mech header and the pilot header of one word differ only in the icon, and one scores
 # up to 0.81 on the template of the other. The right template scores at least 0.97.
@@ -123,27 +123,25 @@ def _foreground_mask(image: np.ndarray, dx: int) -> tuple[int, np.ndarray]:
 
 def _headers(image: np.ndarray, gray: np.ndarray, dx: int) -> tuple[CombinationHeader, ...]:
     x = HEADER_BAR_X + dx
-    band = image[LIST_TOP:LIST_BOTTOM, x + BAR_COLUMNS[0] : x + BAR_COLUMNS[1]].astype(np.int32)
-    blue = (band[..., 0] - band[..., 2] > BLUE_LEAD) & (band[..., 0] > BAR_BLUE)
-    bar = blue.any(axis=1)
+    bar = bar_rows(image, x + BAR_COLUMNS[0], x + BAR_COLUMNS[1])
     left, up, right, down = HEADER_BOX
     found: list[CombinationHeader] = []
     for top, _ in runs(bar, BAR_ROWS):
         if top + down > LIST_BOTTOM:
             continue
         patch = gray[
-            top + up - SEARCH : top + down + SEARCH,
+            top + up - SEARCH : top + down + SEARCH + BAR_EDGE,
             x + left - SEARCH : x + right + SEARCH,
         ]
-        section, score = max(
+        section, (score, row) = max(
             (
-                (CombinationSection(name), similarity(patch, template))
+                (CombinationSection(name), best_match(patch, template))
                 for name, template in templates("combinationheader").items()
             ),
-            key=lambda item: item[1],
+            key=lambda item: item[1][0],
         )
         if score >= HEADER_SCORE:
-            found.append(CombinationHeader(section, top))
+            found.append(CombinationHeader(section, top - SEARCH + row))
     return tuple(found)
 
 
