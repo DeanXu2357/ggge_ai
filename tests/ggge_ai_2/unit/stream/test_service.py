@@ -6,7 +6,7 @@ import time
 import pytest
 
 from ggge_ai_2.stream.service import ServiceStream
-from tests.ggge_ai_2.unit.device.h264 import encode, gray
+from tests.ggge_ai_2.unit.device.h264 import encode, gray, yuv_round_trip
 
 
 def small(shade: int):
@@ -107,3 +107,13 @@ def test_settled_gives_no_still_window_at_the_deadline_when_the_frames_change():
     observation = stream.settled(after=0.0, deadline=time.monotonic() + 0.3)
 
     assert observation.still is None
+
+
+def test_latest_reads_a_stream_marked_ycgco_as_bt601():
+    stream = ServiceStream()
+    for packet in encode([small(100)], colormatrix="YCgCo"):
+        stream.on_packet(packet)
+
+    image = stream.latest().image
+
+    assert abs(float(image.mean()) - float(yuv_round_trip(small(100)).mean())) < 1

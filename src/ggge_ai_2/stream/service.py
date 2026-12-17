@@ -49,7 +49,7 @@ class ServiceStream:
             assert self._newest is not None
             n, host_capture_ns, frame = self._newest
             self._returned = n
-        return Frame(frame.to_ndarray(format="bgr24"), host_capture_ns / 1e9, n)
+        return Frame(_bgr(frame), host_capture_ns / 1e9, n)
 
     def settled(self, after: Instant, deadline: Instant) -> Observation:
         start = self.clock()
@@ -74,6 +74,18 @@ class ServiceStream:
 
     def _has_newer(self) -> bool:
         return self._newest is not None and self._newest[0] > self._returned
+
+
+def _bgr(frame: av.VideoFrame) -> np.ndarray:
+    # The phone marks its stream as YCgCo, which swscale cannot convert. The pixels are
+    # BT.601 in the limited range: on a still screen, BT.601 differs from a lossless
+    # screencap by a mean of 3.2 and BT.709 by 4.4.
+    bgr = frame.reformat(
+        format="bgr24",
+        src_colorspace="ITU601",
+        src_color_range="MPEG",
+    )
+    return bgr.to_ndarray()
 
 
 def _thumbnail(image: np.ndarray) -> np.ndarray:

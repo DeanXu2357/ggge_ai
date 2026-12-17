@@ -26,7 +26,11 @@ def _nal_type(unit: bytes) -> int:
 
 
 def encode(
-    images: Sequence[np.ndarray], first_n: int = 1, first_ns: int = 0, step_ns: int = 33_000_000
+    images: Sequence[np.ndarray],
+    first_n: int = 1,
+    first_ns: int = 0,
+    step_ns: int = 33_000_000,
+    colormatrix: str = "undef",
 ) -> list[Packet]:
     """Encode BGR images as scrcpy sends them: one config packet with the SPS and the PPS,
     then one packet for each image.
@@ -38,7 +42,12 @@ def encode(
     encoder = av.CodecContext.create("libx264", "w")
     encoder.width, encoder.height = width, height
     encoder.pix_fmt = "yuv420p"
-    encoder.options = {"preset": "ultrafast", "tune": "zerolatency", "bf": "0"}
+    encoder.options = {
+        "preset": "ultrafast",
+        "tune": "zerolatency",
+        "bf": "0",
+        "x264-params": f"colormatrix={colormatrix}",
+    }
     payloads: list[bytes] = []
     for image in images:
         frame = av.VideoFrame.from_ndarray(image, format="bgr24").reformat(format="yuv420p")
