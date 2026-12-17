@@ -14,13 +14,13 @@ from ggge_ai_2.belief.contract import (
     MechParameters,
     MechPropertyRow,
     ModifierEffectState,
-    ParameterKind,
     PilotParameters,
     Terrain,
     UnitDetailReading,
     UnitPanel,
 )
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
+from ggge_ai_2.planner.blink import blinking, settle
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedWeapon
 
@@ -66,13 +66,13 @@ MECH_CONDITION = ("hp", "en", "movement")
 PILOT_CONDITION = ("sp", "mp", "support_attack", "support_defense", "chance_step")
 MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
 PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
-RAISED_AND_BONUS = frozenset({ParameterKind.RAISED_TOTAL, ParameterKind.BONUS})
 WEAPON = ("range", "power", "en", "hit", "critical", "categories", "damage_types")
 # Only a map weapon needs these values. A direct weapon has no ammunition, and its range and
 # its target need no grid.
 MAP_WEAPON = ("ammo", "grid", "target")
 MAP_RANGE = "MAP"
 UNREAD = "the reader gave no value"
+NO_AGREEMENT = "the blinking value has no agreement"
 
 
 def unit_gaps(unit: SurveyedUnit) -> tuple[Gap, ...]:
@@ -100,8 +100,8 @@ def weapon_gaps(surveyed: SurveyedList) -> int:
 def _gaps(unit: SurveyedUnit) -> Iterator[tuple[Part, str, str, bool]]:
     for name in _summary(unit.details):
         yield Part.SUMMARY, name, UNREAD, True
-    for name in _parameters(unit.details):
-        yield Part.PARAMETERS, name, "the total or the bonus is unread", True
+    for name, reason in _parameters(unit.details):
+        yield Part.PARAMETERS, name, reason, True
     lists = (
         (Part.WEAPONS, unit.weapons),
         (Part.ABILITIES, unit.abilities),
@@ -140,16 +140,17 @@ def _summary(details: Sequence[UnitDetailReading]) -> Iterator[str]:
             yield name
 
 
-def _parameters(details: Sequence[UnitDetailReading]) -> Iterator[str]:
+def _parameters(details: Sequence[UnitDetailReading]) -> Iterator[tuple[str, str]]:
     for block, names in (
         ("mech_parameters", MECH_PARAMETERS),
         ("pilot_parameters", PILOT_PARAMETERS),
     ):
         for name in names:
             seen = [getattr(getattr(page, block), name, None) for page in details]
-            kinds = {parameter.kind for parameter in seen if parameter is not None}
-            if ParameterKind.TOTAL not in kinds and not RAISED_AND_BONUS <= kinds:
-                yield f"{block}.{name}"
+            settled = settle(seen, blinking(block))
+            if settled.total is None or settled.bonus is None:
+                reason = NO_AGREEMENT if settled.disputed else "the total or the bonus is unread"
+                yield f"{block}.{name}", reason
 
 
 def _weapons(surveyed: SurveyedList) -> Iterator[str]:

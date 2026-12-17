@@ -88,7 +88,8 @@ def unit(
     no_effect = ModifierEffects(ModifierEffectState.NONE, CROP.image)
     mech_skill = SurveyedSkill(0, SkillCard(0, 100, None, None, CROP, CROP))
     return SurveyedUnit(
-        details=tuple(page for page in (summary, tab) if page is not None),
+        # The parameter rows blink, so a whole unit has its tab read on two frames.
+        details=tuple(page for page in (summary, tab, tab) if page is not None),
         weapons=SurveyedList(weapons, (mech_skill,), ()),
         abilities=SurveyedAbilities((), (), ()),
         combination=SurveyedCombination(no_effect, (), (), (), ()),
@@ -150,7 +151,7 @@ def test_an_unread_damage_bonus_is_no_gap_because_the_engine_does_not_need_it() 
 
 def test_a_value_that_another_summary_frame_read_is_no_gap() -> None:
     first = replace(SUMMARY, mech_condition=replace(MECH, hp=None))
-    surveyed = replace(unit(), details=(first, SUMMARY, TAB))
+    surveyed = replace(unit(), details=(first, SUMMARY, TAB, TAB))
 
     assert found(surveyed) == []
 
@@ -162,6 +163,25 @@ def test_a_raised_total_without_its_bonus_is_a_gap() -> None:
     assert found(unit(tab=replace(TAB, mech_parameters=raised))) == [
         (Part.PARAMETERS, "mech_parameters.attack")
     ]
+
+
+def test_a_blinking_value_read_on_one_frame_is_a_gap_without_agreement() -> None:
+    surveyed = replace(unit(), details=(SUMMARY, TAB))
+
+    gaps = unit_gaps(surveyed)
+
+    assert len(gaps) == 12
+    assert {gap.reason for gap in gaps} == {"the blinking value has no agreement"}
+
+
+def test_a_blinking_value_that_most_frames_agree_on_is_no_gap() -> None:
+    assert TAB.mech_parameters is not None
+    misread = replace(
+        TAB, mech_parameters=replace(TAB.mech_parameters, attack=Parameter(8, ParameterKind.TOTAL))
+    )
+    surveyed = replace(unit(), details=(SUMMARY, TAB, misread, TAB))
+
+    assert found(surveyed) == []
 
 
 def test_a_unit_without_any_page_has_a_gap_in_each_part_of_the_numbers() -> None:

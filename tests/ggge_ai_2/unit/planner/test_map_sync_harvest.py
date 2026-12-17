@@ -426,15 +426,33 @@ def weapons_done(plan: MapSync) -> tuple[tuple[float, UnitDetailReading], ...]:
     return details
 
 
+def with_rows(reading: UnitDetailReading, kind: ParameterKind) -> UnitDetailReading:
+    """The page with the parameter rows of the three tabs, the HP shown as 'kind'.
+
+    The rows blink, so the visit reads each pattern on the later tabs again.
+    """
+    rows = tab_page(kind)
+    return replace(
+        reading,
+        total_power=rows.total_power,
+        mech_parameters=rows.mech_parameters,
+        pilot_parameters=rows.pilot_parameters,
+    )
+
+
+ABILITIES_ROWS = with_rows(ABILITIES, ParameterKind.RAISED_TOTAL)
+COMBINATION_ROWS = with_rows(COMBINATION, ParameterKind.BONUS)
+
+
 def abilities_done(plan: MapSync) -> tuple[tuple[float, UnitDetailReading], ...]:
     """Read every page of the detail up to the end of the ability list."""
     details = weapons_done(plan)
     plan.decide(given(on(TAB, 4.0), history((1.0, LOCKED), details=details)))
-    details += ((5.0, ABILITIES),)
+    details += ((5.0, ABILITIES_ROWS),)
     scroll = plan.decide(given(on(ABILITY_PAGE, 5.0), history((1.0, LOCKED), details=details)))
     assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_ability__scroll"
     assert not scroll.reverse
-    details += ((6.0, ABILITIES),)
+    details += ((6.0, ABILITIES_ROWS),)
     return details
 
 
@@ -442,11 +460,11 @@ def finished_visit(plan: MapSync) -> tuple[tuple[float, UnitDetailReading], ...]
     """Read every page of the detail up to the end of the '組合資訊' tab."""
     details = abilities_done(plan)
     plan.decide(given(on(ABILITY_PAGE, 6.0), history((1.0, LOCKED), details=details)))
-    details += ((7.0, COMBINATION),)
+    details += ((7.0, COMBINATION_ROWS),)
     scroll = plan.decide(given(on(STATE_PAGE, 7.0), history((1.0, LOCKED), details=details)))
     assert isinstance(scroll, UiAction) and scroll.operation.name == "unit_detail_state__scroll"
     assert not scroll.reverse
-    details += ((8.0, COMBINATION),)
+    details += ((8.0, COMBINATION_ROWS),)
     return details
 
 
@@ -576,10 +594,10 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
         (SUMMARY, page),
         (TAB, listed(tab_page(ParameterKind.RAISED_TOTAL))),
         (TAB, listed(tab_page(ParameterKind.BONUS))),
-        (ABILITY_PAGE, ABILITIES),
-        (ABILITY_PAGE, ABILITIES),
-        (STATE_PAGE, COMBINATION),
-        (STATE_PAGE, COMBINATION),
+        (ABILITY_PAGE, ABILITIES_ROWS),
+        (ABILITY_PAGE, ABILITIES_ROWS),
+        (STATE_PAGE, COMBINATION_ROWS),
+        (STATE_PAGE, COMBINATION_ROWS),
     )
     in_menu = replace(LOCKED, panel=panel(9))
     for at, (screen, detail) in enumerate(((MENU, None), *pages, (MENU, None)), 10):
@@ -723,7 +741,7 @@ FIRST_PAGES = (
     (TAB, listed(tab_page(ParameterKind.RAISED_TOTAL))),
     (TAB, listed(tab_page(ParameterKind.BONUS))),
 )
-COMBINATION_PAGES = ((STATE_PAGE, COMBINATION), (STATE_PAGE, COMBINATION))
+COMBINATION_PAGES = ((STATE_PAGE, COMBINATION_ROWS), (STATE_PAGE, COMBINATION_ROWS))
 PRESS = "player_phase_overview__enemy_panel_tap"
 
 
@@ -736,7 +754,7 @@ def test_a_visit_with_a_gap_is_repeated_only_on_the_unread_tab(planner: Factory)
     assert pressed_again(run.see(OVERVIEW))
     run.visit(
         *FIRST_PAGES,
-        (ABILITY_PAGE, ABILITIES),
+        (ABILITY_PAGE, ABILITIES_ROWS),
         (ABILITY_PAGE, BROKEN_ABILITIES),
         *COMBINATION_PAGES,
     )
@@ -745,7 +763,7 @@ def test_a_visit_with_a_gap_is_repeated_only_on_the_unread_tab(planner: Factory)
     assert run.plan.abilities[(1, 1)] is None
     kept = (run.plan.lists[(1, 1)], run.plan.combinations[(1, 1)])
     names = run.visit(
-        (SUMMARY, summary_page()), (ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, ABILITIES)
+        (SUMMARY, summary_page()), (ABILITY_PAGE, ABILITIES_ROWS), (ABILITY_PAGE, ABILITIES_ROWS)
     )
 
     assert names == [
@@ -761,7 +779,7 @@ def test_a_visit_with_a_gap_is_repeated_only_on_the_unread_tab(planner: Factory)
 
 def test_a_gap_stays_after_two_more_visits(planner: Factory) -> None:
     run = Survey(planner)
-    broken = ((ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, BROKEN_ABILITIES))
+    broken = ((ABILITY_PAGE, ABILITIES_ROWS), (ABILITY_PAGE, BROKEN_ABILITIES))
     assert pressed_again(run.see(OVERVIEW))
     run.visit(*FIRST_PAGES, *broken, *COMBINATION_PAGES)
     for _ in range(MapSyncPlanner.MAX_REVISITS):
@@ -778,7 +796,7 @@ def test_a_gap_stays_after_two_more_visits(planner: Factory) -> None:
 
 def test_a_press_that_misses_on_a_revisit_counts_as_a_revisit(planner: Factory) -> None:
     run = Survey(planner)
-    broken = ((ABILITY_PAGE, ABILITIES), (ABILITY_PAGE, BROKEN_ABILITIES))
+    broken = ((ABILITY_PAGE, ABILITIES_ROWS), (ABILITY_PAGE, BROKEN_ABILITIES))
     assert pressed_again(run.see(OVERVIEW))
     run.visit(*FIRST_PAGES, *broken, *COMBINATION_PAGES)
     presses = 0
@@ -798,14 +816,14 @@ def test_present_modifier_effects_do_not_repeat_the_visit(planner: Factory) -> N
     assert COMBINATION.combination_info is not None
     effects = ModifierEffects(ModifierEffectState.PRESENT, COMBINATION_CROP.image)
     present = replace(
-        COMBINATION,
+        COMBINATION_ROWS,
         combination_info=replace(COMBINATION.combination_info, modifier_effects=effects),
     )
     assert pressed_again(run.see(OVERVIEW))
     run.visit(
         *FIRST_PAGES,
-        (ABILITY_PAGE, ABILITIES),
-        (ABILITY_PAGE, ABILITIES),
+        (ABILITY_PAGE, ABILITIES_ROWS),
+        (ABILITY_PAGE, ABILITIES_ROWS),
         (STATE_PAGE, present),
         (STATE_PAGE, present),
     )
