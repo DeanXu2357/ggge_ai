@@ -30,13 +30,6 @@ and `.agents/skills/image-inspection/SKILL.md`):
   it infers. This rule is the permission to start that subagent.
 - When the user must judge an image, send the file path to the user.
 
-### Where to record rules
-
-Record each rule and each user preference for this project in
-`CLAUDE.md`, `AGENTS.md`, or another file of this repository. Do not use
-machine-local memory directories outside the repository. The user cannot
-see them in the repository, and they do not move to another computer.
-
 ### Terminology
 
 Use one term for one concept. Do not switch to a synonym after the

@@ -14,9 +14,3 @@ and `.claude/skills/`.
   questions, and have it return a text summary that separates observations from
   inferences.
 - When the user must judge an image, send the file path to the user.
-
-## Where to record rules
-
-Record each rule and user preference for this project in `CLAUDE.md`,
-`AGENTS.md`, or another file tracked in this repository. Do not store project
-rules in machine-local memory directories outside the repository.
