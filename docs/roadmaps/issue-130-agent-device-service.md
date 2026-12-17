@@ -286,3 +286,24 @@ Other differences from adb:
   the transition. The 10 adb rounds read `power_save_dim` 2 times.
 - The first tap on 出擊 in `sortie_prep` showed no change for 5 s. The
   second tap started `loading`. The cause is not known.
+
+Pairs of decoded and lossless frames (2026-12-17). The tools and the frames
+are in `data/experiments/issue-130-pairs/` and are not in git. The user
+navigated by hand. At each pair the stream frames did not change during
+the screencap.
+
+- At 8M: 13 pairs on 9 screens, each with a difference. No pair showed a
+  digit read as another digit; the decoded frame lost values (`None`). The
+  weapon card lost its table, its category and its 限制 header.
+- At 32M: the weapon card table came back. The category and the 限制
+  header stayed under the threshold of 0.8 (0.766 and 0.771) until they
+  matched on blurred outlines. The likely cause is the 4:2:0 color of the
+  stream. The service default is now 32M.
+- At 32M after the outline match: 8 pairs on 8 screens. 4 are equal. The
+  rest show 1 to 2 px shifts of the map geometry, and two animations: the
+  map markers of `select_action_in_battle` and the bonus values of the
+  unit detail. A bonus value blinks; on one lossless frame it was dim and
+  read 36486 in place of 38496. This also concerns the adb path. It needs
+  more frames over a longer stay on the screen, because the agent cannot
+  choose the moment of the blink. The user deferred it until the end of
+  this issue.

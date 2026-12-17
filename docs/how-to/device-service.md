@@ -44,7 +44,7 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 | `--serial` | (required) | adb serial of the phone |
 | `--socket` | `$XDG_RUNTIME_DIR/ggge-device.sock` | Unix socket path |
 | `--codec` | `h264` | `h264` or `h265` |
-| `--bit-rate` | `8M` | video bit rate |
+| `--bit-rate` | `32M` | video bit rate |
 | `--max-size` | `0` | longest video side; 0 is the full size |
 | `--gesture` | `scrcpy` | `scrcpy` (control socket) or `adb` (`adb shell input`) |
 | `--scrcpy-server` | `device/third_party/scrcpy-server` | the scrcpy-server file |
