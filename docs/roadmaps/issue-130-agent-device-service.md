@@ -143,6 +143,8 @@ A new package `src/ggge_ai_2/device/` holds the client. The `Stream` and the
   `host_capture_ns` in seconds.
 - `settled()` uses the same frame difference rule as
   `AdbScreencapStream.settled`.
+- The conversion to BGR uses BT.601 in the limited range. The phone marks
+  its stream as YCgCo, and swscale cannot convert YCgCo.
 
 ### 5.3 `ServiceActuator`
 
@@ -156,11 +158,17 @@ A new package `src/ggge_ai_2/device/` holds the client. The `Stream` and the
 The user selected this rule on 2026-12-17. The rule of commit b347c17 stays:
 two consecutive frames with the same screen and the same AUTO value.
 `Agent.sense` gets two parameters. The first frame comes at least
-`first_delay` after the gesture start, and the second frame comes at least
+`first_delay` after the gesture end (`Dispatch.t1`), and the second frame comes at least
 `pair_gap` after the first frame. The run script sets them for each path:
 0 and 0 on adb, so the adb path does not change, and 0.4 s and 0.6 s on the
 service, near the p1 values of the adb path in section 3. #124 can make
 them shorter later.
+
+The rule is a time floor because the agent gets no signal when a gesture
+takes effect on the phone. A probe of the gesture response (#136) could
+replace it. The user deferred one more option: wait and read again while
+the screen stays the screen before the gesture. It changes the adb path, and
+a swipe on the map keeps the same screen.
 
 Other options that the user did not select: no spacing, which can settle
 on the screen before the gesture; and a pixel still check, which commit
@@ -237,4 +245,44 @@ The work stops after each commit for a review by the user.
 
 ## 8. Progress and findings
 
-Empty.
+Tasks 1 to 7 are done. Device runs on 2026-12-17, app version 2.9.0:
+
+- 20261217-164054 and 20261217-164320 stopped before the first gesture.
+  The first failed on the YCgCo color mark (section 5.2). The second failed
+  on an invalid API key.
+- 20261217-164914, a short run from the stage list, reached map sync. The
+  user stopped it there.
+- 20261217-165200, one round from `battle_info_preview` with the stop rules
+  of the 1207 `rounds.sh`: 88 min, against 112.4 min for the adb round
+  20261207-112830. The survey was incomplete: 80 missing fields, 77 of them
+  `weapons[].categories` ("the reader gave no value"). The stage data was
+  not saved.
+
+Pace of one sense-plan-act cycle, median and p90, with `first_delay`
+counted from `Dispatch.t0`:
+
+| Part | Service | adb (20261207-112830) |
+|---|---|---|
+| Gesture, `t0` to `t1` | 0.05 s, 2.05 s | 0.09 s, 2.08 s |
+| `t1` to the first frame | 0.36 s, 2.27 s | 0.97 s, 2.77 s |
+| First frame to the second frame | 0.63 s, 0.69 s | 1.45 s, 3.24 s |
+| Second frame to the next `t0` | 0.22 s, 0.72 s | 0.98 s, 2.00 s |
+| Cycle | 1.88 s, 3.12 s | 4.35 s, 6.65 s |
+
+Map sync ended at 71.4 min (adb: 96.1 min) in 1904 steps (adb: 1214). The
+extra steps are in the unit detail: 231 weapon cards (adb: 77), 30 ally
+taps (adb: 10), 56 `unit_detail_action__close` (adb: 0), and 117
+`unmatched glyphs` warnings (adb: 39). Hypothesis: the reader cannot read
+the weapon categories on decoded frames, and the agent reads the unit
+again. Tasks 8 and 9 check it.
+
+Other differences from adb:
+
+- The time from `t1` to the first frame was negative on swipes: the
+  first frame could come before the swipe ended. `first_delay` now counts
+  from `Dispatch.t1` (user decision, 2026-12-17).
+- A fade to black reads as `power_save_dim` (mean gray below 20). The stream
+  catches fades that last about 1 s, and the agent taps (1170, 90) during
+  the transition. The 10 adb rounds read `power_save_dim` 2 times.
+- The first tap on 出擊 in `sortie_prep` showed no change for 5 s. The
+  second tap started `loading`. The cause is not known.
