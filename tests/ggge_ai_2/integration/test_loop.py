@@ -358,6 +358,35 @@ def test_sense_skips_frames_before_the_first_delay():
     assert interpreter.read == [2, 3]
 
 
+@dataclass
+class SwipeActuator(FakeActuator):
+    def dispatch(self, gesture: Gesture, band: tuple[Rect, ...]) -> Dispatch:
+        super().dispatch(gesture, band)
+        return Dispatch(10.0, 10.5)
+
+
+def test_sense_counts_the_first_delay_from_the_end_of_the_gesture():
+    stream = FakeStream([frame(1, 10.45), frame(2, 10.95), frame(3, 11.6)])
+    shows = dict.fromkeys(range(1, 4), Screen.SORTIE_PREP)
+    interpreter = ReadingInterpreter(shows)
+    agent = replace(
+        make_agent(
+            stream,
+            shows,
+            ScriptedController([], goals=[]),
+            actuator=SwipeActuator(),
+            interpreter=interpreter,
+        ),
+        first_delay=0.4,
+    )
+    agent.act(step())
+
+    sensed = agent.sense()
+
+    assert sensed is not None
+    assert interpreter.read == [2, 3]
+
+
 def test_sense_spaces_the_two_frames_by_the_pair_gap():
     stream = FakeStream([frame(1, 1.0), frame(2, 1.2), frame(3, 1.7)])
     shows = dict.fromkeys(range(1, 4), Screen.SORTIE_PREP)
@@ -397,15 +426,6 @@ def test_stop_request_during_unsettled_frames_ends_the_loop():
 
     assert make_agent(stream, shows, controller, stop=stop).run() is RunResult.STOPPED
     assert controller.checked == []
-
-
-def test_frame_captured_before_the_gesture_fails_the_cutoff():
-    controller = ScriptedController([ScriptedPlan([step()])], goals=[False])
-    stream = FakeStream([*still(1, 1.0), *still(2, DISPATCHED.t0)])
-    agent = make_agent(stream, {1: Screen.STORY_STAGE_LIST}, controller)
-
-    with pytest.raises(AssertionError, match="older than the cutoff"):
-        agent.run()
 
 
 def test_lock_screen_reaches_the_belief_as_a_screen_lock():

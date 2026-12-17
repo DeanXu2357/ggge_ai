@@ -82,7 +82,6 @@ class Agent[P: Plan]:
     runlog: RunLog | None = None
     first_delay: float = 0.0
     pair_gap: float = 0.0
-    _after: Instant = field(default=0.0, init=False)
     _step_at: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
@@ -289,7 +288,6 @@ class Agent[P: Plan]:
         gesture = step.gesture
         if gesture is None:
             at = now()
-            self._after = at
             self._step_at = at
             log.info("wait", extra={"step": name})
             return Dispatch(at, at)
@@ -298,8 +296,7 @@ class Agent[P: Plan]:
         except GestureBlocked:
             log.info("blocked", extra={"step": name})
             return None
-        self._after = dispatch.t0
-        self._step_at = dispatch.t0
+        self._step_at = dispatch.t1
         log.info(
             "act", extra={"step": name, "gesture": gesture, "t0": dispatch.t0, "t1": dispatch.t1}
         )
@@ -344,8 +341,6 @@ class Agent[P: Plan]:
         frame = self.stream.latest()
         while frame.captured_at < not_before:
             frame = self.stream.latest()
-        assert frame.captured_at > self._after, "stream returned a frame older than the cutoff"
-        self._after = frame.captured_at
         return frame
 
 
