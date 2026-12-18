@@ -23,28 +23,41 @@ CYCLE = "cycle"
 
 
 def spans(path: Path) -> Iterator[tuple[str, float]]:
-    """Give the name and the seconds of each span in an OTLP JSON span file."""
-    for line in path.read_text(encoding="utf-8").splitlines():
-        for resource in json.loads(line).get("resourceSpans", []):
+    """Give the name and the seconds of each span in an OTLP JSON span file.
+
+    Skip a line that is not JSON, with a warning: a run that was killed during a write can
+    leave a cut last line.
+    """
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, start=1):
+        try:
+            request = json.loads(line)
+        except json.JSONDecodeError:
+            print(f"{path.parent.name}: skipped line {number} of {path.name}", file=sys.stderr)
+            continue
+        for resource in request.get("resourceSpans", []):
             for scope in resource.get("scopeSpans", []):
                 for span in scope.get("spans", []):
                     # OTLP JSON leaves out a field with the value 0.
                     end, start = span.get("endTimeUnixNano", 0), span.get("startTimeUnixNano", 0)
-                    nanos = int(end) - int(start)
-                    yield span["name"], nanos / 1e9
+                    yield span["name"], (int(end) - int(start)) / 1e9
 
 
 def span_totals(path: Path) -> dict[str, float]:
+    return _totals(list(spans(path)))
+
+
+def _totals(named: list[tuple[str, float]]) -> dict[str, float]:
     totals: dict[str, float] = {}
-    for name, seconds in spans(path):
+    for name, seconds in named:
         totals[name] = totals.get(name, 0.0) + seconds
     return totals
 
 
 def report(run_dir: Path) -> list[str]:
-    path = run_dir / SPAN_FILE
-    totals = span_totals(path)
-    cycles = Counter(name for name, _ in spans(path))[CYCLE]
+    named = list(spans(run_dir / SPAN_FILE))
+    totals = _totals(named)
+    cycles = Counter(name for name, _ in named)[CYCLE]
     lines = [f"{run_dir.name}: {cycles} cycles"]
     width = max(len(name) for name in totals) if totals else 0
     for name, seconds in sorted(totals.items(), key=lambda item: -item[1]):

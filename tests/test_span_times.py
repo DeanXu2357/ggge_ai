@@ -60,3 +60,15 @@ def test_a_run_without_spans_is_reported_and_the_others_still_print(
     captured = capsys.readouterr()
     assert "20261201-090000: no spans.jsonl" in captured.err
     assert "20261218-120000: 1 cycles" in captured.out
+
+
+def test_a_cut_line_is_skipped_with_a_warning(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    run_dir = write_run(tmp_path, "20261218-120000", [("cycle", 0.0, 2.0)])
+    with (run_dir / "spans.jsonl").open("a", encoding="utf-8") as out:
+        out.write('{"resourceSpans": [')
+
+    assert main([str(run_dir)]) == 0
+
+    captured = capsys.readouterr()
+    assert "20261218-120000: 1 cycles" in captured.out
+    assert "20261218-120000: skipped line 2 of spans.jsonl" in captured.err
