@@ -56,6 +56,12 @@ from ggge_ai_2.interpreter.elements.unit_detail import (
 )
 from ggge_ai_2.interpreter.elements.unit_card import unit_cards
 from ggge_ai_2.interpreter.elements.unit_detail import TITLE_REGION as UNIT_DETAIL_TITLE_REGION
+from ggge_ai_2.interpreter.elements.unit_detail_list import (
+    ListCard,
+    ListKind,
+    list_cards,
+    list_headers,
+)
 from ggge_ai_2.interpreter.elements.unit_list import UnitListButton, unit_list
 from ggge_ai_2.interpreter.elements.unit_panel import left_unit_panel, right_unit_panel
 from ggge_ai_2.interpreter.elements.weapon_info import LEGEND_BOX as WEAPON_INFO_LEGEND_BOX
@@ -111,6 +117,20 @@ class ShapeDetector:
 
 
 @dataclass(frozen=True)
+class GatedDetector:
+    """Detect the 'parts' only in a frame where 'gate' finds its element."""
+
+    gate: ElementDetector
+    parts: tuple[ElementDetector, ...]
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        found = self.gate.detect(image)
+        if not found:
+            return ()
+        return (*found, *(seen for part in self.parts for seen in part.detect(image)))
+
+
+@dataclass(frozen=True)
 class ContentDetector:
     element: ModelElement
     region: Region
@@ -147,6 +167,26 @@ class PlaceDetector:
 
     def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
         return tuple(SeenElement(self.element, None, box) for box in self.places(image))
+
+
+LIST_CARDS = {
+    ListCard.WEAPON: ModelElement.UNIT_DETAIL_WEAPON_CARD,
+    ListCard.SKILL: ModelElement.UNIT_DETAIL_SKILL_CARD,
+    ListCard.ABILITY: ModelElement.UNIT_DETAIL_ABILITY_CARD,
+}
+LIST_HEADERS = {
+    ListKind.ACTION: ModelElement.UNIT_DETAIL_ACTION_HEADER,
+    ListKind.ABILITY: ModelElement.UNIT_DETAIL_ABILITY_HEADER,
+}
+
+
+@dataclass(frozen=True)
+class UnitDetailListDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        return (
+            *(SeenElement(LIST_CARDS[kind], None, box) for kind, box in list_cards(image)),
+            *(SeenElement(LIST_HEADERS[kind], None, box) for kind, box in list_headers(image)),
+        )
 
 
 @dataclass(frozen=True)
@@ -216,7 +256,6 @@ def _unit_detail_bottom(image: np.ndarray) -> str | None:
 
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "detail_button": ModelElement.UNIT_DETAIL_DETAIL_BUTTON,
-    "close_button": ModelElement.UNIT_DETAIL_CLOSE_BUTTON,
     "pilot_panel": ModelElement.UNIT_DETAIL_PILOT_PANEL,
     "box_weapons": ModelElement.UNIT_DETAIL_BOX_WEAPONS,
     "box_abilities": ModelElement.UNIT_DETAIL_BOX_ABILITIES,
@@ -237,14 +276,31 @@ DETECTORS: tuple[ElementDetector, ...] = (
     ContentDetector(ModelElement.AUTO_KEY, AUTO_RECT, lambda image: auto_mode(image).value),
     UnitListDetector(),
     ShapeDetector(ModelElement.OVERLAY_FRAME, OVERLAY_FRAME_REGION, has_overlay_frame),
-    ShapeDetector(ModelElement.UNIT_DETAIL_TITLE, UNIT_DETAIL_TITLE_REGION, has_unit_detail_title),
-    ShapeDetector(ModelElement.UNIT_DETAIL_MECH_PANEL, MECH_PANEL_REGION, has_mech_panel),
-    *(
-        ShapeDetector(element, SHAPE_REGIONS[name], _unit_detail_shape(name))
-        for name, element in UNIT_DETAIL_PARTS.items()
+    # A part of the unit detail page counts only with the title of the page. On a decoded video
+    # frame of the map, the terrain box and the grid lines can give the shape of the pilot
+    # panel, and the box of a false panel hides the map cells under it.
+    GatedDetector(
+        ShapeDetector(
+            ModelElement.UNIT_DETAIL_TITLE, UNIT_DETAIL_TITLE_REGION, has_unit_detail_title
+        ),
+        (
+            ShapeDetector(ModelElement.UNIT_DETAIL_MECH_PANEL, MECH_PANEL_REGION, has_mech_panel),
+            *(
+                ShapeDetector(element, SHAPE_REGIONS[name], _unit_detail_shape(name))
+                for name, element in UNIT_DETAIL_PARTS.items()
+            ),
+            ContentDetector(ModelElement.UNIT_DETAIL_TABS, TAB_BAR_REGION, _unit_detail_tab),
+            ContentDetector(ModelElement.UNIT_DETAIL_BOTTOM, BOTTOM_REGION, _unit_detail_bottom),
+            UnitDetailListDetector(),
+        ),
     ),
-    ContentDetector(ModelElement.UNIT_DETAIL_TABS, TAB_BAR_REGION, _unit_detail_tab),
-    ContentDetector(ModelElement.UNIT_DETAIL_BOTTOM, BOTTOM_REGION, _unit_detail_bottom),
+    # The windows over the unit detail page hide its title, and their screens need the close
+    # button.
+    ShapeDetector(
+        ModelElement.UNIT_DETAIL_CLOSE_BUTTON,
+        SHAPE_REGIONS["close_button"],
+        _unit_detail_shape("close_button"),
+    ),
     TemplateDetector(
         ModelElement.MENU_KEY, "key_menu", MENU_KEY_SEARCH, TEMPLATE_SCORE, MENU_KEY_BOX
     ),

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import cv2
 import numpy as np
 
 from ggge_ai_2.unitdetailparser.combination_info import (
@@ -136,3 +139,23 @@ def test_low_confidence_accepts_explicit_none_and_flags_blank_or_conflict() -> N
 
     # Section with no following header in the frame (possibly cut by viewport bottom) -> not flagged.
     assert _low_confidence(blank, headers[:1], (), (), 0) is False
+
+
+LOSSLESS = Path(__file__).resolve().parents[3] / "fixtures/lossless"
+
+
+# A frame of the adb round 20261207-112830. The luminance of the series bar blends with the
+# background on the edge rows, so the bar rows start above the bar.
+def test_reads_a_header_whose_bar_edge_blends_with_the_background() -> None:
+    crop = cv2.imread(str(LOSSLESS / "combination_info_2277_x770_y210.png"))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[210 : 210 + crop.shape[0], 770 : 770 + crop.shape[1]] = crop
+
+    info = read_combination_info(image)
+
+    assert [header.section for header in info.headers] == [
+        CombinationSection.MECH_SERIES,
+        CombinationSection.PILOT_SERIES,
+        CombinationSection.MECH_PROPERTIES,
+    ]

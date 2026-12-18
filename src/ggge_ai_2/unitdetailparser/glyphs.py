@@ -56,6 +56,17 @@ def ink_score(area: np.ndarray) -> np.ndarray:
     return np.clip(blue_lead, 0, None) + np.clip(darkness, 0, None)
 
 
+def contrast_score(area: np.ndarray) -> np.ndarray:
+    """Score each pixel by how far its luminance is from the background of the box.
+
+    The median is the background, because the text covers a minority of the box.
+    """
+    # The score uses the luminance only. A video stream keeps the luminance at full size and
+    # the color at half size, so the color blurs the gap of a '6' and the center of an '8'.
+    luminance = cv2.cvtColor(np.ascontiguousarray(area), cv2.COLOR_BGR2GRAY).astype(np.int32)
+    return np.abs(luminance - int(np.median(luminance)))
+
+
 def white_score(area: np.ndarray) -> np.ndarray:
     return np.clip(area.min(axis=2).astype(np.int32) - WHITE_FLOOR, 0, None)
 
@@ -155,6 +166,12 @@ def templates(font: str) -> dict[str, np.ndarray]:
 def similarity(a: np.ndarray, b: np.ndarray) -> float:
     _, best, _, _ = cv2.minMaxLoc(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED))
     return float(best)
+
+
+def best_match(a: np.ndarray, b: np.ndarray) -> tuple[float, int]:
+    """Return the similarity of 'b' in 'a' and the row of 'a' where 'b' matches best."""
+    _, best, _, (_, row) = cv2.minMaxLoc(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED))
+    return float(best), int(row)
 
 
 def read_glyphs(mask: np.ndarray, font: str, split: bool = True) -> list[str] | None:

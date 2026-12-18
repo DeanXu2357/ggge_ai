@@ -4,6 +4,10 @@ import logging
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from threading import Event
+from uuid import uuid4
+
+from opentelemetry import trace
+from opentelemetry.trace import Tracer, format_trace_id
 
 from ggge_ai_2.actuator.contract import Actuator, Dispatch, Gesture, GestureBlocked, Key, Tap
 from ggge_ai_2.agent.clock import Instant, now
@@ -25,7 +29,13 @@ from ggge_ai_2.belief.contract import (
     UiSource,
     screen_history,
 )
-from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
+from ggge_ai_2.interpreter.contract import (
+    AutoMode,
+    Interpreter,
+    Screen,
+    Situation,
+    TransitionFrame,
+)
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (
     UiAutoMode,
@@ -39,6 +49,10 @@ log = logging.getLogger(__name__)
 cycle_log = logging.getLogger(f"{__name__}.cycle")
 
 MISMATCH_LIMIT = 3
+# A transition frame is read again on a frame this many seconds later. After this many
+# transition frames in a row, the fallback reads the last one.
+TRANSITION_GAP = 0.3
+TRANSITION_LIMIT = 10
 PASSING_SCREENS = {
     Screen.LOADING: Passing.WAIT,
     Screen.SIMPLIFY_WEAPON_ANIME: Passing.WAIT,
@@ -80,7 +94,10 @@ class Agent[P: Plan]:
     belief: Belief
     stop: Event = field(default_factory=Event)
     runlog: RunLog | None = None
-    _after: Instant = field(default=0.0, init=False)
+    first_delay: float = 0.0
+    pair_gap: float = 0.0
+    tracer: Tracer = field(default_factory=lambda: trace.get_tracer(__name__))
+    _step_at: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
     _outside_candidates: bool = field(default=False, init=False)
@@ -90,94 +107,98 @@ class Agent[P: Plan]:
         predicted: Predicted | None = None
         mismatches = 0
         history: list[object] = []
+        execution_id = uuid4().hex
+        cycle = 0
         while not self.stop.is_set():
-            sensed = self.sense()
-            if sensed is None:
-                break
-            self.belief = self.belief.update(sensed)
+            cycle += 1
+            attributes = {"cycle": cycle, "execution.id": execution_id}
+            with self.tracer.start_as_current_span("cycle", attributes=attributes):
+                sensed = self.sense()
+                if sensed is None:
+                    break
+                self.belief = self.belief.update(sensed)
 
-            if self.plan_controller.goal_reached(self.belief):
-                if plan is not None:
-                    history.append(self.plan_controller.review(plan, self.belief))
-                self._record(predicted, None, None)
-                return RunResult.DONE
-
-            passing = self.belief.passing is not None
-            matched: bool | None = None
-            if not passing:
-                matched = None if predicted is None else self.matches(self.belief, predicted)
-                mismatches = mismatches + 1 if matched is False else 0
-            effect_failed = mismatches >= MISMATCH_LIMIT
-            try:
-                self.guard(self.belief)
-            except UnreadableScreen as unreadable:
-                log.error(
-                    "guard on an unreadable screen",
-                    extra={
-                        "unreadable_since_frame_seq": unreadable.belief.ui_basis.frame_seq,
-                    },
-                )
-                self._record(predicted, matched, None)
-                return RunResult.HALTED
-
-            try:
-                plan_invalid = plan is not None and not plan.still_valid(self.belief)
-
-                if plan is None or effect_failed or plan_invalid:
+                if self.plan_controller.goal_reached(self.belief):
                     if plan is not None:
                         history.append(self.plan_controller.review(plan, self.belief))
-                    plan = self.plan_controller.think(self.belief, history)
-                    mismatches = 0
-                    if plan is None:
-                        self._record(predicted, matched, None)
-                        return RunResult.HALTED
+                    self._record(predicted, None, None)
+                    return RunResult.DONE
 
-                step = plan.next(self.belief)
-            except UnreachableGoal as unreachable:
-                log.error(
-                    "no path to the goal",
-                    extra={
-                        "goal": unreachable.goal,
-                        "believed_ui": unreachable.belief.ui,
-                        "history": screen_history(unreachable.belief),
-                    },
-                )
-                self._record(predicted, matched, None)
-                return RunResult.HALTED
-            dispatch = self.act(step)
-            self._record(predicted, matched, step)
-            if not passing:
-                if dispatch is None or not step.expected:
-                    predicted = None
-                else:
-                    predicted = self.predict(step, dispatch)
+                passing = self.belief.passing is not None
+                matched: bool | None = None
+                if not passing:
+                    matched = None if predicted is None else self.matches(self.belief, predicted)
+                    mismatches = mismatches + 1 if matched is False else 0
+                effect_failed = mismatches >= MISMATCH_LIMIT
+                try:
+                    self.guard(self.belief)
+                except UnreadableScreen as unreadable:
+                    log.error(
+                        "guard on an unreadable screen",
+                        extra={
+                            "unreadable_since_frame_seq": unreadable.belief.ui_basis.frame_seq,
+                        },
+                    )
+                    self._record(predicted, matched, None)
+                    return RunResult.HALTED
+
+                try:
+                    plan_invalid = plan is not None and not plan.still_valid(self.belief)
+
+                    if plan is None or effect_failed or plan_invalid:
+                        if plan is not None:
+                            history.append(self.plan_controller.review(plan, self.belief))
+                        plan = self.plan_controller.think(self.belief, history)
+                        mismatches = 0
+                        if plan is None:
+                            self._record(predicted, matched, None)
+                            return RunResult.HALTED
+
+                    step = plan.next(self.belief)
+                except UnreachableGoal as unreachable:
+                    log.error(
+                        "no path to the goal",
+                        extra={
+                            "goal": unreachable.goal,
+                            "believed_ui": unreachable.belief.ui,
+                            "history": screen_history(unreachable.belief),
+                        },
+                    )
+                    self._record(predicted, matched, None)
+                    return RunResult.HALTED
+                dispatch = self.act(step)
+                self._record(predicted, matched, step)
+                if not passing:
+                    if dispatch is None or not step.expected:
+                        predicted = None
+                    else:
+                        predicted = self.predict(step, dispatch)
         return RunResult.STOPPED
 
     def sense(self) -> Sensed | None:
         started = now()
         candidates = self.candidates(self.belief)
-        first = self._capture()
-        first_situation = self.interpreter.interpret(first, candidates)
-        if first_situation is None:
-            first_situation = self.fallback.interpret(first, candidates)
-        while True:
-            if self.stop.is_set():
-                return None
-            second = self._capture()
-            situation = self.interpreter.interpret(second, candidates)
-            if situation is None:
-                situation = self.fallback.interpret(second, candidates)
-            if _reading(situation) == _reading(first_situation):
-                break
-            log.info(
-                "sense unsettled",
-                extra={
-                    "frame_seq": second.seq,
-                    "first": _reading(first_situation),
-                    "second": _reading(situation),
-                },
+        with self.tracer.start_as_current_span("settle"):
+            first, first_situation = self._interpret(
+                self._capture(self._step_at + self.first_delay), candidates
             )
-            first, first_situation = second, situation
+            while True:
+                if self.stop.is_set():
+                    return None
+                second, situation = self._interpret(
+                    self._capture(first.captured_at + self.pair_gap), candidates
+                )
+                if _reading(situation) == _reading(first_situation):
+                    break
+                log.info(
+                    "sense unsettled",
+                    extra={
+                        "frame_seq": second.seq,
+                        "first": _reading(first_situation),
+                        "second": _reading(situation),
+                    },
+                )
+                first, first_situation = second, situation
         still = StillWindow(first.captured_at, second.captured_at, second.seq)
 
         self._frame, self._situation = second, situation
@@ -286,7 +307,7 @@ class Agent[P: Plan]:
         gesture = step.gesture
         if gesture is None:
             at = now()
-            self._after = at
+            self._step_at = at
             log.info("wait", extra={"step": name})
             return Dispatch(at, at)
         try:
@@ -294,7 +315,7 @@ class Agent[P: Plan]:
         except GestureBlocked:
             log.info("blocked", extra={"step": name})
             return None
-        self._after = dispatch.t0
+        self._step_at = dispatch.t1
         log.info(
             "act", extra={"step": name, "gesture": gesture, "t0": dispatch.t0, "t1": dispatch.t1}
         )
@@ -309,6 +330,11 @@ class Agent[P: Plan]:
         ui, passing = self.belief.ui, self.belief.passing
         height, width = frame.image.shape[:2]
         gesture = None if step is None else step.gesture
+        cycle = trace.get_current_span()
+        cycle.set_attribute("frame_seq", frame.seq)
+        if step is not None:
+            cycle.set_attribute("step", step.name)
+        context = cycle.get_span_context()
         entry = StepRecord(
             frame_seq=frame.seq,
             time=frame.captured_at,
@@ -327,6 +353,7 @@ class Agent[P: Plan]:
             step=None if step is None else step.name,
             gesture=None if gesture is None else _gesture_text(gesture, width, height),
             frame=thumbnail_name(frame.seq),
+            trace_id=format_trace_id(context.trace_id) if context.is_valid else None,
         )
         cycle_log.info(_cycle_summary(entry), extra=asdict(entry))
         if self.runlog is None:
@@ -335,11 +362,34 @@ class Agent[P: Plan]:
         if matched is False:
             self.runlog.save_frame(frame)
 
-    def _capture(self) -> Frame:
-        frame = self.stream.latest()
-        assert frame.captured_at > self._after, "stream returned a frame older than the cutoff"
-        self._after = frame.captured_at
-        return frame
+    def _interpret(
+        self, frame: Frame, candidates: frozenset[Screen]
+    ) -> tuple[Frame, Situation | None]:
+        """Read the frame, or a later frame in place of a transition frame."""
+        transitions = 0
+        while True:
+            try:
+                situation = self.interpreter.interpret(frame, candidates)
+            except TransitionFrame:
+                transitions += 1
+                log.info(
+                    "transition frame", extra={"frame_seq": frame.seq, "in_a_row": transitions}
+                )
+                if transitions < TRANSITION_LIMIT:
+                    frame = self._capture(frame.captured_at + TRANSITION_GAP)
+                    continue
+                situation = None
+            if situation is None:
+                situation = self.fallback.interpret(frame, candidates)
+            return frame, situation
+
+    def _capture(self, not_before: Instant) -> Frame:
+        with self.tracer.start_as_current_span("capture") as span:
+            frame = self.stream.latest()
+            while frame.captured_at < not_before:
+                frame = self.stream.latest()
+            span.set_attribute("frame_seq", frame.seq)
+            return frame
 
 
 def _gesture_text(gesture: Gesture, width: int, height: int) -> str:

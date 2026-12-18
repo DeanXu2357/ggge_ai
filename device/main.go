@@ -54,7 +54,7 @@ func run() error {
 	serial := fs.String("serial", "", "adb serial of the phone (required)")
 	socket := fs.String("socket", defaultSocket(), "Unix socket path")
 	codec := fs.String("codec", "h264", "video codec: h264 or h265")
-	bitRate := fs.String("bit-rate", "8M", "video bit rate, for example 8M")
+	bitRate := fs.String("bit-rate", "32M", "video bit rate, for example 32M")
 	maxSize := fs.Int("max-size", 0, "longest video side in pixels; 0 is the full size")
 	gesture := fs.String("gesture", "scrcpy", "gesture path: scrcpy or adb")
 	server := fs.String("scrcpy-server", "device/third_party/scrcpy-server", "scrcpy-server "+scrcpy.ServerVersion+" file")

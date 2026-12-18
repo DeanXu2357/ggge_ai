@@ -18,7 +18,9 @@ from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 
 SCREENS = Path(__file__).resolve().parents[3] / "assets" / "screen_model" / "screens.json"
 FLAGS = ("phase", "auto", "unit_list")
-SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "reading_blocks", "scroll", "note"})
+SCREEN_KEYS = frozenset(
+    {"screen", "needs", *FLAGS, "map", "reading_blocks", "scroll", "allows", "note"}
+)
 NEED_KEYS = frozenset({"element", "content"})
 MAP_KEYS = frozenset({"chevrons"})
 SCROLL_KEYS = frozenset({"sections", "required"})
@@ -87,6 +89,7 @@ def check_screens(data: Raw) -> None:
                 for block in sorted(set(blocks))
                 if blocks.count(block) > 1
             ]
+        problems += _check_allows(str(name), raw, elements)
         if "scroll" in raw:
             if not isinstance(raw["scroll"], Mapping):
                 problems.append(f"{name}: 'scroll' is not an object")
@@ -98,8 +101,54 @@ def check_screens(data: Raw) -> None:
         if names.count(name) > 1
     ]
     problems += [f"'{name}' has no definition" for name in sorted(screens - set(names))]
+    problems += _check_blinking(data)
     if problems:
         raise InvalidScreens(problems)
+
+
+def _check_allows(name: str, raw: Raw, elements: set[str]) -> list[str]:
+    if "allows" not in raw:
+        return []
+    allows: Any = raw["allows"]
+    if not isinstance(raw["allows"], list):
+        return [f"{name}: 'allows' is not a list"]
+    return [
+        *(
+            f"{name}: '{element}' is not a ModelElement"
+            for element in allows
+            if element not in elements
+        ),
+        *(
+            f"{name}: '{element}' is in 'allows' more than one time"
+            for element in sorted(set(allows))
+            if allows.count(element) > 1
+        ),
+    ]
+
+
+def _check_blinking(data: Raw) -> list[str]:
+    blinking: Any = data.get("blinking_blocks", [])
+    if not isinstance(data.get("blinking_blocks", []), list):
+        return ["'blinking_blocks' is not a list"]
+    known = {block.value for block in ModelReadingBlock}
+    shown = {block for raw in data["screens"] for block in raw.get("reading_blocks", ())}
+    return [
+        *(
+            f"'{block}' in 'blinking_blocks' is not a ModelReadingBlock"
+            for block in blinking
+            if block not in known
+        ),
+        *(
+            f"'{block}' is in 'blinking_blocks' more than one time"
+            for block in sorted(set(blinking))
+            if blinking.count(block) > 1
+        ),
+        *(
+            f"'{block}' in 'blinking_blocks' is in the 'reading_blocks' of no screen"
+            for block in blinking
+            if block in known and block not in shown
+        ),
+    ]
 
 
 def definitions_from_screens(data: Raw) -> tuple[ScreenDefinition, ...]:
@@ -119,6 +168,11 @@ def _definition(raw: Raw) -> ScreenDefinition:
             ModelReadingBlock(block) for block in raw.get("reading_blocks", ())
         ),
         scroll=_scroll(raw["scroll"]) if "scroll" in raw else None,
+        allows=(
+            None
+            if "allows" not in raw
+            else frozenset(ModelElement(element) for element in raw["allows"])
+        ),
     )
 
 
@@ -179,3 +233,11 @@ def scroll_structures(path: Path = SCREENS) -> Mapping[ModelScreen, ScrollStruct
 def scroll_structure(screen: ModelScreen, path: Path = SCREENS) -> ScrollStructure:
     """Return the declared scroll structure of 'screen'."""
     return scroll_structures(path)[screen]
+
+
+@cache
+def blinking_blocks(path: Path = SCREENS) -> frozenset[ModelReadingBlock]:
+    """Return the reading blocks whose values blink, so that one frame can show a dim value."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    check_screens(data)
+    return frozenset(ModelReadingBlock(block) for block in data.get("blinking_blocks", ()))

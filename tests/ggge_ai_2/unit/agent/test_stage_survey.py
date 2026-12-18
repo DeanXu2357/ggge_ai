@@ -139,7 +139,7 @@ BONUS = read.Parameter(775, read.ParameterKind.BONUS)
 
 def test_a_unit_takes_the_numbers_of_the_readings_at_its_anchor():
     cells = {(2, 1): 0, (3, 1): 0}
-    readings = (SUMMARY_PAGE, tab(RAISED), tab(BONUS))
+    readings = (SUMMARY_PAGE, tab(RAISED), tab(BONUS), tab(RAISED), tab(BONUS))
 
     (unit,) = surveyed(judgment(cells, {0: enemy()}), details={(2, 1): readings}).units
 
@@ -153,15 +153,29 @@ def test_a_unit_takes_the_numbers_of_the_readings_at_its_anchor():
     assert detail.pilot_parameters.level == 9
 
 
-def test_a_number_takes_the_last_reading_that_gives_it():
-    readings = (tab(RAISED), tab(None, power=None))
+def test_a_steady_number_takes_the_last_reading_that_gives_it():
+    readings = (tab(RAISED, power=91000), tab(RAISED), tab(None, power=None))
 
     (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
 
-    assert (unit.detail.total_power, unit.detail.mech_parameters.hp) == (
-        91016,
-        stage.Parameter(21000, None),
-    )
+    assert unit.detail.total_power == 91016
+
+
+def test_a_blinking_number_takes_the_value_that_most_frames_agree_on():
+    misread = read.Parameter(21800, read.ParameterKind.RAISED_TOTAL)
+    readings = (tab(RAISED), tab(BONUS), tab(RAISED), tab(None), tab(BONUS), tab(misread))
+
+    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
+
+    assert unit.detail.mech_parameters.hp == stage.Parameter(21000, 775)
+
+
+def test_a_blinking_number_without_agreement_stays_unread():
+    readings = (tab(RAISED), tab(BONUS), tab(BONUS))
+
+    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
+
+    assert unit.detail.mech_parameters.hp == stage.Parameter(None, 775)
 
 
 def test_a_unit_without_readings_has_no_numbers():
@@ -293,7 +307,10 @@ OURS = judgment(
 def test_the_sortie_holds_each_unit_that_the_player_controls_with_its_whole_detail():
     page = labeled(read.FactionLabel.PLAYER)
     data = UnitData(
-        details={(4, 2): (page, tab(RAISED), tab(BONUS)), (0, 0): (page,)},
+        details={
+            (4, 2): (page, tab(RAISED), tab(BONUS), tab(RAISED), tab(BONUS)),
+            (0, 0): (page,),
+        },
         lists={(4, 2): ((WEAPON,), (), (SKILL,))},
         combinations={(4, 2): COMBINATION},
         names={(4, 2): NAMES},

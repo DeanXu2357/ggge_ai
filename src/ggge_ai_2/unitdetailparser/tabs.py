@@ -11,11 +11,11 @@ from ggge_ai_2.unitdetailparser.contract import (
 from ggge_ai_2.unitdetailparser.glyphs import (
     GLYPH_SCORE,
     Box,
+    contrast_score,
     crop,
     glyph_boxes,
     glyph_image,
     ink_mask,
-    ink_score,
     read_glyphs,
     similarity,
     templates,
@@ -61,7 +61,7 @@ def row_box(rows: dict[str, tuple[int, int]], name: str, dx: int = 0) -> Box:
 def read_parameter(
     image: np.ndarray, box: Box, name: str, unmatched: list[str]
 ) -> Parameter | None:
-    mask = ink_mask(ink_score(crop(image, box)))
+    mask = ink_mask(contrast_score(crop(image, box)))
     if mask is None:
         return None
     parameter = _parameter(read_glyphs(mask, "column"))

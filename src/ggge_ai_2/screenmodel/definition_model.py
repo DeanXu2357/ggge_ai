@@ -20,7 +20,11 @@ class DefinitionScreenModel:
 
     def judge(self, elements: Sequence[SeenElement]) -> ScreenJudgment:
         matched = [definition for definition in self.definitions if definition.matches(elements)]
-        found = matched[0] if len(matched) == 1 else None
+        allowed = [definition for definition in matched if definition.shows_only_allowed(elements)]
+        found = allowed[0] if len(allowed) == 1 else None
+        transition = not allowed and any(
+            definition.in_transition(elements) for definition in self.definitions
+        )
         return ScreenJudgment(
             screen=None if found is None else found.screen,
             matched=frozenset(definition.screen for definition in matched),
@@ -32,6 +36,7 @@ class DefinitionScreenModel:
             map=None if found is None else found.map,
             reading_blocks=frozenset() if found is None else found.reading_blocks,
             scroll=None if found is None else found.scroll,
+            transition=transition,
         )
 
 

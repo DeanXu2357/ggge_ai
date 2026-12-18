@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from random import Random
+
+from opentelemetry import trace
+
+from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading
+from ggge_ai_2.belief.contract import UnitPanel
+from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
+from ggge_ai_2.planner.ability_survey import SurveyedAbilities
+from ggge_ai_2.planner.combination_survey import SurveyedCombination
+from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncFactory
+from ggge_ai_2.planner.unit_gaps import Gap
+from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
+from ggge_ai_2.uisearch.contract import UiSearch
+from ggge_ai_2.uisim.contract import UiSim
+
+tracer = trace.get_tracer(__name__)
+
+
+@dataclass(frozen=True)
+class TracedMapSync:
+    inner: MapSync
+
+    @property
+    def judgment(self) -> MapJudgment | None:
+        return self.inner.judgment
+
+    @property
+    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
+        return self.inner.details
+
+    @property
+    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
+        return self.inner.terrain_boxes
+
+    @property
+    def unit_terrain(self) -> Mapping[MapCell, Terrain]:
+        return self.inner.unit_terrain
+
+    @property
+    def terrain_unread(self) -> Mapping[MapCell, str]:
+        return self.inner.terrain_unread
+
+    @property
+    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
+        return self.inner.lists
+
+    @property
+    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
+        return self.inner.abilities
+
+    @property
+    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+        return self.inner.combinations
+
+    @property
+    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+        return self.inner.gaps
+
+    @property
+    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+        return self.inner.panels
+
+    @property
+    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
+        return self.inner.mech_properties
+
+    def finished(self) -> bool:
+        return self.inner.finished()
+
+    def decide(self, belief: Belief) -> MapSyncAction:
+        with tracer.start_as_current_span("map_sync.decide") as span:
+            action = self.inner.decide(belief)
+            span.set_attribute("action", type(action).__name__)
+            return action
+
+
+@dataclass(frozen=True)
+class TracedMapSyncFactory:
+    inner: MapSyncFactory
+
+    def __call__(
+        self,
+        stage: str,
+        start: int,
+        geometry: MapGeometry,
+        uisim: UiSim,
+        search: UiSearch,
+        rng: Random,
+        /,
+    ) -> MapSync:
+        return TracedMapSync(self.inner(stage, start, geometry, uisim, search, rng))

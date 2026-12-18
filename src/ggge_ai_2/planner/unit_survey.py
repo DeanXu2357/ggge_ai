@@ -8,7 +8,6 @@ from typing import ClassVar
 from ggge_ai_2.belief.contract import (
     MechParameters,
     MechPropertyRow,
-    ParameterKind,
     PilotParameters,
     ScreenPoint,
     Sensed,
@@ -17,6 +16,7 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.mapgeom.contract import MapCell
 from ggge_ai_2.planner.ability_survey import AbilitySurvey, SurveyedAbilities
+from ggge_ai_2.planner.blink import blinking, settle
 from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
 from ggge_ai_2.planner.list_scroll import ListDone, Scroll, ScrollUp
 from ggge_ai_2.planner.map_moves import (
@@ -48,7 +48,6 @@ log = logging.getLogger(__name__)
 
 MECH_PARAMETERS = tuple(item.name for item in fields(MechParameters) if item.name != "level")
 PILOT_PARAMETERS = tuple(item.name for item in fields(PilotParameters) if item.name != "level")
-RAISED_AND_BONUS = frozenset({ParameterKind.RAISED_TOTAL, ParameterKind.BONUS})
 
 
 @dataclass(frozen=True)
@@ -306,7 +305,7 @@ class UnitSurvey:
         tab_read = Part.PARAMETERS not in self._needs or (
             bool(tabs)
             and (
-                _tab_complete([_detail(record) for record in tabs])
+                _blink_patterns_collected([_detail(record) for record in tabs])
                 or since - tabs[0].still.since >= self.TAB_WAIT
             )
         )
@@ -508,7 +507,8 @@ def _log_properties(anchor: MapCell, rows: tuple[MechPropertyRow, ...] | None) -
     log.info("mech property list", extra={"anchor": anchor, "rows": len(rows)})
 
 
-def _tab_complete(tabs: Sequence[UnitDetailReading]) -> bool:
+def _blink_patterns_collected(tabs: Sequence[UnitDetailReading]) -> bool:
+    """True when the frames agree on each pattern that each parameter row blinks through."""
     if all(reading.total_power is None for reading in tabs):
         return False
     blocks = (
@@ -517,12 +517,9 @@ def _tab_complete(tabs: Sequence[UnitDetailReading]) -> bool:
     )
     for block, names in blocks:
         for name in names:
-            kinds = {
-                parameter.kind
-                for reading in tabs
-                if (parameter := getattr(getattr(reading, block), name)) is not None
-            }
-            if ParameterKind.TOTAL not in kinds and not RAISED_AND_BONUS <= kinds:
+            seen = [getattr(getattr(reading, block), name) for reading in tabs]
+            settled = settle(seen, blinking(block))
+            if settled.total is None or settled.bonus is None:
                 return False
     return True
 

@@ -63,6 +63,10 @@ TARGET_VALUE = (1200, 376, 1300, 420)
 # The section headers stand in the left column. 武裝效果 has a fixed place.
 HEADERS = (300, 430, 480, 930)
 HEADER_SCORE = 0.8
+# The category label and the section headers are matched on their blurred outlines. The
+# 4:2:0 color of a video stream moves the edges of thin colored text, so an exact mask match
+# drops below the score; after the blur the wrong words still stay near 0.6.
+OUTLINE_SIGMA = 1.5
 TEXT = (305, 1325)
 TEXT_PAD = 10
 TEXT_BOTTOM = 925
@@ -179,7 +183,7 @@ def _categories(image: np.ndarray, dx: int) -> frozenset[WeaponCategory] | None:
     label = ink_mask(ink_score(crop(image, _shift(CATEGORY_LABEL, dx))))
     if label is None:
         return None
-    hits = _word_hits(label, "categorylabel")
+    hits = _word_hits(_outline(label), "categorylabel", outline=True)
     if any(word == "補給類型" for word, _, _ in hits):
         return frozenset()
     if not any(word == "武器類型" for word, _, _ in hits):
@@ -203,10 +207,19 @@ def _categories(image: np.ndarray, dx: int) -> frozenset[WeaponCategory] | None:
     return frozenset(found) if found else None
 
 
-def _word_hits(mask: np.ndarray, font: str) -> list[tuple[str, int, int]]:
-    """Return each word of the font that the mask holds, with its left and right column."""
+def _outline(mask: np.ndarray) -> np.ndarray:
+    return cv2.GaussianBlur(mask, (0, 0), OUTLINE_SIGMA)
+
+
+def _word_hits(mask: np.ndarray, font: str, outline: bool = False) -> list[tuple[str, int, int]]:
+    """Return each word of the font that the mask holds, with its left and right column.
+
+    With 'outline', the caller blurs the mask and each template gets the same blur.
+    """
     hits: list[tuple[str, int, int]] = []
     for word, template in templates(font).items():
+        if outline:
+            template = _outline(template)
         if template.shape[0] > mask.shape[0] or template.shape[1] > mask.shape[1]:
             continue
         scores = cv2.matchTemplate(mask, template, cv2.TM_CCOEFF_NORMED)
@@ -263,9 +276,10 @@ def _headers(image: np.ndarray, dx: int) -> dict[str, int]:
     mask = ink_mask(ink_score(crop(image, (left, top, right, bottom))))
     if mask is None:
         return {}
+    outline = _outline(mask)
     found: dict[str, int] = {}
     for name, template in templates("section").items():
-        scores = cv2.matchTemplate(mask, template, cv2.TM_CCOEFF_NORMED)
+        scores = cv2.matchTemplate(outline, _outline(template), cv2.TM_CCOEFF_NORMED)
         _, score, _, (_, y) = cv2.minMaxLoc(scores)
         if score >= HEADER_SCORE:
             found[name] = top + y

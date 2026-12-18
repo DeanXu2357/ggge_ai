@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 
 import pytest
@@ -11,9 +13,12 @@ from ggge_ai_2.planner.list_scroll import list_shift
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.ability_list import (
     _chip,  # pyright: ignore[reportPrivateUsage]
+    read_ability_list,
 )
 from ggge_ai_2.unitdetailparser.contract import (
+    AbilityHeader,
     AbilityList,
+    AbilitySection,
     BlocksNotShown,
     ChipKind,
     ReadingBlock,
@@ -174,3 +179,70 @@ def test_each_labeled_element_holds_its_text_and_the_same_text_in_each_frame() -
                 for other_top, other in elements
                 if abs(other_top - top) <= SAME_ELEMENT_ROWS
             )
+
+
+DECODED = Path(__file__).resolve().parents[3] / "fixtures/decoded"
+
+
+def _decoded_list(frame_seq: int) -> np.ndarray:
+    crop = cv2.imread(str(DECODED / f"ability_list_{frame_seq}_x770_y210.png"))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[210 : 210 + crop.shape[0], 770 : 770 + crop.shape[1]] = crop
+    return image
+
+
+# Frames that the device service stream gave in run 20261217-220203 of #130. On the phone,
+# each header shows over a whole bar, and the card above it has one description.
+@pytest.mark.parametrize(
+    ("frame_seq", "headers"),
+    [
+        (
+            18216,
+            [
+                AbilityHeader(AbilitySection.PILOT_ABILITIES, 531),
+                AbilityHeader(AbilitySection.OPTIONAL_PARTS, 751),
+            ],
+        ),
+        (14357, [AbilityHeader(AbilitySection.OPTIONAL_PARTS, 751)]),
+    ],
+)
+def test_reads_each_header_of_a_decoded_frame_and_no_panel_on_its_bar(
+    frame_seq: int, headers: list[AbilityHeader]
+) -> None:
+    listing = read_ability_list(_decoded_list(frame_seq), [])
+
+    assert [header.section for header in listing.headers] == [h.section for h in headers]
+    assert all(
+        abs(found.top - header.top) <= ROWS
+        for found, header in zip(listing.headers, headers, strict=True)
+    )
+    on_a_bar = [
+        panel
+        for panel in listing.panels
+        for header in headers
+        if header.top - ROWS <= panel.top <= header.top + 30
+    ]
+    assert on_a_bar == []
+
+
+# Frames that the device service stream gave in run 20261218-004550 of #130. The rule under
+# each title spreads over 3 rows. Each rule is 11 or 12 rows above the first panel of its card.
+@pytest.mark.parametrize(
+    ("frame_seq", "rules"),
+    [(123157, [306, 658]), (123256, [373, 640])],
+)
+def test_reads_each_title_whose_rule_spreads_over_rows(frame_seq: int, rules: list[int]) -> None:
+    listing = read_ability_list(_decoded_list(frame_seq), [])
+
+    assert len(listing.titles) == len(rules)
+    assert all(
+        abs(title.bottom - rule) <= ROWS for title, rule in zip(listing.titles, rules, strict=True)
+    )
+
+
+# Run 20261218-022318: the list top cuts a card and shows only the last 9 rows of its title.
+def test_reads_no_title_that_the_list_top_cuts() -> None:
+    listing = read_ability_list(_decoded_list(219258), [])
+
+    assert [title.top for title in listing.titles] == [387]

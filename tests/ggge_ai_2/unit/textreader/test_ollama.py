@@ -7,9 +7,11 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+from opentelemetry.trace import StatusCode
 
 from ggge_ai_2.textreader.contract import TextKind
 from ggge_ai_2.textreader.ollama import OllamaTextReader
+from tests.ggge_ai_2.spans import named, recorded_spans
 
 IMAGE = np.full((40, 200, 3), 220, np.uint8)
 
@@ -130,3 +132,24 @@ def test_the_chinese_form_of_a_logo_comes_from_its_text_without_an_image() -> No
     (message,) = body["messages"]
     assert "images" not in message
     assert "機動戦士ガンダム\n0083" in message["content"]
+
+
+def test_each_request_is_one_llm_span_with_the_model() -> None:
+    exporter = recorded_spans()
+
+    reader(FakePost({"lines": ["光之翼"]})).read(IMAGE, TextKind.NAME)
+
+    [span] = named(exporter, "llm")
+    assert dict(span.attributes or {}) == {
+        "llm.model": "gemma4:31b",
+        "llm.caller": "text_reader",
+    }
+
+
+def test_a_failed_request_ends_the_llm_span_as_an_error() -> None:
+    exporter = recorded_spans()
+
+    assert reader(FakePost(error=TimeoutError("timed out"))).read(IMAGE, TextKind.NAME) is None
+
+    [span] = named(exporter, "llm")
+    assert span.status.status_code is StatusCode.ERROR

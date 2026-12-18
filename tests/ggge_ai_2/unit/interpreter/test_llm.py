@@ -8,10 +8,12 @@ import anthropic
 import cv2
 import numpy as np
 import pytest
+from opentelemetry.trace import StatusCode
 
 from ggge_ai_2.interpreter.contract import Screen, Situation
 from ggge_ai_2.interpreter.llm import ANSWER_SCHEMA, LlmInterpreter
 from ggge_ai_2.stream.contract import Frame
+from tests.ggge_ai_2.spans import named, recorded_spans
 
 
 @dataclass
@@ -37,9 +39,12 @@ class _Response:
 class _Messages:
     response: _Response
     calls: list[dict[str, Any]] = field(default_factory=lambda: [])
+    error: Exception | None = None
 
     def create(self, **kwargs: Any) -> _Response:
         self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
         return self.response
 
 
@@ -170,3 +175,28 @@ def test_image_is_downscaled_to_width() -> None:
     image = cv2.imdecode(jpeg, cv2.IMREAD_COLOR)
     assert image is not None
     assert image.shape[:2] == (540, 1170)
+
+
+def test_each_call_is_one_llm_span_with_the_model():
+    exporter = recorded_spans()
+    interpreter, _ = _interpreter(_answer("story_stage_list"))
+
+    interpreter.interpret(Frame(np.zeros((1080, 2340, 3), np.uint8), 1.0, 3), frozenset())
+
+    [span] = named(exporter, "llm")
+    assert dict(span.attributes or {}) == {
+        "llm.model": "claude-haiku-5-5",
+        "llm.caller": "interpreter",
+    }
+
+
+def test_a_failed_call_ends_the_llm_span_as_an_error():
+    exporter = recorded_spans()
+    interpreter, messages = _interpreter(_answer("story_stage_list"))
+    messages.error = RuntimeError("down")
+
+    with pytest.raises(RuntimeError):
+        interpreter.interpret(Frame(np.zeros((1080, 2340, 3), np.uint8), 1.0, 3), frozenset())
+
+    [span] = named(exporter, "llm")
+    assert span.status.status_code is StatusCode.ERROR

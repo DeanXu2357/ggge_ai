@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -7,7 +8,12 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.stream.contract import Frame
-from ggge_ai_2.unitdetailparser.contract import GridMark, ReadingBlock, WeaponInfoReading
+from ggge_ai_2.unitdetailparser.contract import (
+    GridMark,
+    ReadingBlock,
+    WeaponCategory,
+    WeaponInfoReading,
+)
 from ggge_ai_2.unitdetailparser.glyphs import templates
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.unitdetailparser.weapon_info import (
@@ -189,3 +195,30 @@ def test_reads_a_19x19_grid_with_a_white_use_icon_on_an_effect_cell() -> None:
     assert grid.size == 19
     assert grid.origin == (9, 9)
     assert grid.cells[(9, 9)] == frozenset({GridMark.EFFECT, GridMark.USE})
+
+
+# A crop of a frame that the device service stream gave at 8 Mbit/s, pair
+# weapon_info_in_unit_detail/000 of #130. The lossless screencap of the same moment reads the
+# category 射擊 and shows the 限制 header.
+DECODED_CARD = Path(__file__).resolve().parents[3] / "fixtures/decoded/weapon_info_x290_y130.png"
+DECODED_DX = 17
+
+
+def _decoded_card() -> np.ndarray:
+    crop = cv2.imread(str(DECODED_CARD))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[130 : 130 + crop.shape[0], 290 : 290 + crop.shape[1]] = crop
+    return image
+
+
+def test_reads_the_category_on_a_decoded_frame() -> None:
+    info = read_weapon_info(_decoded_card(), [], DECODED_DX)
+
+    assert info.categories == frozenset({WeaponCategory.RANGED})
+
+
+def test_finds_the_limit_header_on_a_decoded_frame() -> None:
+    info = read_weapon_info(_decoded_card(), [], DECODED_DX)
+
+    assert info.limit is not None

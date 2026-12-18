@@ -54,7 +54,13 @@ CARD_EDGE_SHARE = 0.5
 BORDER_ROWS = 2
 # The blue bar at the left of a header.
 HEADER_BAR_X = 790
-BLUE_LEAD = 90
+# The bar differs from the list background by 41 to 68 in luminance; the cards at the
+# bar column differ by less.
+BAR_CONTRAST = 40
+# The rows of 'bar_rows' start up to 3 rows above the bar: the edge rows of the bar blend
+# with the background. A header match looks this many more rows down, and the header top is
+# the row where its template matches.
+BAR_EDGE = 4
 # A bar that the list edge cuts is shorter.
 HEADER_BAR_ROWS = 25
 # The header template holds the bar, the icon and the word, from the top of the bar.
@@ -112,10 +118,10 @@ LEVEL_GAP = 12
 
 
 def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> WeaponSkillList:
-    items: list[ListHeader | WeaponCard | SkillCard | EmptyMark] = [*_headers(image, dx)]
+    items: list[ListHeader | WeaponCard | SkillCard | EmptyMark] = [*section_headers(image, dx)]
     for top, bottom, cut in _cards(image, dx):
         # A weapon card shows the table of its values; a skill card shows none.
-        weapon = _has_table(image, top, bottom, dx)
+        weapon = has_table(image, top, bottom, dx)
         if cut is not None:
             nothing = TextImage(np.zeros((0, 0, 3), np.uint8))
             items.append(
@@ -135,6 +141,18 @@ def share(band: np.ndarray, color: tuple[int, int, int], tolerance: int) -> np.n
     return (np.abs(band - np.array(color)).sum(axis=2) <= tolerance).mean(axis=1)
 
 
+def bar_rows(image: np.ndarray, left: int, right: int) -> np.ndarray:
+    """Return the rows of the list area where a header bar can stand, from 'LIST_TOP'.
+
+    The median of the columns is the list background.
+    """
+    # The rows use the luminance only. A video stream keeps the color at half size, so the
+    # blue lead of the bar loses the edge rows of the bar.
+    area = np.ascontiguousarray(image[LIST_TOP:LIST_BOTTOM, left:right])
+    luminance = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY).astype(np.int32)
+    return (np.abs(luminance - int(np.median(luminance))) > BAR_CONTRAST).any(axis=1)
+
+
 def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[int, int]]:
     """Return the runs of True as (first, last) frame rows; the mask starts at 'start_row'."""
     found: list[tuple[int, int]] = []
@@ -149,7 +167,7 @@ def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[
     return found
 
 
-def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
+def section_headers(image: np.ndarray, dx: int) -> list[ListHeader]:
     """Return each header that the list area shows.
 
     A whole header shows its title and the line under the title. The bottom border of the
@@ -224,7 +242,7 @@ def _cards(image: np.ndarray, dx: int) -> list[tuple[int, int, Cut | None]]:
     return sorted(cards)
 
 
-def _has_table(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
+def has_table(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
     band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
     dark_rows = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
     return bool(runs(dark_rows, TABLE_BAND_ROWS, top))
@@ -463,7 +481,7 @@ def _label(glyph: np.ndarray, font: str) -> str | None:
     return best_label(glyph, templates(font))
 
 
-def _skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
+def skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
     """Return the box of the round skill icon between the card edge and the title, or None."""
     start = max(0, CARD_COLUMNS[0] + dx)
     card = np.abs(image[top:bottom].astype(np.int32) - np.array(CARD)).sum(axis=2)
@@ -502,7 +520,7 @@ def _sp(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str])
     The digit 5 of this font is close to the letter S, so the glyphs after 'SP' are read only
     against the digits.
     """
-    icon = _skill_icon(image, top, bottom, dx)
+    icon = skill_icon(image, top, bottom, dx)
     if icon is None:
         return None
     ix0, iy0, ix1, iy1 = icon

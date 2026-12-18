@@ -15,10 +15,10 @@ from ggge_ai_2.unitdetailparser.contract import (
     TextImage,
     slice_by_headers,
 )
-from ggge_ai_2.unitdetailparser.glyphs import shows_none, similarity, templates
+from ggge_ai_2.unitdetailparser.glyphs import best_match, shows_none, similarity, templates
 from ggge_ai_2.unitdetailparser.weapon_list import (
     BAND,
-    BLUE_LEAD,
+    BAR_EDGE,
     CARD,
     CARD_SHARE,
     CARD_TOLERANCE,
@@ -34,6 +34,7 @@ from ggge_ai_2.unitdetailparser.weapon_list import (
     SHADOW_SHARE,
     SHADOW_TOLERANCE,
     VIEW_COLUMNS,
+    bar_rows,
     read_level,
     runs,
     share,
@@ -63,11 +64,13 @@ CHIP_SHARE = 0.3
 CHIP_SEARCH = 8
 CHIP_SCORE = 0.8
 ICON_ROWS = 40
-# The rule under a title is a gray line across the panel band.
-RULE = (190, 180, 174)
-RULE_TOLERANCE = 12
-RULE_SHARE = 0.8
+# The rule under a title is a gray line across the panel band, 40 darker than the card in
+# luminance. A video stream spreads it over up to 3 rows, and the darkest row is 30 darker.
+RULE_CONTRAST = 20
+RULE_ROWS = 3
 RULE_BLEND = 2
+# The luminance weights of the blue, green and red channels.
+LUMINANCE = np.array([0.114, 0.587, 0.299])
 GAP_ROWS = 3
 # The icon tile of a regular card starts 12 to 64 rows under the card top. The portrait of a
 # group stands lower, centered in the group.
@@ -82,7 +85,7 @@ NONE_COLUMNS = (817, 1997)
 
 def read_ability_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> AbilityList:
     pixels = image.astype(np.int32)
-    headers = _headers(image, dx)
+    headers = section_headers(image, dx)
     card_rows = _card_rows(pixels, dx)
     outside = _outside_rows(pixels, headers, dx)
     elements: list[AbilityTitle | AbilityPanel | AbilityIcon] = [
@@ -146,13 +149,18 @@ def _outside_rows(
 def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tuple[int, int]]:
     """Return the top of the card and the last row of the rule under each whole title.
 
-    The top edge of a shadow has the rule color too, but a rule has card rows on both
-    sides. A rule can blend into the card rows next to it.
+    A shadow is darker than the card too, but a rule has card rows on both sides and is at
+    most 'RULE_ROWS' high. A rule can blend into the card rows next to it.
+
+    The card top of a whole title has a gap or a shadow above it. When the border of the list
+    top is above the card rows, the list top cuts the title.
     """
-    band = _band(pixels, PANEL_BAND, dx)
-    rule = share(band, RULE, RULE_TOLERANCE) > RULE_SHARE
+    luminance = np.median(_band(pixels, PANEL_BAND, dx) @ LUMINANCE, axis=1)
+    rule = float(np.array(CARD) @ LUMINANCE) - luminance > RULE_CONTRAST
     found: list[tuple[int, int]] = []
     for first, last in runs(rule, 1):
+        if last - first + 1 > RULE_ROWS:
+            continue
         below = last + 1 + RULE_BLEND
         row = first - 1 - RULE_BLEND
         if below >= LIST_BOTTOM or row < LIST_TOP or not card_rows[below - LIST_TOP]:
@@ -161,7 +169,7 @@ def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tu
             continue
         while row >= LIST_TOP and card_rows[row - LIST_TOP]:
             row -= 1
-        if row > LIST_TOP and row + 1 + TILE_ROWS <= LIST_BOTTOM:
+        if row > LIST_TOP + BORDER_ROWS and row + 1 + TILE_ROWS <= LIST_BOTTOM:
             found.append((row + 1, last))
     return found
 
@@ -229,32 +237,31 @@ def _shadow_rows(pixels: np.ndarray, dx: int) -> np.ndarray:
     return share(_band(pixels, BAND, dx), SHADOW, SHADOW_TOLERANCE) > SHADOW_SHARE
 
 
-def _headers(image: np.ndarray, dx: int) -> list[tuple[AbilityHeader, int]]:
+def section_headers(image: np.ndarray, dx: int) -> list[tuple[AbilityHeader, int]]:
     """Return each whole header with the last row of its bar.
 
     The two '能力' headers have the same word. Their icons, a robot and a helmet, tell them
     apart, so a frame that shows only one of them still gives its section.
     """
-    column = image[LIST_TOP:LIST_BOTTOM, HEADER_BAR_X + dx].astype(np.int32)
-    bar = (column[:, 0] - column[:, 2] > BLUE_LEAD) & (column[:, 0] > 150)
+    bar = bar_rows(image, HEADER_BAR_X + dx, HEADER_BAR_X + dx + 1)
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     found: list[tuple[AbilityHeader, int]] = []
     for top, last in runs(bar, HEADER_BAR_ROWS):
         left, up, right, down = HEADER_BOX
         x = HEADER_BAR_X + dx
         patch = gray[
-            top + up - HEADER_SEARCH : top + down + HEADER_SEARCH,
+            top + up - HEADER_SEARCH : top + down + HEADER_SEARCH + BAR_EDGE,
             x + left - HEADER_SEARCH : x + right + HEADER_SEARCH,
         ]
-        section, score = max(
+        section, (score, row) = max(
             (
-                (AbilitySection(name), similarity(patch, template))
+                (AbilitySection(name), best_match(patch, template))
                 for name, template in templates("abilityheader").items()
             ),
-            key=lambda item: item[1],
+            key=lambda item: item[1][0],
         )
         if score >= HEADER_SCORE:
-            found.append((AbilityHeader(section, top), last))
+            found.append((AbilityHeader(section, top - HEADER_SEARCH + row), last))
     return found
 
 

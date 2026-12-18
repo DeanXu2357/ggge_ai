@@ -306,7 +306,8 @@ def test_a_parameter_only_gap_accepts_any_tab_without_extra_switches() -> None:
         mech_parameters=MechParameters(10, bonus, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
         pilot_parameters=PilotParameters(9, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
     )
-    assert see(survey, 9.0, COMBINATION_TAB, detail=tab_bonus) == GoToScreens((OVERVIEW,))
+    assert see(survey, 9.0, COMBINATION_TAB, detail=tab_bonus) == WaitIntent()
+    assert see(survey, 10.0, COMBINATION_TAB, detail=tab_bonus) == GoToScreens((OVERVIEW,))
 
 
 def test_an_unopened_first_visit_stays_unvisited_and_keeps_the_menu_panel() -> None:

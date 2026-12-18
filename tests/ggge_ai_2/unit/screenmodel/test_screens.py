@@ -16,6 +16,7 @@ from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 from ggge_ai_2.screenmodel.screens import (
     SCREENS,
     InvalidScreens,
+    blinking_blocks,
     check_screens,
     definitions_from_screens,
     load_definitions,
@@ -69,6 +70,32 @@ def test_a_screen_lists_the_reading_blocks_that_it_shows() -> None:
         ModelReadingBlock.MECH_CONDITION,
         ModelReadingBlock.PILOT_CONDITION,
     }
+
+
+def test_a_screen_lists_the_other_elements_that_it_allows() -> None:
+    raw = _screen(SUMMARY, allows=["auto_key", "unit_detail_ability_card"])
+
+    [definition] = definitions_from_screens({"screens": [raw]})
+    [without] = definitions_from_screens({"screens": [_screen(SUMMARY)]})
+
+    assert definition.allows == {ModelElement.AUTO_KEY, ModelElement.UNIT_DETAIL_ABILITY_CARD}
+    assert without.allows is None
+
+
+def test_check_rejects_allowed_elements_that_are_unknown_repeated_or_not_a_list() -> None:
+    data = _every_screen(
+        _screen(SUMMARY, allows=["auto_key", "auto_kye", "auto_key"]),
+        _screen(PREVIEW, allows="auto_key"),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "unit_detail_summary: 'auto_kye' is not a ModelElement",
+        "unit_detail_summary: 'auto_key' is in 'allows' more than one time",
+        "battle_info_preview: 'allows' is not a list",
+    )
 
 
 def test_check_lists_names_that_the_model_does_not_define() -> None:
@@ -125,6 +152,30 @@ def test_check_rejects_reading_blocks_that_are_unknown_repeated_or_not_a_list() 
         "unit_detail_summary: 'mech_condition' is in 'reading_blocks' more than one time",
         "battle_info_preview: 'reading_blocks' is not a list",
     )
+
+
+def test_check_rejects_blinking_blocks_that_are_unknown_repeated_or_shown_by_no_screen() -> None:
+    data = _every_screen(_screen(SUMMARY, reading_blocks=["mech_parameters"]))
+    data["blinking_blocks"] = ["mech_parameters", "mech_status", "mech_parameters", "unit_names"]
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "'mech_status' in 'blinking_blocks' is not a ModelReadingBlock",
+        "'mech_parameters' is in 'blinking_blocks' more than one time",
+        "'unit_names' in 'blinking_blocks' is in the 'reading_blocks' of no screen",
+    )
+
+
+def test_check_rejects_blinking_blocks_that_are_not_a_list() -> None:
+    data = _every_screen()
+    data["blinking_blocks"] = "mech_parameters"
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == ("'blinking_blocks' is not a list",)
 
 
 def test_check_needs_exactly_one_definition_of_each_model_screen() -> None:
@@ -208,3 +259,10 @@ def test_check_rejects_malformed_scroll_declarations() -> None:
         " a 'name' and an 'item'",
         "unit_detail_state: 'scroll' is not an object",
     )
+
+
+def test_real_file_marks_the_parameter_blocks_as_blinking() -> None:
+    assert blinking_blocks() == {
+        ModelReadingBlock.MECH_PARAMETERS,
+        ModelReadingBlock.PILOT_PARAMETERS,
+    }

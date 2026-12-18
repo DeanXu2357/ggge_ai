@@ -2,13 +2,15 @@
 
 usage:
   uv run python scripts/run_loop_v2.py --stage STAGE [--resurvey] [--keep-frames]
-      [--serial R5CRC37JBYJ]
+      [--serial R5CRC37JBYJ] [--device adb|service] [--device-socket PATH]
 
 Start on the story stage list. --stage gives the id of the stage that the run enters.
 The run does not check the id. The anthropic client reads ANTHROPIC_API_KEY from the
 environment, and the stage store reads GGGE_DATABASE_URL. Evidence:
 data/runs/<timestamp>/run.log, steps.jsonl and frames/. With --keep-frames, stream/ holds
 every captured frame as <seq>.png and frames.csv gives the capture time of each seq.
+--device service reaches the phone through the device service on --device-socket; the
+service must run. The app version still comes from adb on both paths.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import signal
 import subprocess
 import sys
@@ -30,9 +33,15 @@ from types import FrameType
 import anthropic
 
 from ggge_ai_2.actuator.adb import AdbActuator
+from ggge_ai_2.actuator.contract import Actuator
+from ggge_ai_2.actuator.service import ServiceActuator
+from ggge_ai_2.actuator.traced import TracedActuator
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
+from ggge_ai_2.agent.traced import TracedPlanController
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
@@ -42,6 +51,7 @@ from ggge_ai_2.interpreter.llm import LlmInterpreter
 from ggge_ai_2.interpreter.llm_prompt import system_prompt
 from ggge_ai_2.interpreter.logged import LoggedInterpreter
 from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
+from ggge_ai_2.interpreter.traced import TracedInterpreter
 from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
@@ -50,8 +60,13 @@ from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
+from ggge_ai_2.device.session import DeviceSession
 from ggge_ai_2.stream.adb import AdbScreencapStream
+from ggge_ai_2.stream.service import ServiceStream
 from ggge_ai_2.textreader.config import load_text_reader
+from ggge_ai_2.textreader.traced import TracedTextReader
+from ggge_ai_2.telemetry.log_filter import TraceContextFilter
+from ggge_ai_2.telemetry.setup import start_tracing
 from ggge_ai_2.stream.contract import Stream
 from ggge_ai_2.stream.kept import KeptStream
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -84,9 +99,41 @@ class NullDomain:
         return self
 
 
+# The first delay and the pair gap of the still check, in seconds. On adb, each screencap
+# takes about 1.3 s and spaces the frames by itself.
+SPACING = {"adb": (0.0, 0.0), "service": (0.4, 0.6)}
+
+
+def default_socket() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "ggge-device.sock"
+
+
+def connect(stack: ExitStack, device: str, serial: str, socket: Path) -> tuple[Stream, Actuator]:
+    if device == "adb":
+        return AdbScreencapStream(serial), AdbActuator(serial)
+    stream = ServiceStream()
+    session = DeviceSession.open(
+        f"unix://{socket.resolve()}", "run_loop_v2", stream.on_packet, stream.on_interrupted
+    )
+    stack.callback(session.close)
+    return stream, ServiceActuator(session)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one stage on the phone.")
     parser.add_argument("--serial", default="R5CRC37JBYJ")
+    parser.add_argument(
+        "--device",
+        choices=sorted(SPACING),
+        default="adb",
+        help="reach the phone with adb directly, or through the device service",
+    )
+    parser.add_argument(
+        "--device-socket",
+        type=Path,
+        default=default_socket(),
+        help="the Unix socket of the device service",
+    )
     parser.add_argument("--interpreter", choices=["llm"], default="llm")
     parser.add_argument("--stages", type=Path, default=Path("assets/ui_stages/stages.json"))
     parser.add_argument("--stage", required=True, help="the id of the stage that the run plays")
@@ -110,6 +157,11 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("config/text_reader.yaml"),
         help="the local LLM that reads the weapon and skill text of the survey",
+    )
+    parser.add_argument(
+        "--otlp-endpoint",
+        help="also send the spans to this OTLP gRPC endpoint, for example localhost:4317"
+        " of the Jaeger that scripts/fetch_jaeger.sh downloads",
     )
     parser.add_argument(
         "--resurvey",
@@ -159,6 +211,7 @@ def on_terminal(record: logging.LogRecord) -> bool:
 def configure_logging(run_dir: Path) -> None:
     to_file = logging.FileHandler(run_dir / "run.log", encoding="utf-8")
     to_file.setFormatter(JsonLineFormatter())
+    to_file.addFilter(TraceContextFilter())
     to_stderr = logging.StreamHandler(sys.stderr)
     to_stderr.setLevel(logging.INFO)
     to_stderr.addFilter(on_terminal)
@@ -198,20 +251,28 @@ def main() -> int:
         return 2
     run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
     runlog = RunLog(run_dir)
-    interpreter = PowerSaveCueInterpreter(
-        LoggedInterpreter(
-            ElementFirstInterpreter(
-                DETECTORS,
-                DefinitionScreenModel(load_definitions(SCREENS)),
-                OpenCvMapParser(),
-                UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
+    interpreter = TracedInterpreter(
+        PowerSaveCueInterpreter(
+            LoggedInterpreter(
+                ElementFirstInterpreter(
+                    DETECTORS,
+                    DefinitionScreenModel(load_definitions(SCREENS)),
+                    OpenCvMapParser(),
+                    UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
+                )
             )
-        )
+        ),
+        "primary",
     )
     # Warning: the AUTO and unit list cues serve only the LLM interpreter. Remove them
     # together with it.
-    fallback = AutoCueInterpreter(
-        UnitListCueInterpreter(LoggedInterpreter(LlmInterpreter(client, system_prompt(raw_stages))))
+    fallback = TracedInterpreter(
+        AutoCueInterpreter(
+            UnitListCueInterpreter(
+                LoggedInterpreter(LlmInterpreter(client, system_prompt(raw_stages)))
+            )
+        ),
+        "fallback",
     )
 
     versions = app_version(args.serial), code_version()
@@ -227,8 +288,9 @@ def main() -> int:
             StitchMapGeometry(),
             Random(seed),
             args.auto_checked,
-            load_text_reader(args.text_reader),
+            TracedTextReader(load_text_reader(args.text_reader)),
             run_dir,
+            TracedMapSyncFactory(MapSyncPlanner),
         )
         return play(
             run_dir,
@@ -241,6 +303,9 @@ def main() -> int:
             seed,
             args.trace_plans,
             args.keep_frames,
+            args.device,
+            args.device_socket,
+            args.otlp_endpoint,
         )
 
 
@@ -255,6 +320,9 @@ def play(
     seed: int,
     trace_plans: bool,
     keep_frames: bool,
+    device: str,
+    device_socket: Path,
+    otlp_endpoint: str | None,
 ) -> int:
     configure_logging(run_dir)
     if trace_plans:
@@ -270,20 +338,31 @@ def play(
             "code_version": survey.code_version,
             "resurvey": survey.resurvey,
             "seed": seed,
+            "device": device,
         },
     )
-    stream: Stream = AdbScreencapStream(serial)
+    first_delay, pair_gap = SPACING[device]
     with ExitStack() as stack:
+        provider = start_tracing(
+            run_dir / "spans.jsonl",
+            run_dir.name,
+            survey.code_version,
+            survey.stage,
+            otlp_endpoint,
+        )
+        stack.callback(provider.shutdown)
+        stream, actuator = connect(stack, device, serial, device_socket)
+        actuator = TracedActuator(actuator)
         if keep_frames:
             stream = stack.enter_context(KeptStream(stream, run_dir / "stream"))
         agent = Agent(
             stream=stream,
-            actuator=AdbActuator(serial),
+            actuator=actuator,
             interpreter=interpreter,
             fallback=fallback,
             uisim=uisim,
-            plan_controller=StagePlanController(
-                UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey
+            plan_controller=TracedPlanController(
+                StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey)
             ),
             belief=Belief(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
@@ -292,6 +371,8 @@ def play(
             ),
             stop=stop,
             runlog=runlog,
+            first_delay=first_delay,
+            pair_gap=pair_gap,
         )
         clear = run_phase(agent)
         print(f"phase 1 (to {UiScreen.DROP_REWARD_RESULT}): {clear}")
@@ -299,8 +380,8 @@ def play(
         if clear is RunResult.DONE:
             agent = replace(
                 agent,
-                plan_controller=StagePlanController(
-                    UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN
+                plan_controller=TracedPlanController(
+                    StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN)
                 ),
                 belief=agent.belief,
                 stop=agent.stop,

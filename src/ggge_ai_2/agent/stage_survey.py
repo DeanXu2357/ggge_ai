@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 
 from ggge_ai_2.mapgeom import contract as geo
+from ggge_ai_2.planner.blink import blinking, settle
 from ggge_ai_2.planner.map_view import ROLES
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
@@ -183,18 +184,9 @@ def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:
     mech_tabs = [r.mech_parameters for r in readings if r.mech_parameters is not None]
     pilot_tabs = [r.pilot_parameters for r in readings if r.pilot_parameters is not None]
 
-    def parameter(blocks: Sequence[object], name: str) -> Parameter:
-        seen: list[read.Parameter | None] = [getattr(block, name) for block in blocks]
-        return Parameter(
-            total=last(
-                p.value for p in seen if p is not None and p.kind is not read.ParameterKind.BONUS
-            ),
-            bonus=last(
-                (0 if p.kind is read.ParameterKind.TOTAL else p.value)
-                for p in seen
-                if p is not None and p.kind is not read.ParameterKind.RAISED_TOTAL
-            ),
-        )
+    def parameter(block: str, blocks: Sequence[object], name: str) -> Parameter:
+        settled = settle([getattr(item, name) for item in blocks], blinking(block))
+        return Parameter(total=settled.total, bonus=settled.bonus)
 
     grades = [r.terrain_adaptability.grades for r in readings if r.terrain_adaptability is not None]
     state = last(pilot.state for pilot in pilots)
@@ -223,7 +215,7 @@ def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:
         mech_parameters=MechParameters(
             last(tab.level for tab in mech_tabs),
             **{
-                item.name: parameter(mech_tabs, item.name)
+                item.name: parameter("mech_parameters", mech_tabs, item.name)
                 for item in fields(MechParameters)
                 if item.name != "level"
             },
@@ -231,7 +223,7 @@ def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:
         pilot_parameters=PilotParameters(
             last(tab.level for tab in pilot_tabs),
             **{
-                item.name: parameter(pilot_tabs, item.name)
+                item.name: parameter("pilot_parameters", pilot_tabs, item.name)
                 for item in fields(PilotParameters)
                 if item.name != "level"
             },
