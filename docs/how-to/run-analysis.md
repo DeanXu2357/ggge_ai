@@ -128,3 +128,44 @@ script continues with the other runs.
 Each line of `steps.jsonl` and each line of `run.log` in a cycle gives
 the trace ID of that cycle. Use the trace ID to find the spans of one
 step.
+
+## View the spans in Jaeger
+
+A run can also send its spans to a local Jaeger. The file
+`spans.jsonl` does not change.
+
+1. Download Jaeger one time. The binary goes to `tools/jaeger/`, and
+   git ignores that directory:
+
+   ```sh
+   scripts/fetch_jaeger.sh
+   ```
+
+2. Start Jaeger. It keeps the spans in memory, and it receives OTLP
+   gRPC on port 4317:
+
+   ```sh
+   tools/jaeger/jaeger
+   ```
+
+   When another program uses port 4317, give Jaeger a different port:
+
+   ```sh
+   tools/jaeger/jaeger \
+       --set=receivers.otlp.protocols.grpc.endpoint=127.0.0.1:14317 \
+       --set=receivers.otlp.protocols.http.endpoint=127.0.0.1:14318
+   ```
+
+3. Start the run with the endpoint of Jaeger:
+
+   ```sh
+   uv run --python 3.12 python scripts/run_loop_v2.py --stage uc-hard-1 \
+       --otlp-endpoint localhost:4317
+   ```
+
+4. Open `http://localhost:16686` and select the service
+   `ggge-ai-agent`. Each trace is one loop cycle.
+
+When Jaeger does not run, the run continues and writes `spans.jsonl`.
+The end of the run then waits about 7 seconds for the last send, and
+the terminal shows an export error.

@@ -3,11 +3,19 @@ from __future__ import annotations
 import base64
 import json
 import re
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import grpc
+import pytest
 from google.protobuf import json_format
-from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+from opentelemetry.proto.collector.trace.v1 import trace_service_pb2_grpc
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+    ExportTraceServiceResponse,
+)
 from opentelemetry.sdk.trace import TracerProvider
 
 from ggge_ai_2.telemetry.setup import tracer_provider
@@ -114,3 +122,45 @@ def test_the_file_parses_back_into_a_request(tmp_path: Path):
                 span[key] = _hex_to_base64(span[key])
     request = json_format.ParseDict(line, ExportTraceServiceRequest())
     assert sum(len(scope.spans) for scope in request.resource_spans[0].scope_spans) == 2
+
+
+class Collector(trace_service_pb2_grpc.TraceServiceServicer):
+    def __init__(self) -> None:
+        self.requests: list[ExportTraceServiceRequest] = []
+
+    def Export(self, request: ExportTraceServiceRequest, context: object) -> object:  # noqa: N802
+        self.requests.append(request)
+        return ExportTraceServiceResponse()
+
+
+@pytest.fixture
+def collector() -> Iterator[tuple[Collector, str]]:
+    servicer = Collector()
+    server = grpc.server(ThreadPoolExecutor(max_workers=1))
+    trace_service_pb2_grpc.add_TraceServiceServicer_to_server(servicer, server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    server.start()
+    yield servicer, f"127.0.0.1:{port}"
+    server.stop(None)
+
+
+def test_an_otlp_endpoint_gets_the_spans_and_the_file_still_gets_them(
+    tmp_path: Path, collector: tuple[Collector, str]
+):
+    servicer, endpoint = collector
+    traces = tracer_provider(tmp_path / "spans.jsonl", RUN_ID, COMMIT, STAGE, endpoint)
+    with traces.get_tracer("t").start_as_current_span("cycle"):
+        pass
+
+    traces.shutdown()
+
+    [span] = spans(tmp_path)
+    sent = [
+        item
+        for request in servicer.requests
+        for resource in request.resource_spans
+        for scope in resource.scope_spans
+        for item in scope.spans
+    ]
+    assert [item.name for item in sent] == ["cycle"]
+    assert sent[0].trace_id.hex() == span["traceId"]

@@ -30,7 +30,6 @@ sync) and F1 of #112 a measured base.
   so the resource has no recording attribute until the recording returns.
 - Trace propagation to the Go device service. The user discusses it after
   the Python part is complete.
-- A trace backend.
 
 ## 4. Approaches
 
@@ -81,6 +80,11 @@ sync) and F1 of #112 a measured base.
 - Steps: `StepRecord` gets the field `trace_id`.
 - Shutdown: `play()` shuts down the tracer provider on exit, so the last
   batch is in the file.
+- Trace backend (user request after Task 6): the option `--otlp-endpoint`
+  of `run_loop_v2.py` also sends the spans to an OTLP gRPC endpoint, for
+  example a local Jaeger from `scripts/fetch_jaeger.sh`. The file export
+  does not change. The gRPC exporter uses the `grpcio` that the project
+  already has.
 - Tests: `InMemorySpanExporter` for the span tree; a round trip of the file
   exporter for the hex IDs and the resource.
 

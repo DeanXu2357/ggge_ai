@@ -156,6 +156,11 @@ def parse_args() -> argparse.Namespace:
         help="the local LLM that reads the weapon and skill text of the survey",
     )
     parser.add_argument(
+        "--otlp-endpoint",
+        help="also send the spans to this OTLP gRPC endpoint, for example localhost:4317"
+        " of the Jaeger that scripts/fetch_jaeger.sh downloads",
+    )
+    parser.add_argument(
         "--resurvey",
         action="store_true",
         help="survey the stage again and compare the result with the stored data",
@@ -296,6 +301,7 @@ def main() -> int:
             args.keep_frames,
             args.device,
             args.device_socket,
+            args.otlp_endpoint,
         )
 
 
@@ -312,6 +318,7 @@ def play(
     keep_frames: bool,
     device: str,
     device_socket: Path,
+    otlp_endpoint: str | None,
 ) -> int:
     configure_logging(run_dir)
     if trace_plans:
@@ -333,7 +340,11 @@ def play(
     first_delay, pair_gap = SPACING[device]
     with ExitStack() as stack:
         provider = start_tracing(
-            run_dir / "spans.jsonl", run_dir.name, survey.code_version, survey.stage
+            run_dir / "spans.jsonl",
+            run_dir.name,
+            survey.code_version,
+            survey.stage,
+            otlp_endpoint,
         )
         stack.callback(provider.shutdown)
         stream, actuator = connect(stack, device, serial, device_socket)
