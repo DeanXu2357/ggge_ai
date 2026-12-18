@@ -624,9 +624,19 @@ class Situation:
     unit_detail: SeenUnitDetail | None = None
 
 
+class TransitionFrame(Exception):
+    """The frame shows the change from one screen to the next: the frame reads as neither."""
+
+    def __init__(self, frame_seq: int) -> None:
+        super().__init__(frame_seq)
+        self.frame_seq = frame_seq
+
+
 class Interpreter(Protocol):
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
         """Return None when no screen is close enough to the frame.
+
+        Raise 'TransitionFrame' when the frame shows the change between two screens.
 
         The candidates are the screens that the agent expects next. The interpreter can
         still return a screen outside the candidates, and the agent records it as a model

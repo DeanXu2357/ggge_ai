@@ -12,7 +12,13 @@ import pytest
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
-from ggge_ai_2.agent.loop import MISMATCH_LIMIT, Agent, Predicted, RunResult
+from ggge_ai_2.agent.loop import (
+    MISMATCH_LIMIT,
+    TRANSITION_LIMIT,
+    Agent,
+    Predicted,
+    RunResult,
+)
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.agent.ui_steps import operation_step
 from ggge_ai_2.belief.contract import (
@@ -36,6 +42,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenMap,
     SeenUnitDetail,
     Situation,
+    TransitionFrame,
 )
 from ggge_ai_2.stream.contract import Frame, Observation, StillWindow
 from ggge_ai_2.uisim.contract import (
@@ -401,6 +408,72 @@ def test_sense_spaces_the_two_frames_by_the_pair_gap():
     assert sensed is not None
     assert sensed.still == StillWindow(1.0, 1.7, 3)
     assert interpreter.read == [1, 3]
+
+
+@dataclass
+class TransitionInterpreter(ReadingInterpreter):
+    transitions: set[int] = field(default_factory=set[int])
+
+    def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
+        situation = super().interpret(frame, candidates)
+        if frame.seq in self.transitions:
+            raise TransitionFrame(frame.seq)
+        return situation
+
+
+def test_sense_reads_a_new_frame_300_ms_after_a_transition_frame():
+    stream = FakeStream([frame(1, 1.0), frame(2, 1.1), frame(3, 1.3), frame(4, 1.4)])
+    shows = {3: Screen.SORTIE_PREP, 4: Screen.SORTIE_PREP}
+    interpreter = TransitionInterpreter(shows, transitions={1})
+    fallback = MockInterpreter({})
+    agent = make_agent(
+        stream,
+        shows,
+        ScriptedController([], goals=[]),
+        interpreter=interpreter,
+        fallback=fallback,
+    )
+
+    sensed = agent.sense()
+
+    assert sensed is not None
+    assert sensed.still == StillWindow(1.3, 1.4, 4)
+    assert interpreter.read == [1, 3, 4]
+    assert fallback.asked == []
+
+
+def test_sense_pairs_no_transition_frame():
+    stream = FakeStream([frame(1, 1.0), frame(2, 1.4), frame(3, 1.5), frame(4, 1.7)])
+    shows = {1: Screen.SORTIE_PREP, 4: Screen.SORTIE_PREP}
+    interpreter = TransitionInterpreter(shows, transitions={2})
+    agent = make_agent(stream, shows, ScriptedController([], goals=[]), interpreter=interpreter)
+
+    sensed = agent.sense()
+
+    assert sensed is not None
+    assert sensed.still == StillWindow(1.0, 1.7, 4)
+    assert interpreter.read == [1, 2, 4]
+
+
+def test_sense_asks_the_fallback_after_the_limit_of_transition_frames():
+    last = TRANSITION_LIMIT
+    frames = [frame(seq, 1.0 + 0.5 * seq) for seq in range(1, last + 2)]
+    shows = {last + 1: Screen.SORTIE_PREP}
+    interpreter = TransitionInterpreter(shows, transitions=set(range(1, last + 1)))
+    fallback = MockInterpreter({last: Screen.SORTIE_PREP})
+    agent = make_agent(
+        FakeStream(frames),
+        shows,
+        ScriptedController([], goals=[]),
+        interpreter=interpreter,
+        fallback=fallback,
+    )
+
+    sensed = agent.sense()
+
+    assert sensed is not None
+    assert sensed.screen is UiScreen.SORTIE_PREP
+    assert fallback.asked == [last]
 
 
 def test_different_auto_values_do_not_settle():

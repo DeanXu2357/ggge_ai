@@ -3,7 +3,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from ggge_ai_2.interpreter.contract import AutoMode, Phase, Screen, Situation, UnitList
+from ggge_ai_2.interpreter.contract import (
+    AutoMode,
+    Phase,
+    Screen,
+    Situation,
+    TransitionFrame,
+    UnitList,
+)
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.seen_map import seen_map
 from ggge_ai_2.interpreter.seen_unit_detail import seen_unit_detail
@@ -24,6 +31,8 @@ class ElementFirstInterpreter:
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
         elements = [found for detector in self.detectors for found in detector.detect(frame.image)]
         judgment = self.model.judge(elements)
+        if judgment.transition:
+            raise TransitionFrame(frame.seq)
         if judgment.screen is None:
             return None
         reading = (

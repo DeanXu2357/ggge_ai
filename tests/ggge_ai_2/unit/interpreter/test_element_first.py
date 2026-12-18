@@ -1,7 +1,8 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
+import pytest
 
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
@@ -21,6 +22,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenTerrain,
     SeenUnit,
     SeenUnitPanel,
+    TransitionFrame,
     UnitList,
 )
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
@@ -170,6 +172,15 @@ def test_gives_no_situation_and_reads_no_map_when_the_screen_model_judges_no_scr
     )
 
     assert _interpreter(MockScreenModel(undecided), parser).interpret(FRAME, frozenset()) is None
+    assert parser.scopes == []
+
+
+def test_raises_on_a_transition_frame_and_reads_nothing() -> None:
+    parser = MockMapParser(EMPTY_READING)
+    transition = replace(OVERVIEW, screen=None, map=None, transition=True)
+
+    with pytest.raises(TransitionFrame):
+        _interpreter(MockScreenModel(transition), parser).interpret(FRAME, frozenset())
     assert parser.scopes == []
 
 

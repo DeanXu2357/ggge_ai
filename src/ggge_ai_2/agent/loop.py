@@ -25,7 +25,13 @@ from ggge_ai_2.belief.contract import (
     UiSource,
     screen_history,
 )
-from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
+from ggge_ai_2.interpreter.contract import (
+    AutoMode,
+    Interpreter,
+    Screen,
+    Situation,
+    TransitionFrame,
+)
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (
     UiAutoMode,
@@ -39,6 +45,10 @@ log = logging.getLogger(__name__)
 cycle_log = logging.getLogger(f"{__name__}.cycle")
 
 MISMATCH_LIMIT = 3
+# A transition frame is read again on a frame this many seconds later. After this many
+# transition frames in a row, the fallback reads the last one.
+TRANSITION_GAP = 0.3
+TRANSITION_LIMIT = 10
 PASSING_SCREENS = {
     Screen.LOADING: Passing.WAIT,
     Screen.SIMPLIFY_WEAPON_ANIME: Passing.WAIT,
@@ -158,17 +168,15 @@ class Agent[P: Plan]:
     def sense(self) -> Sensed | None:
         started = now()
         candidates = self.candidates(self.belief)
-        first = self._capture(self._step_at + self.first_delay)
-        first_situation = self.interpreter.interpret(first, candidates)
-        if first_situation is None:
-            first_situation = self.fallback.interpret(first, candidates)
+        first, first_situation = self._interpret(
+            self._capture(self._step_at + self.first_delay), candidates
+        )
         while True:
             if self.stop.is_set():
                 return None
-            second = self._capture(first.captured_at + self.pair_gap)
-            situation = self.interpreter.interpret(second, candidates)
-            if situation is None:
-                situation = self.fallback.interpret(second, candidates)
+            second, situation = self._interpret(
+                self._capture(first.captured_at + self.pair_gap), candidates
+            )
             if _reading(situation) == _reading(first_situation):
                 break
             log.info(
@@ -336,6 +344,27 @@ class Agent[P: Plan]:
         self.runlog.record(entry, frame)
         if matched is False:
             self.runlog.save_frame(frame)
+
+    def _interpret(
+        self, frame: Frame, candidates: frozenset[Screen]
+    ) -> tuple[Frame, Situation | None]:
+        """Read the frame, or a later frame in place of a transition frame."""
+        transitions = 0
+        while True:
+            try:
+                situation = self.interpreter.interpret(frame, candidates)
+            except TransitionFrame:
+                transitions += 1
+                log.info(
+                    "transition frame", extra={"frame_seq": frame.seq, "in_a_row": transitions}
+                )
+                if transitions < TRANSITION_LIMIT:
+                    frame = self._capture(frame.captured_at + TRANSITION_GAP)
+                    continue
+                situation = None
+            if situation is None:
+                situation = self.fallback.interpret(frame, candidates)
+            return frame, situation
 
     def _capture(self, not_before: Instant) -> Frame:
         frame = self.stream.latest()
