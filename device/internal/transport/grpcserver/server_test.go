@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -216,4 +217,33 @@ func TestClosedControlStreamEndsControlSession(t *testing.T) {
 	require.NoError(t, err)
 	cancel()
 	require.Eventually(t, func() bool { return h.status().GetHolder() == nil }, time.Second, time.Millisecond)
+}
+
+func TestBuildComesFromTheVCSSettings(t *testing.T) {
+	info := &debug.BuildInfo{Settings: []debug.BuildSetting{
+		{Key: "vcs", Value: "git"},
+		{Key: "vcs.revision", Value: "04bc1db9a95702ba2a6f56e9746f5cba6b70a202"},
+		{Key: "vcs.time", Value: "2026-12-17T11:40:07Z"},
+		{Key: "vcs.modified", Value: "true"},
+	}}
+
+	b := buildPB(info, true)
+
+	require.Equal(t, "04bc1db9a95702ba2a6f56e9746f5cba6b70a202", b.GetRevision())
+	require.Equal(t, "2026-12-17T11:40:07Z", b.GetTime())
+	require.True(t, b.GetModified())
+}
+
+func TestBuildIsEmptyWithoutBuildInfo(t *testing.T) {
+	b := buildPB(nil, false)
+
+	require.Empty(t, b.GetRevision())
+	require.Empty(t, b.GetTime())
+	require.False(t, b.GetModified())
+}
+
+func TestStatusGivesTheBuild(t *testing.T) {
+	h := newHarness(t)
+
+	require.NotNil(t, h.status().GetBuild())
 }

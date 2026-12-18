@@ -69,6 +69,12 @@ the service and the phone:
 `screen_width` and `screen_height` are 0 when the phone session does
 not run.
 
+`GetStatus` also gives `build`, the source of the service binary. The
+service reads it from the Go build information. `revision` is the git
+commit, `time` is the commit time in RFC 3339, and `modified` is true
+when the checkout had uncommitted changes. The fields are empty when the
+binary was built outside a git checkout.
+
 ## Control session
 
 1. The first message on `Control` must be `open`. To open the stream is

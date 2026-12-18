@@ -7,9 +7,10 @@ usage:
 Start on the story stage list. --stage gives the id of the stage that the run enters.
 The run does not check the id. The anthropic client reads ANTHROPIC_API_KEY from the
 environment, and the stage store reads GGGE_DATABASE_URL. Evidence:
-data/runs/<timestamp>/run.log, steps.jsonl and frames/. With --keep-frames, stream/ holds
-each frame that the interpreter reads as <seq>.png, and frames.csv gives the capture time
-of each seq.
+data/runs/<timestamp>/run.json, run.log, steps.jsonl and frames/. run.json gives the
+versions, the start options, and the start and the end of the run. With --keep-frames,
+stream/ holds each frame that the interpreter reads as <seq>.png, and frames.csv gives the
+capture time of each seq.
 --device service reaches the phone through the device service on --device-socket; the
 service must run. The app version still comes from adb on both paths.
 """
@@ -44,6 +45,7 @@ from ggge_ai_2.agent.traced import TracedPlanController
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.runlog import RunLog
+from ggge_ai_2.agent.runmeta import RunMeta
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
@@ -63,6 +65,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.device.session import DeviceSession
+from ggge_ai_2.device.status import service_info
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.service import ServiceStream
 from ggge_ai_2.textreader.config import load_text_reader
@@ -109,12 +112,16 @@ def default_socket() -> Path:
     return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "ggge-device.sock"
 
 
+def service_target(socket: Path) -> str:
+    return f"unix://{socket.resolve()}"
+
+
 def connect(stack: ExitStack, device: str, serial: str, socket: Path) -> tuple[Stream, Actuator]:
     if device == "adb":
         return AdbScreencapStream(serial), AdbActuator(serial)
     stream = ServiceStream()
     session = DeviceSession.open(
-        f"unix://{socket.resolve()}", "run_loop_v2", stream.on_packet, stream.on_interrupted
+        service_target(socket), "run_loop_v2", stream.on_packet, stream.on_interrupted
     )
     stack.callback(session.close)
     return stream, ServiceActuator(session)
@@ -251,7 +258,8 @@ def main() -> int:
     if client.api_key is None:
         print("ANTHROPIC_API_KEY is not set.", file=sys.stderr)
         return 2
-    run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
+    started = datetime.now().astimezone()
+    run_dir = Path("data/runs") / started.strftime("%Y%m%d-%H%M%S")
     runlog = RunLog(run_dir)
     interpreter = TracedInterpreter(
         PowerSaveCueInterpreter(
@@ -280,35 +288,58 @@ def main() -> int:
     versions = app_version(args.serial), code_version()
     # The run log keeps the seed, so that a replay of the survey takes the same swipes.
     seed = Random().getrandbits(32)
-    with PostgresStageStore() as store:
-        survey = StageSurvey(
-            store,
-            args.stage,
-            *versions,
-            run_dir.name,
-            args.resurvey,
-            StitchMapGeometry(),
-            Random(seed),
-            args.auto_checked,
-            TracedTextReader(load_text_reader(args.text_reader)),
-            run_dir,
-            TracedMapSyncFactory(MapSyncPlanner),
-        )
-        return play(
-            run_dir,
-            runlog,
-            args.serial,
-            interpreter,
-            fallback,
-            uisim,
-            survey,
-            seed,
-            args.trace_plans,
-            args.keep_frames,
-            args.device,
-            args.device_socket,
-            args.otlp_endpoint,
-        )
+    service = service_info(service_target(args.device_socket)) if args.device == "service" else None
+    meta = RunMeta(
+        run_id=run_dir.name,
+        started_at=started,
+        command=tuple(sys.argv),
+        code_version=versions[1],
+        app_version=versions[0],
+        stage=args.stage,
+        seed=seed,
+        device=args.device,
+        serial=args.serial,
+        service=service,
+    )
+    meta.write(run_dir)
+    exit_code: int | None = None
+    error: str | None = None
+    try:
+        with PostgresStageStore() as store:
+            survey = StageSurvey(
+                store,
+                args.stage,
+                *versions,
+                run_dir.name,
+                args.resurvey,
+                StitchMapGeometry(),
+                Random(seed),
+                args.auto_checked,
+                TracedTextReader(load_text_reader(args.text_reader)),
+                run_dir,
+                TracedMapSyncFactory(MapSyncPlanner),
+            )
+            exit_code = play(
+                run_dir,
+                runlog,
+                args.serial,
+                interpreter,
+                fallback,
+                uisim,
+                survey,
+                seed,
+                args.trace_plans,
+                args.keep_frames,
+                args.device,
+                args.device_socket,
+                args.otlp_endpoint,
+            )
+            return exit_code
+    except BaseException as raised:
+        error = type(raised).__name__
+        raise
+    finally:
+        meta.ended(datetime.now().astimezone(), exit_code, error).write(run_dir)
 
 
 def play(

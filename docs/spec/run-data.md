@@ -4,8 +4,45 @@
 
 `scripts/run_loop_v2.py` writes the data of each run in one run
 directory, `data/runs/<YYYYMMDD-HHMMSS>/`. The name is the local time
-when the run started. This document gives the kept frames
-of a run.
+when the run started. This document gives the metadata file of a run
+and the kept frames.
+
+## Metadata: `run.json`
+
+`run.json` gives the facts of a run that the logs do not give. The run
+writes the file when it starts, and again when it ends. When the
+process stops before the second write, for example on `SIGKILL`,
+`ended_at` stays `null`.
+
+| Field | Type | Value |
+|---|---|---|
+| `run_id` | string | The name of the run directory. |
+| `started_at` | string | The start time, in ISO 8601 with the UTC offset. |
+| `ended_at` | string or null | The end time, in ISO 8601 with the UTC offset. `null` while the run continues. |
+| `seconds` | number or null | The time from `started_at` to `ended_at`. |
+| `exit_code` | integer or null | The exit code of the script. `null` when an exception ended the run. |
+| `error` | string or null | The type name of the exception that ended the run. |
+| `command` | array of strings | The command line of the script (`sys.argv`). |
+| `code_version` | string | The short commit of the project, with `-dirty` when tracked files had changes. |
+| `app_version` | string | The `versionName` of the game app on the phone. |
+| `stage` | string | The value of `--stage`. |
+| `seed` | integer | The seed of the random numbers of the survey. |
+| `device` | string | `adb` or `service`: the path to the phone. |
+| `serial` | string | The value of `--serial`. |
+| `service` | object or null | The device service. `null` when `device` is `adb`. |
+
+The run reads the `service` object with `GetStatus` before it opens the
+control session:
+
+| Field | Type | Value |
+|---|---|---|
+| `contract_version` | string | The contract version of the service. |
+| `build_revision` | string | The git commit of the service binary. Empty when the binary was built outside a git checkout. |
+| `build_time` | string | The time of that commit, in RFC 3339. |
+| `build_modified` | boolean | `true` when the checkout had uncommitted changes at the build. |
+| `codec` | string | The video codec of the stream, for example `h264`. |
+| `bit_rate` | integer | The video bit rate of the stream, in bits per second. |
+| `max_size` | integer | The longest video side in pixels. 0 is the full size. |
 
 ## Kept frames: `stream/`
 

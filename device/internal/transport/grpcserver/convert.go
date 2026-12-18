@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime/debug"
 	"time"
 
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
@@ -22,11 +23,32 @@ func statusPB(st core.Status) *pb.Status {
 		Stream:          &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize},
 		ContractVersion: ContractVersion,
 		ClockOffset:     offsetPB(st.Offset),
+		Build:           serviceBuild,
 	}
 	if st.Holder != nil {
 		out.Holder = holderPB(*st.Holder)
 	}
 	return out
+}
+
+var serviceBuild = buildPB(debug.ReadBuildInfo())
+
+func buildPB(info *debug.BuildInfo, ok bool) *pb.Build {
+	b := &pb.Build{}
+	if !ok {
+		return b
+	}
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			b.Revision = s.Value
+		case "vcs.time":
+			b.Time = s.Value
+		case "vcs.modified":
+			b.Modified = s.Value == "true"
+		}
+	}
+	return b
 }
 
 func phoneStatePB(s core.PhoneState) pb.PhoneState {
