@@ -56,6 +56,12 @@ from ggge_ai_2.interpreter.elements.unit_detail import (
 )
 from ggge_ai_2.interpreter.elements.unit_card import unit_cards
 from ggge_ai_2.interpreter.elements.unit_detail import TITLE_REGION as UNIT_DETAIL_TITLE_REGION
+from ggge_ai_2.interpreter.elements.unit_detail_list import (
+    ListCard,
+    ListKind,
+    list_cards,
+    list_headers,
+)
 from ggge_ai_2.interpreter.elements.unit_list import UnitListButton, unit_list
 from ggge_ai_2.interpreter.elements.unit_panel import left_unit_panel, right_unit_panel
 from ggge_ai_2.interpreter.elements.weapon_info import LEGEND_BOX as WEAPON_INFO_LEGEND_BOX
@@ -163,6 +169,26 @@ class PlaceDetector:
         return tuple(SeenElement(self.element, None, box) for box in self.places(image))
 
 
+LIST_CARDS = {
+    ListCard.WEAPON: ModelElement.UNIT_DETAIL_WEAPON_CARD,
+    ListCard.SKILL: ModelElement.UNIT_DETAIL_SKILL_CARD,
+    ListCard.ABILITY: ModelElement.UNIT_DETAIL_ABILITY_CARD,
+}
+LIST_HEADERS = {
+    ListKind.ACTION: ModelElement.UNIT_DETAIL_ACTION_HEADER,
+    ListKind.ABILITY: ModelElement.UNIT_DETAIL_ABILITY_HEADER,
+}
+
+
+@dataclass(frozen=True)
+class UnitDetailListDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        return (
+            *(SeenElement(LIST_CARDS[kind], None, box) for kind, box in list_cards(image)),
+            *(SeenElement(LIST_HEADERS[kind], None, box) for kind, box in list_headers(image)),
+        )
+
+
 @dataclass(frozen=True)
 class UnitListDetector:
     def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
@@ -265,6 +291,7 @@ DETECTORS: tuple[ElementDetector, ...] = (
             ),
             ContentDetector(ModelElement.UNIT_DETAIL_TABS, TAB_BAR_REGION, _unit_detail_tab),
             ContentDetector(ModelElement.UNIT_DETAIL_BOTTOM, BOTTOM_REGION, _unit_detail_bottom),
+            UnitDetailListDetector(),
         ),
     ),
     # The windows over the unit detail page hide its title, and their screens need the close

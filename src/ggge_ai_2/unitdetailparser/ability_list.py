@@ -85,7 +85,7 @@ NONE_COLUMNS = (817, 1997)
 
 def read_ability_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> AbilityList:
     pixels = image.astype(np.int32)
-    headers = _headers(image, dx)
+    headers = section_headers(image, dx)
     card_rows = _card_rows(pixels, dx)
     outside = _outside_rows(pixels, headers, dx)
     elements: list[AbilityTitle | AbilityPanel | AbilityIcon] = [
@@ -234,7 +234,7 @@ def _shadow_rows(pixels: np.ndarray, dx: int) -> np.ndarray:
     return share(_band(pixels, BAND, dx), SHADOW, SHADOW_TOLERANCE) > SHADOW_SHARE
 
 
-def _headers(image: np.ndarray, dx: int) -> list[tuple[AbilityHeader, int]]:
+def section_headers(image: np.ndarray, dx: int) -> list[tuple[AbilityHeader, int]]:
     """Return each whole header with the last row of its bar.
 
     The two '能力' headers have the same word. Their icons, a robot and a helmet, tell them

@@ -134,6 +134,10 @@
         {"element": "unit_detail_tabs", "content": "action"},
         {"element": "unit_detail_bottom", "content": "close"}
       ],
+      "allows": [
+        "auto_key", "title_band", "unit_detail_close_button", "unit_detail_detail_button",
+        "unit_detail_action_header", "unit_detail_weapon_card", "unit_detail_skill_card"
+      ],
       "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "weapon_skill_list"],
       "scroll": {
         "sections": [
@@ -152,6 +156,10 @@
         {"element": "unit_detail_pilot_card"},
         {"element": "unit_detail_tabs", "content": "ability"},
         {"element": "unit_detail_bottom", "content": "close"}
+      ],
+      "allows": [
+        "auto_key", "title_band", "unit_detail_close_button", "unit_detail_detail_button",
+        "unit_detail_ability_header", "unit_detail_ability_card"
       ],
       "reading_blocks": ["total_power", "mech_parameters", "pilot_parameters", "ability_list"],
       "scroll": {

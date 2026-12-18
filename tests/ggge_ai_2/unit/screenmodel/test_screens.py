@@ -72,6 +72,32 @@ def test_a_screen_lists_the_reading_blocks_that_it_shows() -> None:
     }
 
 
+def test_a_screen_lists_the_other_elements_that_it_allows() -> None:
+    raw = _screen(SUMMARY, allows=["auto_key", "unit_detail_ability_card"])
+
+    [definition] = definitions_from_screens({"screens": [raw]})
+    [without] = definitions_from_screens({"screens": [_screen(SUMMARY)]})
+
+    assert definition.allows == {ModelElement.AUTO_KEY, ModelElement.UNIT_DETAIL_ABILITY_CARD}
+    assert without.allows is None
+
+
+def test_check_rejects_allowed_elements_that_are_unknown_repeated_or_not_a_list() -> None:
+    data = _every_screen(
+        _screen(SUMMARY, allows=["auto_key", "auto_kye", "auto_key"]),
+        _screen(PREVIEW, allows="auto_key"),
+    )
+
+    with pytest.raises(InvalidScreens) as raised:
+        check_screens(data)
+
+    assert raised.value.problems == (
+        "unit_detail_summary: 'auto_kye' is not a ModelElement",
+        "unit_detail_summary: 'auto_key' is in 'allows' more than one time",
+        "battle_info_preview: 'allows' is not a list",
+    )
+
+
 def test_check_lists_names_that_the_model_does_not_define() -> None:
     data = _every_screen(
         _screen(OVERVIEW, needs=[{"element": "turn_bx"}]),

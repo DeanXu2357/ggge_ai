@@ -118,10 +118,10 @@ LEVEL_GAP = 12
 
 
 def read_weapon_skill_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> WeaponSkillList:
-    items: list[ListHeader | WeaponCard | SkillCard | EmptyMark] = [*_headers(image, dx)]
+    items: list[ListHeader | WeaponCard | SkillCard | EmptyMark] = [*section_headers(image, dx)]
     for top, bottom, cut in _cards(image, dx):
         # A weapon card shows the table of its values; a skill card shows none.
-        weapon = _has_table(image, top, bottom, dx)
+        weapon = has_table(image, top, bottom, dx)
         if cut is not None:
             nothing = TextImage(np.zeros((0, 0, 3), np.uint8))
             items.append(
@@ -167,7 +167,7 @@ def runs(mask: np.ndarray, least: int, start_row: int = LIST_TOP) -> list[tuple[
     return found
 
 
-def _headers(image: np.ndarray, dx: int) -> list[ListHeader]:
+def section_headers(image: np.ndarray, dx: int) -> list[ListHeader]:
     """Return each header that the list area shows.
 
     A whole header shows its title and the line under the title. The bottom border of the
@@ -242,7 +242,7 @@ def _cards(image: np.ndarray, dx: int) -> list[tuple[int, int, Cut | None]]:
     return sorted(cards)
 
 
-def _has_table(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
+def has_table(image: np.ndarray, top: int, bottom: int, dx: int) -> bool:
     band = image[top:bottom, TABLE_BAND[0] + dx : TABLE_BAND[1] + dx]
     dark_rows = (band.max(axis=2) < TABLE_DARK).mean(axis=1) > TABLE_SHARE
     return bool(runs(dark_rows, TABLE_BAND_ROWS, top))
@@ -481,7 +481,7 @@ def _label(glyph: np.ndarray, font: str) -> str | None:
     return best_label(glyph, templates(font))
 
 
-def _skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
+def skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
     """Return the box of the round skill icon between the card edge and the title, or None."""
     start = max(0, CARD_COLUMNS[0] + dx)
     card = np.abs(image[top:bottom].astype(np.int32) - np.array(CARD)).sum(axis=2)
@@ -520,7 +520,7 @@ def _sp(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str])
     The digit 5 of this font is close to the letter S, so the glyphs after 'SP' are read only
     against the digits.
     """
-    icon = _skill_icon(image, top, bottom, dx)
+    icon = skill_icon(image, top, bottom, dx)
     if icon is None:
         return None
     ix0, iy0, ix1, iy1 = icon

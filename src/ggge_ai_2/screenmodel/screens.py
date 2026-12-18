@@ -18,7 +18,9 @@ from ggge_ai_2.screenmodel.definition import Need, ScreenDefinition
 
 SCREENS = Path(__file__).resolve().parents[3] / "assets" / "screen_model" / "screens.json"
 FLAGS = ("phase", "auto", "unit_list")
-SCREEN_KEYS = frozenset({"screen", "needs", *FLAGS, "map", "reading_blocks", "scroll", "note"})
+SCREEN_KEYS = frozenset(
+    {"screen", "needs", *FLAGS, "map", "reading_blocks", "scroll", "allows", "note"}
+)
 NEED_KEYS = frozenset({"element", "content"})
 MAP_KEYS = frozenset({"chevrons"})
 SCROLL_KEYS = frozenset({"sections", "required"})
@@ -87,6 +89,7 @@ def check_screens(data: Raw) -> None:
                 for block in sorted(set(blocks))
                 if blocks.count(block) > 1
             ]
+        problems += _check_allows(str(name), raw, elements)
         if "scroll" in raw:
             if not isinstance(raw["scroll"], Mapping):
                 problems.append(f"{name}: 'scroll' is not an object")
@@ -101,6 +104,26 @@ def check_screens(data: Raw) -> None:
     problems += _check_blinking(data)
     if problems:
         raise InvalidScreens(problems)
+
+
+def _check_allows(name: str, raw: Raw, elements: set[str]) -> list[str]:
+    if "allows" not in raw:
+        return []
+    allows: Any = raw["allows"]
+    if not isinstance(raw["allows"], list):
+        return [f"{name}: 'allows' is not a list"]
+    return [
+        *(
+            f"{name}: '{element}' is not a ModelElement"
+            for element in allows
+            if element not in elements
+        ),
+        *(
+            f"{name}: '{element}' is in 'allows' more than one time"
+            for element in sorted(set(allows))
+            if allows.count(element) > 1
+        ),
+    ]
 
 
 def _check_blinking(data: Raw) -> list[str]:
@@ -145,6 +168,11 @@ def _definition(raw: Raw) -> ScreenDefinition:
             ModelReadingBlock(block) for block in raw.get("reading_blocks", ())
         ),
         scroll=_scroll(raw["scroll"]) if "scroll" in raw else None,
+        allows=(
+            None
+            if "allows" not in raw
+            else frozenset(ModelElement(element) for element in raw["allows"])
+        ),
     )
 
 

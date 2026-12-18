@@ -38,3 +38,76 @@ def test_gives_the_reading_blocks_of_the_judged_screen() -> None:
     judgment = model.judge([SeenElement(ModelElement.UNIT_DETAIL_TITLE, None, (0, 0, 10, 10))])
 
     assert judgment.reading_blocks == blocks
+
+
+def _seen(element: ModelElement, content: str | None = None) -> SeenElement:
+    return SeenElement(element, content, (0, 0, 10, 10))
+
+
+ABILITY_TAB = ScreenDefinition(
+    ModelScreen.UNIT_DETAIL_ABILITY,
+    (Need(ModelElement.UNIT_DETAIL_TITLE), Need(ModelElement.UNIT_DETAIL_TABS, "ability")),
+    reading_blocks=frozenset({ModelReadingBlock.ABILITY_LIST}),
+    allows=frozenset({ModelElement.UNIT_DETAIL_ABILITY_CARD}),
+)
+
+
+def test_judges_the_screen_when_it_allows_every_other_element() -> None:
+    judgment = DefinitionScreenModel((ABILITY_TAB,)).judge(
+        [
+            _seen(ModelElement.UNIT_DETAIL_TITLE),
+            _seen(ModelElement.UNIT_DETAIL_TABS, "ability"),
+            _seen(ModelElement.UNIT_DETAIL_ABILITY_CARD),
+        ]
+    )
+
+    assert judgment.screen is ModelScreen.UNIT_DETAIL_ABILITY
+    assert not judgment.transition
+
+
+def test_judges_a_transition_when_an_element_is_not_allowed() -> None:
+    judgment = DefinitionScreenModel((ABILITY_TAB,)).judge(
+        [
+            _seen(ModelElement.UNIT_DETAIL_TITLE),
+            _seen(ModelElement.UNIT_DETAIL_TABS, "ability"),
+            _seen(ModelElement.UNIT_DETAIL_WEAPON_CARD),
+        ]
+    )
+
+    assert judgment.screen is None
+    assert judgment.transition
+    assert judgment.reading_blocks == frozenset()
+
+
+def test_judges_a_transition_when_one_needed_element_is_absent() -> None:
+    judgment = DefinitionScreenModel((ABILITY_TAB,)).judge([_seen(ModelElement.UNIT_DETAIL_TITLE)])
+
+    assert judgment.screen is None
+    assert judgment.transition
+
+
+def test_judges_no_transition_when_a_needed_element_shows_other_content() -> None:
+    judgment = DefinitionScreenModel((ABILITY_TAB,)).judge(
+        [_seen(ModelElement.UNIT_DETAIL_TITLE), _seen(ModelElement.UNIT_DETAIL_TABS, "state")]
+    )
+
+    assert judgment.screen is None
+    assert not judgment.transition
+
+
+def test_a_screen_without_allowed_elements_takes_any_other_element() -> None:
+    state_tab = ScreenDefinition(
+        ModelScreen.UNIT_DETAIL_STATE,
+        (Need(ModelElement.UNIT_DETAIL_TITLE), Need(ModelElement.UNIT_DETAIL_TABS, "state")),
+    )
+
+    judgment = DefinitionScreenModel((ABILITY_TAB, state_tab)).judge(
+        [
+            _seen(ModelElement.UNIT_DETAIL_TITLE),
+            _seen(ModelElement.UNIT_DETAIL_TABS, "state"),
+            _seen(ModelElement.UNIT_DETAIL_WEAPON_CARD),
+        ]
+    )
+
+    assert judgment.screen is ModelScreen.UNIT_DETAIL_STATE
+    assert not judgment.transition

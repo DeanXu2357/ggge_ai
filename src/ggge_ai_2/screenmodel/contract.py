@@ -51,6 +51,11 @@ class ModelElement(StrEnum):
     UNIT_DETAIL_PILOT_CARD = "unit_detail_pilot_card"
     UNIT_DETAIL_TABS = "unit_detail_tabs"
     UNIT_DETAIL_BOTTOM = "unit_detail_bottom"
+    UNIT_DETAIL_WEAPON_CARD = "unit_detail_weapon_card"
+    UNIT_DETAIL_SKILL_CARD = "unit_detail_skill_card"
+    UNIT_DETAIL_ABILITY_CARD = "unit_detail_ability_card"
+    UNIT_DETAIL_ACTION_HEADER = "unit_detail_action_header"
+    UNIT_DETAIL_ABILITY_HEADER = "unit_detail_ability_header"
     MENU_KEY = "menu_key"
     END_TURN_BUTTON = "end_turn_button"
     CHANGE_DEPLOY_BUTTON = "change_deploy_button"
@@ -147,6 +152,8 @@ class ScreenJudgment:
     map: MapRequest | None
     reading_blocks: frozenset[ModelReadingBlock]
     scroll: ScrollStructure | None = None
+    # The frame is between two screens: see 'ScreenDefinition.allows'.
+    transition: bool = False
 
 
 class ScreenModel(Protocol):
