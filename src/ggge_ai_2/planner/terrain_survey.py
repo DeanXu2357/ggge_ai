@@ -38,22 +38,6 @@ class TerrainSurvey:
     """
 
     MAX_TRIES: ClassVar[int] = 2
-    # The terrain box is 211 px wide for three icons, and its top is 92 px above the tip of
-    # the triangle. The tip is 4 px above the top edge of the cell ('tap_mark.py'). The ruled
-    # frame map20261112-25 has its top edge at row 99 and shows the whole box. The frames -13
-    # and -30 have it at rows 34 and 40 and do not. These values apply only to the test phone
-    # R5CRC37JBYJ (2340x1080).
-    BOX_TOP: ClassVar[int] = 96
-    BOX_COLUMNS: ClassVar[tuple[int, int]] = (110, 2230)
-    # The frame rectangles of the HUD that cover a terrain box: '敵軍全滅' and the three buttons
-    # at the top right (run 20261130-193521, frames 1105, 1117 and 1119). The map cells under
-    # the text stay visible, so the cells alone do not show it.
-    BOX_HUD: ClassVar[tuple[tuple[int, int, int, int], ...]] = (
-        (1080, 80, 1250, 130),
-        (1730, 10, 2215, 92),
-    )
-    BOX_HALF_WIDTH: ClassVar[int] = 106
-    BOX_BOTTOM: ClassVar[int] = 4
 
     judgment: MapJudgment
     boxes: dict[MapCell, frozenset[Terrain]]
@@ -163,23 +147,7 @@ class TerrainSurvey:
         return min(cells, key=lambda cell: (cell[1], cell[0]), default=None)
 
     def _box_fits(self, latest: MapReading, cell: ViewCell, shift: Move) -> bool:
-        place = latest.places.get(cell)
-        if place is None:
-            return False
-        (left, left_top), (right, right_top) = place.corners[:2]
-        top, middle = (left_top + right_top) / 2, (left + right) / 2
-        if top < self.BOX_TOP or not self.BOX_COLUMNS[0] <= middle <= self.BOX_COLUMNS[1]:
-            return False
-        box = (
-            middle - self.BOX_HALF_WIDTH,
-            top - self.BOX_TOP,
-            middle + self.BOX_HALF_WIDTH,
-            top - self.BOX_BOTTOM,
-        )
-        if any(
-            box[0] < hud[2] and hud[0] < box[2] and box[1] < hud[3] and hud[1] < box[3]
-            for hud in self.BOX_HUD
-        ):
+        if cell not in latest.places or cell in latest.hidden_boxes:
             return False
         # The box covers the cell above, and a box with more than one icon is wider than a
         # cell, so the cells left and right of the cell and of the cell above must show too

@@ -191,6 +191,8 @@ class SeenMap:
     # The panel of the selected enemy at the top left.
     enemy_panel: SeenUnitPanel | None
     tap_mark: SeenTapMark | None
+    # The readable cells whose terrain box the HUD or the frame edge cuts.
+    hidden_boxes: frozenset[ViewCell] = frozenset()
 
 
 class SeenParameterKind(StrEnum):
