@@ -10,7 +10,8 @@ environment, and the stage store reads GGGE_DATABASE_URL. Evidence:
 data/runs/<timestamp>/run.json, run.log, steps.jsonl and frames/. run.json gives the
 versions, the start options, and the start and the end of the run. With --keep-frames,
 stream/ holds each frame that the interpreter reads as <seq>.png, and frames.csv gives the
-capture time of each seq.
+capture time of each seq. At the end, the run deletes stream/ of each run before the newest
+20 runs that kept frames, as scripts/prune_runs.py does.
 --device service reaches the phone through the device service on --device-socket; the
 service must run. The app version still comes from adb on both paths.
 """
@@ -44,6 +45,7 @@ from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurv
 from ggge_ai_2.agent.traced import TracedPlanController
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
+from ggge_ai_2.agent.retention import prune_frames
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.agent.runmeta import RunMeta
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
@@ -340,6 +342,9 @@ def main() -> int:
         raise
     finally:
         meta.ended(datetime.now().astimezone(), exit_code, error).write(run_dir)
+        pruned = prune_frames(run_dir.parent)
+        if pruned:
+            print(f"deleted the frames of {len(pruned)} older runs")
 
 
 def play(

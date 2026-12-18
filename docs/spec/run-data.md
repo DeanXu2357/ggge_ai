@@ -4,8 +4,8 @@
 
 `scripts/run_loop_v2.py` writes the data of each run in one run
 directory, `data/runs/<YYYYMMDD-HHMMSS>/`. The name is the local time
-when the run started. This document gives the metadata file of a run
-and the kept frames.
+when the run started. This document gives the metadata file of a run,
+the kept frames, and the rule that deletes the old kept frames.
 
 ## Metadata: `run.json`
 
@@ -54,3 +54,14 @@ the stream.
 `stream/frames.csv` has one row for each kept frame: `seq` and
 `captured_at`. `captured_at` is the capture time in seconds on the host
 monotonic clock.
+
+## Retention
+
+At the end of each run, `run_loop_v2.py` deletes `stream/` of each run
+before the newest 20 runs that have `stream/`. All other files of a run
+stay. Only a directory with a name of the form `YYYYMMDD-HHMMSS` is a
+run. The rule does not touch other directories in `data/runs/`, and it
+does not touch `data/experiments/`.
+
+`scripts/prune_runs.py` applies the same rule on request.
+`docs/how-to/run-analysis.md` shows the command.
