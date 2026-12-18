@@ -35,9 +35,13 @@ import anthropic
 from ggge_ai_2.actuator.adb import AdbActuator
 from ggge_ai_2.actuator.contract import Actuator
 from ggge_ai_2.actuator.service import ServiceActuator
+from ggge_ai_2.actuator.traced import TracedActuator
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
+from ggge_ai_2.agent.traced import TracedPlanController
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
@@ -47,6 +51,7 @@ from ggge_ai_2.interpreter.llm import LlmInterpreter
 from ggge_ai_2.interpreter.llm_prompt import system_prompt
 from ggge_ai_2.interpreter.logged import LoggedInterpreter
 from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
+from ggge_ai_2.interpreter.traced import TracedInterpreter
 from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
@@ -59,6 +64,9 @@ from ggge_ai_2.device.session import DeviceSession
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.service import ServiceStream
 from ggge_ai_2.textreader.config import load_text_reader
+from ggge_ai_2.textreader.traced import TracedTextReader
+from ggge_ai_2.telemetry.log_filter import TraceContextFilter
+from ggge_ai_2.telemetry.setup import start_tracing
 from ggge_ai_2.stream.contract import Stream
 from ggge_ai_2.stream.kept import KeptStream
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -151,6 +159,11 @@ def parse_args() -> argparse.Namespace:
         help="the local LLM that reads the weapon and skill text of the survey",
     )
     parser.add_argument(
+        "--otlp-endpoint",
+        help="also send the spans to this OTLP gRPC endpoint, for example localhost:4317"
+        " of the Jaeger that scripts/fetch_jaeger.sh downloads",
+    )
+    parser.add_argument(
         "--resurvey",
         action="store_true",
         help="survey the stage again and compare the result with the stored data",
@@ -198,6 +211,7 @@ def on_terminal(record: logging.LogRecord) -> bool:
 def configure_logging(run_dir: Path) -> None:
     to_file = logging.FileHandler(run_dir / "run.log", encoding="utf-8")
     to_file.setFormatter(JsonLineFormatter())
+    to_file.addFilter(TraceContextFilter())
     to_stderr = logging.StreamHandler(sys.stderr)
     to_stderr.setLevel(logging.INFO)
     to_stderr.addFilter(on_terminal)
@@ -237,20 +251,28 @@ def main() -> int:
         return 2
     run_dir = Path("data/runs") / datetime.now().strftime("%Y%m%d-%H%M%S")
     runlog = RunLog(run_dir)
-    interpreter = PowerSaveCueInterpreter(
-        LoggedInterpreter(
-            ElementFirstInterpreter(
-                DETECTORS,
-                DefinitionScreenModel(load_definitions(SCREENS)),
-                OpenCvMapParser(),
-                UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
+    interpreter = TracedInterpreter(
+        PowerSaveCueInterpreter(
+            LoggedInterpreter(
+                ElementFirstInterpreter(
+                    DETECTORS,
+                    DefinitionScreenModel(load_definitions(SCREENS)),
+                    OpenCvMapParser(),
+                    UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
+                )
             )
-        )
+        ),
+        "primary",
     )
     # Warning: the AUTO and unit list cues serve only the LLM interpreter. Remove them
     # together with it.
-    fallback = AutoCueInterpreter(
-        UnitListCueInterpreter(LoggedInterpreter(LlmInterpreter(client, system_prompt(raw_stages))))
+    fallback = TracedInterpreter(
+        AutoCueInterpreter(
+            UnitListCueInterpreter(
+                LoggedInterpreter(LlmInterpreter(client, system_prompt(raw_stages)))
+            )
+        ),
+        "fallback",
     )
 
     versions = app_version(args.serial), code_version()
@@ -266,8 +288,9 @@ def main() -> int:
             StitchMapGeometry(),
             Random(seed),
             args.auto_checked,
-            load_text_reader(args.text_reader),
+            TracedTextReader(load_text_reader(args.text_reader)),
             run_dir,
+            TracedMapSyncFactory(MapSyncPlanner),
         )
         return play(
             run_dir,
@@ -282,6 +305,7 @@ def main() -> int:
             args.keep_frames,
             args.device,
             args.device_socket,
+            args.otlp_endpoint,
         )
 
 
@@ -298,6 +322,7 @@ def play(
     keep_frames: bool,
     device: str,
     device_socket: Path,
+    otlp_endpoint: str | None,
 ) -> int:
     configure_logging(run_dir)
     if trace_plans:
@@ -318,7 +343,16 @@ def play(
     )
     first_delay, pair_gap = SPACING[device]
     with ExitStack() as stack:
+        provider = start_tracing(
+            run_dir / "spans.jsonl",
+            run_dir.name,
+            survey.code_version,
+            survey.stage,
+            otlp_endpoint,
+        )
+        stack.callback(provider.shutdown)
         stream, actuator = connect(stack, device, serial, device_socket)
+        actuator = TracedActuator(actuator)
         if keep_frames:
             stream = stack.enter_context(KeptStream(stream, run_dir / "stream"))
         agent = Agent(
@@ -327,8 +361,8 @@ def play(
             interpreter=interpreter,
             fallback=fallback,
             uisim=uisim,
-            plan_controller=StagePlanController(
-                UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey
+            plan_controller=TracedPlanController(
+                StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey)
             ),
             belief=Belief(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
@@ -346,8 +380,8 @@ def play(
         if clear is RunResult.DONE:
             agent = replace(
                 agent,
-                plan_controller=StagePlanController(
-                    UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN
+                plan_controller=TracedPlanController(
+                    StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN)
                 ),
                 belief=agent.belief,
                 stop=agent.stop,

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
+from opentelemetry import trace
 
 from ggge_ai_2.textreader.answer import (
     SCHEMA,
@@ -21,6 +22,7 @@ from ggge_ai_2.textreader.answer import (
 from ggge_ai_2.textreader.contract import TextKind
 
 log = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 MAX_TOKENS = 400
 
@@ -78,8 +80,10 @@ class OllamaTextReader:
             }
         ).encode()
         start = time.monotonic()
+        attributes = {"llm.model": self.model, "llm.caller": "text_reader"}
         try:
-            raw = self.post(f"{self.base_url}/api/chat", body, self.timeout)
+            with tracer.start_as_current_span("llm", attributes=attributes):
+                raw = self.post(f"{self.base_url}/api/chat", body, self.timeout)
             content = str(json.loads(raw)["message"]["content"])
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("text read failed", extra={"model": self.model, "error": str(error)})

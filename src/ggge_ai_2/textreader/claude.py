@@ -10,6 +10,7 @@ import anthropic
 import cv2
 import numpy as np
 from anthropic.types import ImageBlockParam, TextBlockParam
+from opentelemetry import trace
 
 from ggge_ai_2.textreader.answer import (
     SCHEMA,
@@ -21,6 +22,7 @@ from ggge_ai_2.textreader.answer import (
 from ggge_ai_2.textreader.contract import TextKind
 
 log = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 # The thinking of the model counts toward this limit, so it is far above the longest text.
 MAX_TOKENS = 4096
@@ -61,16 +63,18 @@ class ClaudeTextReader:
     ) -> Kept | None:
         """Return what 'keep' keeps of the answer, or None without a whole answer."""
         start = time.monotonic()
+        attributes = {"llm.model": self.model, "llm.caller": "text_reader"}
         try:
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=MAX_TOKENS,
-                output_config={
-                    "effort": "low",
-                    "format": {"type": "json_schema", "schema": SCHEMA},
-                },
-                messages=[{"role": "user", "content": parts}],
-            )
+            with tracer.start_as_current_span("llm", attributes=attributes):
+                response = self.client.messages.create(
+                    model=self.model,
+                    max_tokens=MAX_TOKENS,
+                    output_config={
+                        "effort": "low",
+                        "format": {"type": "json_schema", "schema": SCHEMA},
+                    },
+                    messages=[{"role": "user", "content": parts}],
+                )
         except anthropic.APIError as error:
             log.warning(
                 "text read failed",

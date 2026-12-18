@@ -10,9 +10,11 @@ import cv2
 import httpx2
 import numpy as np
 import pytest
+from opentelemetry.trace import StatusCode
 
 from ggge_ai_2.textreader.claude import ClaudeTextReader
 from ggge_ai_2.textreader.contract import TextKind
+from tests.ggge_ai_2.spans import named, recorded_spans
 
 IMAGE = np.full((40, 200, 3), 220, np.uint8)
 
@@ -143,3 +145,26 @@ def test_a_failed_request_gives_no_lines() -> None:
     messages = Messages(error=anthropic.APITimeoutError(request=request))
 
     assert reader(messages).read(IMAGE, TextKind.NAME) is None
+
+
+def test_each_request_is_one_llm_span_with_the_model() -> None:
+    exporter = recorded_spans()
+
+    reader(Messages(answer(["光之翼"]))).read(IMAGE, TextKind.NAME)
+
+    [span] = named(exporter, "llm")
+    assert dict(span.attributes or {}) == {
+        "llm.model": "claude-haiku-5-5",
+        "llm.caller": "text_reader",
+    }
+
+
+def test_a_failed_request_ends_the_llm_span_as_an_error() -> None:
+    exporter = recorded_spans()
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    messages = Messages(error=anthropic.APITimeoutError(request=request))
+
+    assert reader(messages).read(IMAGE, TextKind.NAME) is None
+
+    [span] = named(exporter, "llm")
+    assert span.status.status_code is StatusCode.ERROR
