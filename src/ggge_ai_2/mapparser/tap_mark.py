@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import numpy as np
 
 from ggge_ai_2.mapparser.contract import Rect, TapMarkReading, Terrain, ViewCell
 from ggge_ai_2.mapparser.lattice import Lattice
-from ggge_ai_2.mapparser.region import Region, under_hud
+from ggge_ai_2.mapparser.region import Region
 from ggge_ai_2.mapparser.topview import CELL, TopView
 
 TERRAIN_TEMPLATES = (
@@ -31,8 +32,8 @@ FILL_RESIDUAL_MAX = 0.6
 STRONG_SHARE_MIN = 0.3
 STRONG_RESIDUAL_MAX = 0.35
 
-# The terrain box and its triangle are screen UI of a fixed size. All positions are in
-# frame pixels from the tip of the triangle. The values come from the ruled frames
+# The terrain box and its triangle are screen UI. All positions are in frame pixels from the
+# tip of the triangle, at the zoom of 'REFERENCE_EDGE'. The values come from the ruled frames
 # map20261112-5 to -30 of the test phone R5CRC37JBYJ (2340x1080).
 TRIANGLE = (33.0, 26.0)
 # The tip is this far above the middle of the top edge of the marked cell.
@@ -54,6 +55,22 @@ ICON_LAYOUTS = ((0.0,), (-0.5, 0.5), (-1.0, 0.0, 1.0))
 # unit behind the box. The support count of that unit can cover a side of the box (run
 # 20261201-123714, frames 1837 and 1861), so the sides of the box are not a part of the check.
 ICON_VALUE = 160
+# The terrain box is 211 px wide for three icons, and its top is 92 px above the tip. So the
+# box spans from 96 px to 4 px above the middle of the top edge of the marked cell. The
+# ruled frame map20261112-25 has its top edge at row 99 and shows the whole box. The frames
+# -13 and -30 have it at rows 34 and 40 and do not.
+BOX_ABOVE = 96.0
+BOX_BELOW = 4.0
+BOX_HALF_WIDTH = 106.0
+# The camera zoom scales the box with the cells: at top edges of 94, 129 and 277 px the box
+# is 0.66 of the edge wide. The box values above are for a top edge of REFERENCE_EDGE px, the
+# median top edge of the marked cells in the ruled frames map20261112-5 to -34.
+REFERENCE_EDGE = 128.0
+# The frame rectangles of the HUD that cover a terrain box but are no element of the screen
+# model: '敵軍全滅' and the three buttons at the top right (run 20261130-193521, frames 1105,
+# 1117 and 1119). The map cells under the text stay visible, so the cells alone do not show
+# it.
+FIXED_HUD: tuple[Rect, ...] = ((1080, 80, 1250, 130), (1730, 10, 2215, 92))
 # In the frames of five runs on one space stage, where the HUD and the frame edge leave out
 # no part of the cell above, 1352 of 1355 boxes are read. Their lowest score is 0.768, and
 # the highest score at a place without an icon is 0.66.
@@ -125,7 +142,7 @@ def read_tap_mark(
 
     'empty' holds the lattice cells without a unit; only an empty cell takes the mark. The
     terrain box is over the cell above the mark. 'rects' is the HUD, and the terrain is None
-    when the HUD covers that cell.
+    when 'box_hidden' holds for the box of the marked cell.
     """
     edges = _edges(image)
     marked: list[tuple[ViewCell, np.ndarray | None]] = []
@@ -153,7 +170,8 @@ def _read_terrain(
     rects: tuple[Rect, ...],
 ) -> tuple[Terrain, ...] | None:
     column, row = cell
-    if under_hud(lattice, (column, row - 1), rects):
+    top_left, top_right = lattice.project(column, row), lattice.project(column + 1, row)
+    if box_hidden(terrain_box(top_left, top_right), rects, lattice.width, lattice.height):
         return None
     if tip is not None:
         return _terrain(image, tip, ICON_SEARCH)
@@ -161,6 +179,44 @@ def _read_terrain(
     # 1261). Then the icons are near the expected tip.
     x, y = lattice.project(column + 0.5, row)
     return _terrain(image, np.array([x, y - TIP_ABOVE]), ICON_SEARCH + TIP_SEARCH)
+
+
+def terrain_box(top_left: tuple[float, float], top_right: tuple[float, float]) -> Rect:
+    """Return the frame rectangle of the terrain box over a cell with this top edge."""
+    middle = (top_left[0] + top_right[0]) / 2
+    top = (top_left[1] + top_right[1]) / 2
+    scale = math.dist(top_left, top_right) / REFERENCE_EDGE
+    return (
+        round(middle - BOX_HALF_WIDTH * scale),
+        round(top - BOX_ABOVE * scale),
+        round(middle + BOX_HALF_WIDTH * scale),
+        round(top - BOX_BELOW * scale),
+    )
+
+
+def box_hidden(box: Rect, rects: tuple[Rect, ...], width: int, height: int) -> bool:
+    """Return True when the frame edge, a HUD rectangle or 'FIXED_HUD' cuts the box."""
+    left, top, right, bottom = box
+    if left < 0 or top < 0 or right > width or bottom > height:
+        return True
+    return any(
+        left < rect_right and rect_left < right and top < rect_bottom and rect_top < bottom
+        for rect_left, rect_top, rect_right, rect_bottom in (*rects, *FIXED_HUD)
+    )
+
+
+def hidden_boxes(lattice: Lattice, region: Region, rects: tuple[Rect, ...]) -> frozenset[ViewCell]:
+    """Return the readable cells whose terrain box 'box_hidden' holds for."""
+    return frozenset(
+        region.to_view((column, row))
+        for column, row in region.lattice_cells
+        if box_hidden(
+            terrain_box(lattice.project(column, row), lattice.project(column + 1, row)),
+            rects,
+            lattice.width,
+            lattice.height,
+        )
+    )
 
 
 def find_tip(image: np.ndarray, lattice: Lattice, region: Region) -> np.ndarray | None:
