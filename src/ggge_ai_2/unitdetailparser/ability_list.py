@@ -151,6 +151,9 @@ def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tu
 
     A shadow is darker than the card too, but a rule has card rows on both sides and is at
     most 'RULE_ROWS' high. A rule can blend into the card rows next to it.
+
+    The card top of a whole title has a gap or a shadow above it. When the border of the list
+    top is above the card rows, the list top cuts the title.
     """
     luminance = np.median(_band(pixels, PANEL_BAND, dx) @ LUMINANCE, axis=1)
     rule = float(np.array(CARD) @ LUMINANCE) - luminance > RULE_CONTRAST
@@ -166,7 +169,7 @@ def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tu
             continue
         while row >= LIST_TOP and card_rows[row - LIST_TOP]:
             row -= 1
-        if row > LIST_TOP and row + 1 + TILE_ROWS <= LIST_BOTTOM:
+        if row > LIST_TOP + BORDER_ROWS and row + 1 + TILE_ROWS <= LIST_BOTTOM:
             found.append((row + 1, last))
     return found
 

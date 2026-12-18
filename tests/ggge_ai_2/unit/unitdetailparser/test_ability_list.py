@@ -239,3 +239,10 @@ def test_reads_each_title_whose_rule_spreads_over_rows(frame_seq: int, rules: li
     assert all(
         abs(title.bottom - rule) <= ROWS for title, rule in zip(listing.titles, rules, strict=True)
     )
+
+
+# Run 20261218-022318: the list top cuts a card and shows only the last 9 rows of its title.
+def test_reads_no_title_that_the_list_top_cuts() -> None:
+    listing = read_ability_list(_decoded_list(219258), [])
+
+    assert [title.top for title in listing.titles] == [387]
