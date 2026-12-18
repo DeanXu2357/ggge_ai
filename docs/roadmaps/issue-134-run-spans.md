@@ -1,0 +1,90 @@
+# #134: record the time of each step of a run as spans
+
+> Type: working—the design and the progress of #134; delete it after user approval, before the merge that closes #134.
+
+## 1. Intent
+
+The agent records the time of each step of a run as OpenTelemetry spans in
+the run directory. An analysis compares runs with these spans now, and a
+trace backend can read the same file later. This gives #124 (a faster map
+sync) and F1 of #112 a measured base.
+
+## 2. Goals
+
+- One device run writes `spans.jsonl` in its run directory, in the OTLP
+  JSON form. A `BatchSpanProcessor` writes it from a background thread.
+- Each loop cycle is one trace. The trace ID goes through the cycle from
+  the start of the sense to the end of the record.
+- The trace ID of the cycle is also in each line of `run.log` and in each
+  entry of `steps.jsonl`, so a log line, a step, and a span link to each
+  other.
+- A script in `scripts/` takes one or more run directories and gives, for
+  each run, the total time of each span name and of the LLM calls.
+
+## 3. Non-goals
+
+- The map sync phase. A phase covers many cycles, so a cycle trace cannot
+  carry it. A later issue records it with a different method (user
+  decision). Acceptance criterion 3 of #134 is met without the phase part.
+- The recording ID. d562be6 removed the recording from the device service,
+  so the resource has no recording attribute until the recording returns.
+- Trace propagation to the Go device service. The user discusses it after
+  the Python part is complete.
+- A trace backend.
+
+## 4. Approaches
+
+- Chosen: one cycle root span per loop iteration in `Agent.run`, set as
+  the current context. Child spans and log lines get the trace ID through
+  `contextvars`. All work of one cycle runs on the main thread (the only
+  other threads are the `KeptStream` writer and the gRPC reader), so the
+  context does not break.
+- Rejected: an agent-made cycle ID passed as an argument. It changes the
+  signature of each call in the cycle, and OpenTelemetry already carries
+  the context.
+- Rejected: auto-instrumentation of the Anthropic client. It is not an
+  official package, and it covers only the LLM calls.
+
+## 5. Design
+
+- Dependencies: `opentelemetry-sdk` and
+  `opentelemetry-exporter-otlp-proto-common`. Version 1.46.2 resolves with
+  `protobuf>=7.35`.
+- Exporter: a `SpanExporter` encodes each batch with `otlp-proto-common`
+  into an `ExportTraceServiceRequest`, converts it with `json_format`, and
+  writes one line for each batch. `json_format` gives `traceId`, `spanId`,
+  and `parentSpanId` in base64; the exporter writes them in hex, as OTLP
+  JSON requires. The Collector receiver `otlpjsonfile` reads this form.
+- Resource: `service.name`, `run.id` (the name of the run directory), the
+  git commit (`code_version()`), and the stage.
+- Cycle span: opened at the top of the loop body in `Agent.run`, with the
+  attribute `cycle`. The attribute `frame_seq` is set after the sense
+  returns. The `with` block closes the span on each `return` and `break`,
+  and records an exception as the span error.
+- Trace ID: the SDK makes a random W3C trace ID for each cycle. The agent
+  does not make or count trace IDs. A later Go integration propagates this
+  ID to the gRPC calls of the agent, and links a cycle to the frames of
+  the service with span links.
+- Cycle number: a counter local to one `Agent.run()` call, from 1. Numbers
+  do not repeat in one call. Each call is a different execution (user
+  decision). My call: each call also draws a random execution ID, and each
+  cycle span carries it, so phase 1 and phase 2 of `play()` stay apart in
+  one span file.
+- Child spans: the interpretation, each LLM call, each text reader call,
+  the wait for a still screen (the pair loop of `Agent.sense`), and the
+  gesture. Wrappers set at composition in `run_loop_v2.py` add the spans
+  of the interpreter, the LLM, the text reader, and the actuator, as
+  `LoggedInterpreter` does for logs. The sense wait span is in
+  `Agent.sense`.
+- Logs: a logging filter puts `trace_id` and `span_id` of the current span
+  into each record. `JsonLineFormatter` already writes the extra fields.
+- Steps: `StepRecord` gets the field `trace_id`.
+- Shutdown: `play()` shuts down the tracer provider on exit, so the last
+  batch is in the file.
+- Tests: `InMemorySpanExporter` for the span tree; a round trip of the file
+  exporter for the hex IDs and the resource.
+
+## 6. Left to the builder
+
+- The module layout and the span names.
+- The attribute names other than those above.
