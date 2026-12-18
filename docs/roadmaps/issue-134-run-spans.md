@@ -92,3 +92,28 @@ sync) and F1 of #112 a measured base.
 
 - The module layout and the span names.
 - The attribute names other than those above.
+
+## 7. Device run
+
+Run `20261218-160101`, at commit 5f17c466, on stage `uc-hard-1-20261130`
+with `--resurvey --device service --trace-plans --otlp-endpoint
+localhost:14317`. The spans went to a local Jaeger 2.23.0 from
+`scripts/fetch_jaeger.sh`. The run reached the map sync and stopped on
+SIGINT after 108 cycles.
+
+- `spans.jsonl` holds 764 spans. Each span has `service.name`, `run.id`,
+  `git.commit`, and `stage.id`.
+- Each of the 107 entries of `steps.jsonl` gives a trace ID, and each ID
+  is the trace ID of one cycle span. The last cycle stopped in its sense,
+  so it has a span and no step.
+- 853 of 854 lines of `run.log` give the trace ID of a cycle. The one line
+  without it is the stage line, before the first cycle.
+- A cycle has 1 to 5 `capture` spans, with a median of 2.
+- The last cycle is in the file and in Jaeger, so the stop flushed the
+  last batch to both exporters.
+- The Anthropic SDK adds its own span `anthropic.messages.create` as a
+  child of each `llm` span.
+- `scripts/span_times.py` gives the totals of the run: cycle 212.1 s,
+  settle 178.3 s, interpret 127.8 s, capture 50.5 s, gesture 28.8 s,
+  and LLM 3.7 s. Run `20261218-144625`, from before this change, gives
+  the message `no spans.jsonl`.
