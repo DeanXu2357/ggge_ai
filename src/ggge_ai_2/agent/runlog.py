@@ -26,6 +26,7 @@ class StepRecord:
     step: str | None
     gesture: str | None
     frame: str
+    trace_id: str | None
 
 
 def thumbnail_name(frame_seq: int) -> str:

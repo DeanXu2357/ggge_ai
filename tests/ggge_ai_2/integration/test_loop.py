@@ -9,6 +9,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from opentelemetry.trace import NoOpTracer, StatusCode
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
@@ -58,6 +59,7 @@ from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.stages import load_chart
 from tests.ggge_ai_2.fakes.domain import FakeDomain
 from tests.ggge_ai_2.fakes.uisim import FakeUiSim
+from tests.ggge_ai_2.spans import named, recorded_spans
 
 REAL_STAGES = Path(__file__).resolve().parents[3] / "assets" / "ui_stages" / "stages.json"
 LIST = UiState(UiScreen.STORY_STAGE_LIST)
@@ -948,3 +950,114 @@ def test_belief_still_locked_after_an_unlock_does_not_match():
     still_locked = replace(seen(INFO, 11.0), screen_lock=ScreenLock.ICON)
 
     assert not compare(still_locked, predicted())
+
+
+def test_each_cycle_is_one_trace_with_its_number():
+    exporter = recorded_spans()
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
+    shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
+    controller = ScriptedController([ScriptedPlan([step()])], goals=[False, True])
+
+    assert make_agent(stream, shows, controller).run() is RunResult.DONE
+
+    cycles = named(exporter, "cycle")
+    assert [span.attributes["cycle"] for span in cycles if span.attributes] == [1, 2]
+    assert len({span.context.trace_id for span in cycles if span.context}) == 2
+    assert len({str(span.attributes["execution.id"]) for span in cycles if span.attributes}) == 1
+
+
+def test_the_cycle_span_gives_the_frame_and_the_step():
+    exporter = recorded_spans()
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
+    shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
+    controller = ScriptedController([ScriptedPlan([step()])], goals=[False, True])
+
+    make_agent(stream, shows, controller).run()
+
+    first, last = (dict(span.attributes or {}) for span in named(exporter, "cycle"))
+    assert first["frame_seq"] == 1
+    assert first["step"] == "open_info"
+    assert last["frame_seq"] == 2
+    assert "step" not in last
+
+
+def test_settle_and_capture_are_children_of_the_cycle():
+    exporter = recorded_spans()
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
+    shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
+    controller = ScriptedController([ScriptedPlan([step()])], goals=[False, True])
+
+    make_agent(stream, shows, controller).run()
+
+    cycles = {span.context.span_id: span for span in named(exporter, "cycle") if span.context}
+    settles = named(exporter, "settle")
+    assert len(settles) == 2
+    assert all(span.parent is not None and span.parent.span_id in cycles for span in settles)
+    traces = {span.context.trace_id for span in cycles.values() if span.context}
+    captures = named(exporter, "capture")
+    assert len(captures) == 4
+    assert {span.context.trace_id for span in captures if span.context} == traces
+
+
+def test_two_runs_have_two_execution_ids_and_count_from_one():
+    exporter = recorded_spans()
+    shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
+    agent = make_agent(FakeStream(still(1, 1.0)), shows, ScriptedController([], goals=[True]))
+    agent.run()
+    agent.stream = FakeStream(still(2, 11.0))
+    agent.plan_controller = ScriptedController([], goals=[True])
+
+    agent.run()
+
+    attributes = [dict(span.attributes or {}) for span in named(exporter, "cycle")]
+    assert [item["cycle"] for item in attributes] == [1, 1]
+    assert attributes[0]["execution.id"] != attributes[1]["execution.id"]
+
+
+def test_steps_jsonl_gives_the_trace_id_of_the_cycle(tmp_path: Path):
+    exporter = recorded_spans()
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
+    shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
+    controller = ScriptedController([ScriptedPlan([step()])], goals=[False, True])
+    runlog = RunLog(tmp_path / "run")
+
+    make_agent(stream, shows, controller, runlog=runlog).run()
+
+    lines = (tmp_path / "run" / "steps.jsonl").read_text(encoding="utf-8").splitlines()
+    given = [json.loads(line)["trace_id"] for line in lines]
+    cycles = named(exporter, "cycle")
+    assert given == [f"{span.context.trace_id:032x}" for span in cycles if span.context]
+
+
+def test_steps_jsonl_gives_no_trace_id_without_a_recording_span(tmp_path: Path):
+    stream = FakeStream(still(1, 1.0))
+    shows = {1: Screen.STORY_STAGE_LIST}
+    runlog = RunLog(tmp_path / "run")
+    agent = make_agent(stream, shows, ScriptedController([], goals=[True]), runlog=runlog)
+    agent.tracer = NoOpTracer()
+
+    agent.run()
+
+    [line] = (tmp_path / "run" / "steps.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(line)["trace_id"] is None
+
+
+@dataclass
+class FailingActuator:
+    def dispatch(self, gesture: Gesture, band: tuple[Rect, ...]) -> Dispatch:
+        raise RuntimeError("the device is gone")
+
+
+def test_an_exception_in_a_cycle_marks_its_span_as_an_error():
+    exporter = recorded_spans()
+    stream = FakeStream(still(1, 1.0))
+    shows = {1: Screen.STORY_STAGE_LIST}
+    controller = ScriptedController([ScriptedPlan([step()])], goals=[False])
+    agent = make_agent(stream, shows, controller)
+    agent.actuator = FailingActuator()
+
+    with pytest.raises(RuntimeError):
+        agent.run()
+
+    [cycle] = named(exporter, "cycle")
+    assert cycle.status.status_code is StatusCode.ERROR

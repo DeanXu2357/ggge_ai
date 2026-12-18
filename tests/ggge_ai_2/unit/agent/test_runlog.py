@@ -25,6 +25,7 @@ def entry(frame_seq: int) -> StepRecord:
         step="open_info",
         gesture="tap 0.432,0.504",
         frame=f"{frame_seq:06d}.jpg",
+        trace_id="0" * 32,
     )
 
 
