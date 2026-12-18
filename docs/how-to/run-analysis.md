@@ -107,3 +107,24 @@ units as the store. The survey ends on a reading that the plan trace
 does not hold, so the script reads that last frame again from
 `stream/`. Add `--views` to print the shift and the units of each view
 on the map.
+
+## Compare the span times of runs
+
+Each run writes its spans to `spans.jsonl` in the run directory. Each
+loop cycle is one trace. To compare the time of the steps of runs, give
+the run directories to the script:
+
+```sh
+uv run --python 3.12 python scripts/span_times.py \
+    data/runs/<timestamp> data/runs/<timestamp>
+```
+
+The script prints one block for each run: the number of loop cycles,
+the total seconds of each span name, and the total seconds of the LLM
+calls. A span can hold spans of other names, so the totals of different
+names overlap. A run without `spans.jsonl` gives a message, and the
+script continues with the other runs.
+
+Each line of `steps.jsonl` and each line of `run.log` in a cycle gives
+the trace ID of that cycle. Use the trace ID to find the spans of one
+step.
