@@ -8,7 +8,8 @@ from types import TracebackType
 
 import cv2
 
-from ggge_ai_2.stream.contract import Frame, Instant, Observation, Stream
+from ggge_ai_2.interpreter.contract import Interpreter, Screen, Situation
+from ggge_ai_2.stream.contract import Frame
 
 log = logging.getLogger(__name__)
 
@@ -18,22 +19,23 @@ PNG_COMPRESSION = 1
 
 
 @dataclass
-class KeptStream:
-    """Keep each frame that 'latest' or 'settled' returns as '<seq>.png', and its time in
-    'frames.csv'.
+class KeptInterpreter:
+    """Keep each frame that the inner interpreter reads as '<seq>.png', and its capture
+    time in 'frames.csv'.
 
-    One worker thread writes the files, so neither method waits for the disk and the
-    files come out in the order of 'seq'. Leave the 'with' block to write the remaining
+    One worker thread writes the files, so 'interpret' does not wait for the disk and the
+    files come out in the order of the reads. Leave the 'with' block to write the remaining
     frames.
     """
 
-    inner: Stream
+    inner: Interpreter
     directory: Path
+    _kept: set[int] = field(default_factory=set[int], init=False)
     _writer: ThreadPoolExecutor = field(
         default_factory=lambda: ThreadPoolExecutor(max_workers=1), init=False
     )
 
-    def __enter__(self) -> KeptStream:
+    def __enter__(self) -> KeptInterpreter:
         self.directory.mkdir(parents=True, exist_ok=True)
         (self.directory / INDEX).write_text("seq,captured_at\n")
         return self
@@ -46,17 +48,11 @@ class KeptStream:
     ) -> None:
         self._writer.shutdown(wait=True)
 
-    def latest(self) -> Frame:
-        frame = self.inner.latest()
-        self._writer.submit(self._write, frame)
-        return frame
-
-    def settled(self, after: Instant, deadline: Instant) -> Observation:
-        # Warning: only the returned frame is kept. The frames that the inner stream compares
-        # before it are not kept.
-        observation = self.inner.settled(after, deadline)
-        self._writer.submit(self._write, observation.frame)
-        return observation
+    def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
+        if frame.seq not in self._kept:
+            self._kept.add(frame.seq)
+            self._writer.submit(self._write, frame)
+        return self.inner.interpret(frame, candidates)
 
     def _write(self, frame: Frame) -> None:
         # The worker keeps an exception in a future that nobody reads, so the failure is

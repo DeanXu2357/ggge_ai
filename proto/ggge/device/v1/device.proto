@@ -51,6 +51,15 @@ message Status {
   reserved 10;
   reserved "device_connected";
   PhoneState phone_state = 11;
+  Build build = 12;
+}
+
+// The source of the service binary, from the Go build information.
+// The fields are empty when the binary was built outside a git checkout.
+message Build {
+  string revision = 1;                // the git commit
+  string time = 2;                    // the commit time, RFC 3339
+  bool modified = 3;                  // the checkout had uncommitted changes
 }
 
 // The state of the connection between the service and the phone.

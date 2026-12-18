@@ -10,7 +10,8 @@ start it yourself, after the run or at the end of a pipeline.
 
 The analysis needs the plan trace. Start the run with `--trace-plans`.
 Add `--keep-frames` when you want the full frames on the pages; without
-it, the pages show the small frames of `frames/`.
+it, the pages show the small frames of `frames/`. `--keep-frames` keeps
+only the frames that the interpreter reads.
 
 ## Analyze while the run goes on
 
@@ -169,3 +170,18 @@ A run can also send its spans to a local Jaeger. The file
 When Jaeger does not run, the run continues and writes `spans.jsonl`.
 The end of the run then waits about 7 seconds for the last send, and
 the terminal shows an export error.
+
+## Delete the old kept frames
+
+The end of each run deletes `stream/` of each run before the newest 20
+runs that kept frames. `docs/spec/run-data.md` gives the rule. To apply
+the rule without a run, for example after you copy runs into
+`data/runs/`:
+
+```sh
+uv run --python 3.12 python scripts/prune_runs.py --dry-run
+uv run --python 3.12 python scripts/prune_runs.py
+```
+
+`--dry-run` names the directories and deletes nothing. `--keep N` keeps
+the frames of the newest N runs.

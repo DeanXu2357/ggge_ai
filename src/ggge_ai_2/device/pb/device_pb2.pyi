@@ -56,7 +56,7 @@ class GetStatusRequest(_message.Message):
     def __init__(self) -> None: ...
 
 class Status(_message.Message):
-    __slots__ = ("device_serial", "screen_width", "screen_height", "stream", "holder", "contract_version", "clock_offset", "phone_state")
+    __slots__ = ("device_serial", "screen_width", "screen_height", "stream", "holder", "contract_version", "clock_offset", "phone_state", "build")
     DEVICE_SERIAL_FIELD_NUMBER: _ClassVar[int]
     SCREEN_WIDTH_FIELD_NUMBER: _ClassVar[int]
     SCREEN_HEIGHT_FIELD_NUMBER: _ClassVar[int]
@@ -65,6 +65,7 @@ class Status(_message.Message):
     CONTRACT_VERSION_FIELD_NUMBER: _ClassVar[int]
     CLOCK_OFFSET_FIELD_NUMBER: _ClassVar[int]
     PHONE_STATE_FIELD_NUMBER: _ClassVar[int]
+    BUILD_FIELD_NUMBER: _ClassVar[int]
     device_serial: str
     screen_width: int
     screen_height: int
@@ -73,7 +74,18 @@ class Status(_message.Message):
     contract_version: str
     clock_offset: ClockOffset
     phone_state: PhoneState
-    def __init__(self, device_serial: _Optional[str] = ..., screen_width: _Optional[int] = ..., screen_height: _Optional[int] = ..., stream: _Optional[_Union[StreamConfig, _Mapping]] = ..., holder: _Optional[_Union[Holder, _Mapping]] = ..., contract_version: _Optional[str] = ..., clock_offset: _Optional[_Union[ClockOffset, _Mapping]] = ..., phone_state: _Optional[_Union[PhoneState, str]] = ...) -> None: ...
+    build: Build
+    def __init__(self, device_serial: _Optional[str] = ..., screen_width: _Optional[int] = ..., screen_height: _Optional[int] = ..., stream: _Optional[_Union[StreamConfig, _Mapping]] = ..., holder: _Optional[_Union[Holder, _Mapping]] = ..., contract_version: _Optional[str] = ..., clock_offset: _Optional[_Union[ClockOffset, _Mapping]] = ..., phone_state: _Optional[_Union[PhoneState, str]] = ..., build: _Optional[_Union[Build, _Mapping]] = ...) -> None: ...
+
+class Build(_message.Message):
+    __slots__ = ("revision", "time", "modified")
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    TIME_FIELD_NUMBER: _ClassVar[int]
+    MODIFIED_FIELD_NUMBER: _ClassVar[int]
+    revision: str
+    time: str
+    modified: bool
+    def __init__(self, revision: _Optional[str] = ..., time: _Optional[str] = ..., modified: _Optional[bool] = ...) -> None: ...
 
 class ClockOffset(_message.Message):
     __slots__ = ("offset_ns", "window_ns", "updated_host_ns")

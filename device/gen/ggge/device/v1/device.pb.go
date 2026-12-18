@@ -276,6 +276,7 @@ type Status struct {
 	ContractVersion string                 `protobuf:"bytes,8,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
 	ClockOffset     *ClockOffset           `protobuf:"bytes,9,opt,name=clock_offset,json=clockOffset,proto3" json:"clock_offset,omitempty"`
 	PhoneState      PhoneState             `protobuf:"varint,11,opt,name=phone_state,json=phoneState,proto3,enum=ggge.device.v1.PhoneState" json:"phone_state,omitempty"`
+	Build           *Build                 `protobuf:"bytes,12,opt,name=build,proto3" json:"build,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -366,6 +367,75 @@ func (x *Status) GetPhoneState() PhoneState {
 	return PhoneState_PHONE_STATE_UNSPECIFIED
 }
 
+func (x *Status) GetBuild() *Build {
+	if x != nil {
+		return x.Build
+	}
+	return nil
+}
+
+// The source of the service binary, from the Go build information.
+// The fields are empty when the binary was built outside a git checkout.
+type Build struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      string                 `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`  // the git commit
+	Time          string                 `protobuf:"bytes,2,opt,name=time,proto3" json:"time,omitempty"`          // the commit time, RFC 3339
+	Modified      bool                   `protobuf:"varint,3,opt,name=modified,proto3" json:"modified,omitempty"` // the checkout had uncommitted changes
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Build) Reset() {
+	*x = Build{}
+	mi := &file_ggge_device_v1_device_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Build) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Build) ProtoMessage() {}
+
+func (x *Build) ProtoReflect() protoreflect.Message {
+	mi := &file_ggge_device_v1_device_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Build.ProtoReflect.Descriptor instead.
+func (*Build) Descriptor() ([]byte, []int) {
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Build) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *Build) GetTime() string {
+	if x != nil {
+		return x.Time
+	}
+	return ""
+}
+
+func (x *Build) GetModified() bool {
+	if x != nil {
+		return x.Modified
+	}
+	return false
+}
+
 // device time = host time + offset_ns.
 // The service estimates the offset from the stream: the largest value of
 // (device_capture_ns - host_receive_ns) in a sliding window. The estimate
@@ -382,7 +452,7 @@ type ClockOffset struct {
 
 func (x *ClockOffset) Reset() {
 	*x = ClockOffset{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[2]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -394,7 +464,7 @@ func (x *ClockOffset) String() string {
 func (*ClockOffset) ProtoMessage() {}
 
 func (x *ClockOffset) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[2]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -407,7 +477,7 @@ func (x *ClockOffset) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClockOffset.ProtoReflect.Descriptor instead.
 func (*ClockOffset) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{2}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ClockOffset) GetOffsetNs() int64 {
@@ -442,7 +512,7 @@ type StreamConfig struct {
 
 func (x *StreamConfig) Reset() {
 	*x = StreamConfig{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[3]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +524,7 @@ func (x *StreamConfig) String() string {
 func (*StreamConfig) ProtoMessage() {}
 
 func (x *StreamConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[3]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +537,7 @@ func (x *StreamConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamConfig.ProtoReflect.Descriptor instead.
 func (*StreamConfig) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{3}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *StreamConfig) GetCodec() Codec {
@@ -502,7 +572,7 @@ type Holder struct {
 
 func (x *Holder) Reset() {
 	*x = Holder{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[4]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -514,7 +584,7 @@ func (x *Holder) String() string {
 func (*Holder) ProtoMessage() {}
 
 func (x *Holder) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[4]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -527,7 +597,7 @@ func (x *Holder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Holder.ProtoReflect.Descriptor instead.
 func (*Holder) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{4}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Holder) GetClientName() string {
@@ -560,7 +630,7 @@ type ForceReleaseRequest struct {
 
 func (x *ForceReleaseRequest) Reset() {
 	*x = ForceReleaseRequest{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[5]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +642,7 @@ func (x *ForceReleaseRequest) String() string {
 func (*ForceReleaseRequest) ProtoMessage() {}
 
 func (x *ForceReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[5]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +655,7 @@ func (x *ForceReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForceReleaseRequest.ProtoReflect.Descriptor instead.
 func (*ForceReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{5}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ForceReleaseRequest) GetReason() string {
@@ -605,7 +675,7 @@ type ForceReleaseResponse struct {
 
 func (x *ForceReleaseResponse) Reset() {
 	*x = ForceReleaseResponse{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[6]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -617,7 +687,7 @@ func (x *ForceReleaseResponse) String() string {
 func (*ForceReleaseResponse) ProtoMessage() {}
 
 func (x *ForceReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[6]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -630,7 +700,7 @@ func (x *ForceReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForceReleaseResponse.ProtoReflect.Descriptor instead.
 func (*ForceReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{6}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ForceReleaseResponse) GetReleased() bool {
@@ -666,7 +736,7 @@ type Frame struct {
 
 func (x *Frame) Reset() {
 	*x = Frame{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[7]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -678,7 +748,7 @@ func (x *Frame) String() string {
 func (*Frame) ProtoMessage() {}
 
 func (x *Frame) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[7]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -691,7 +761,7 @@ func (x *Frame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Frame.ProtoReflect.Descriptor instead.
 func (*Frame) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{7}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Frame) GetN() uint64 {
@@ -780,7 +850,7 @@ type StreamInterrupted struct {
 
 func (x *StreamInterrupted) Reset() {
 	*x = StreamInterrupted{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[8]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +862,7 @@ func (x *StreamInterrupted) String() string {
 func (*StreamInterrupted) ProtoMessage() {}
 
 func (x *StreamInterrupted) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[8]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +875,7 @@ func (x *StreamInterrupted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamInterrupted.ProtoReflect.Descriptor instead.
 func (*StreamInterrupted) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{8}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *StreamInterrupted) GetReason() string {
@@ -830,7 +900,7 @@ type ControlRequest struct {
 
 func (x *ControlRequest) Reset() {
 	*x = ControlRequest{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[9]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -842,7 +912,7 @@ func (x *ControlRequest) String() string {
 func (*ControlRequest) ProtoMessage() {}
 
 func (x *ControlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[9]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -855,7 +925,7 @@ func (x *ControlRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlRequest.ProtoReflect.Descriptor instead.
 func (*ControlRequest) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{9}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ControlRequest) GetRequestId() uint64 {
@@ -932,7 +1002,7 @@ type OpenControl struct {
 
 func (x *OpenControl) Reset() {
 	*x = OpenControl{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[10]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1014,7 @@ func (x *OpenControl) String() string {
 func (*OpenControl) ProtoMessage() {}
 
 func (x *OpenControl) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[10]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,7 +1027,7 @@ func (x *OpenControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenControl.ProtoReflect.Descriptor instead.
 func (*OpenControl) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{10}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *OpenControl) GetClientName() string {
@@ -989,7 +1059,7 @@ type Release struct {
 
 func (x *Release) Reset() {
 	*x = Release{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[11]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1001,7 +1071,7 @@ func (x *Release) String() string {
 func (*Release) ProtoMessage() {}
 
 func (x *Release) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[11]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1014,7 +1084,7 @@ func (x *Release) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Release.ProtoReflect.Descriptor instead.
 func (*Release) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{11}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{12}
 }
 
 // Screen pixels in the landscape frame (2340x1080).
@@ -1028,7 +1098,7 @@ type Point struct {
 
 func (x *Point) Reset() {
 	*x = Point{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[12]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1040,7 +1110,7 @@ func (x *Point) String() string {
 func (*Point) ProtoMessage() {}
 
 func (x *Point) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[12]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1053,7 +1123,7 @@ func (x *Point) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Point.ProtoReflect.Descriptor instead.
 func (*Point) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{12}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Point) GetX() int32 {
@@ -1084,7 +1154,7 @@ type Gesture struct {
 
 func (x *Gesture) Reset() {
 	*x = Gesture{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[13]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1096,7 +1166,7 @@ func (x *Gesture) String() string {
 func (*Gesture) ProtoMessage() {}
 
 func (x *Gesture) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[13]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1109,7 +1179,7 @@ func (x *Gesture) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Gesture.ProtoReflect.Descriptor instead.
 func (*Gesture) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{13}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Gesture) GetKind() isGesture_Kind {
@@ -1177,7 +1247,7 @@ type Tap struct {
 
 func (x *Tap) Reset() {
 	*x = Tap{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[14]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1189,7 +1259,7 @@ func (x *Tap) String() string {
 func (*Tap) ProtoMessage() {}
 
 func (x *Tap) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[14]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1202,7 +1272,7 @@ func (x *Tap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tap.ProtoReflect.Descriptor instead.
 func (*Tap) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{14}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Tap) GetPoint() *Point {
@@ -1223,7 +1293,7 @@ type Swipe struct {
 
 func (x *Swipe) Reset() {
 	*x = Swipe{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[15]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1235,7 +1305,7 @@ func (x *Swipe) String() string {
 func (*Swipe) ProtoMessage() {}
 
 func (x *Swipe) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[15]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1248,7 +1318,7 @@ func (x *Swipe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Swipe.ProtoReflect.Descriptor instead.
 func (*Swipe) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{15}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Swipe) GetStart() *Point {
@@ -1281,7 +1351,7 @@ type Key struct {
 
 func (x *Key) Reset() {
 	*x = Key{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[16]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1293,7 +1363,7 @@ func (x *Key) String() string {
 func (*Key) ProtoMessage() {}
 
 func (x *Key) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[16]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1306,7 +1376,7 @@ func (x *Key) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Key.ProtoReflect.Descriptor instead.
 func (*Key) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{16}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Key) GetCode() string {
@@ -1334,7 +1404,7 @@ type ControlEvent struct {
 
 func (x *ControlEvent) Reset() {
 	*x = ControlEvent{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[17]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1346,7 +1416,7 @@ func (x *ControlEvent) String() string {
 func (*ControlEvent) ProtoMessage() {}
 
 func (x *ControlEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[17]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1359,7 +1429,7 @@ func (x *ControlEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlEvent.ProtoReflect.Descriptor instead.
 func (*ControlEvent) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{17}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ControlEvent) GetRequestId() uint64 {
@@ -1478,7 +1548,7 @@ type ControlGranted struct {
 
 func (x *ControlGranted) Reset() {
 	*x = ControlGranted{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[18]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1490,7 +1560,7 @@ func (x *ControlGranted) String() string {
 func (*ControlGranted) ProtoMessage() {}
 
 func (x *ControlGranted) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[18]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1503,7 +1573,7 @@ func (x *ControlGranted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlGranted.ProtoReflect.Descriptor instead.
 func (*ControlGranted) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{18}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{19}
 }
 
 // The service knows only its own times. It cannot know when the phone ran
@@ -1518,7 +1588,7 @@ type GestureDone struct {
 
 func (x *GestureDone) Reset() {
 	*x = GestureDone{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[19]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1530,7 +1600,7 @@ func (x *GestureDone) String() string {
 func (*GestureDone) ProtoMessage() {}
 
 func (x *GestureDone) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[19]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1543,7 +1613,7 @@ func (x *GestureDone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GestureDone.ProtoReflect.Descriptor instead.
 func (*GestureDone) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{19}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GestureDone) GetHostSentNs() int64 {
@@ -1569,7 +1639,7 @@ type ControlEnded struct {
 
 func (x *ControlEnded) Reset() {
 	*x = ControlEnded{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[20]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1581,7 +1651,7 @@ func (x *ControlEnded) String() string {
 func (*ControlEnded) ProtoMessage() {}
 
 func (x *ControlEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[20]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1594,7 +1664,7 @@ func (x *ControlEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlEnded.ProtoReflect.Descriptor instead.
 func (*ControlEnded) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{20}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ControlEnded) GetReason() ControlEndReason {
@@ -1613,7 +1683,7 @@ type RequestError struct {
 
 func (x *RequestError) Reset() {
 	*x = RequestError{}
-	mi := &file_ggge_device_v1_device_proto_msgTypes[21]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1625,7 +1695,7 @@ func (x *RequestError) String() string {
 func (*RequestError) ProtoMessage() {}
 
 func (x *RequestError) ProtoReflect() protoreflect.Message {
-	mi := &file_ggge_device_v1_device_proto_msgTypes[21]
+	mi := &file_ggge_device_v1_device_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1638,7 +1708,7 @@ func (x *RequestError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestError.ProtoReflect.Descriptor instead.
 func (*RequestError) Descriptor() ([]byte, []int) {
-	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{21}
+	return file_ggge_device_v1_device_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RequestError) GetMessage() string {
@@ -1653,7 +1723,7 @@ var File_ggge_device_v1_device_proto protoreflect.FileDescriptor
 const file_ggge_device_v1_device_proto_rawDesc = "" +
 	"\n" +
 	"\x1bggge/device/v1/device.proto\x12\x0eggge.device.v1\"\x12\n" +
-	"\x10GetStatusRequest\"\x9b\x03\n" +
+	"\x10GetStatusRequest\"\xc8\x03\n" +
 	"\x06Status\x12#\n" +
 	"\rdevice_serial\x18\x01 \x01(\tR\fdeviceSerial\x12!\n" +
 	"\fscreen_width\x18\x02 \x01(\rR\vscreenWidth\x12#\n" +
@@ -1663,8 +1733,13 @@ const file_ggge_device_v1_device_proto_rawDesc = "" +
 	"\x10contract_version\x18\b \x01(\tR\x0fcontractVersion\x12>\n" +
 	"\fclock_offset\x18\t \x01(\v2\x1b.ggge.device.v1.ClockOffsetR\vclockOffset\x12;\n" +
 	"\vphone_state\x18\v \x01(\x0e2\x1a.ggge.device.v1.PhoneStateR\n" +
-	"phoneStateJ\x04\b\n" +
-	"\x10\vR\x10device_connected\"o\n" +
+	"phoneState\x12+\n" +
+	"\x05build\x18\f \x01(\v2\x15.ggge.device.v1.BuildR\x05buildJ\x04\b\n" +
+	"\x10\vR\x10device_connected\"S\n" +
+	"\x05Build\x12\x1a\n" +
+	"\brevision\x18\x01 \x01(\tR\brevision\x12\x12\n" +
+	"\x04time\x18\x02 \x01(\tR\x04time\x12\x1a\n" +
+	"\bmodified\x18\x03 \x01(\bR\bmodified\"o\n" +
 	"\vClockOffset\x12\x1b\n" +
 	"\toffset_ns\x18\x01 \x01(\x03R\boffsetNs\x12\x1b\n" +
 	"\twindow_ns\x18\x02 \x01(\x03R\bwindowNs\x12&\n" +
@@ -1791,7 +1866,7 @@ func file_ggge_device_v1_device_proto_rawDescGZIP() []byte {
 }
 
 var file_ggge_device_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_ggge_device_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_ggge_device_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_ggge_device_v1_device_proto_goTypes = []any{
 	(PhoneState)(0),              // 0: ggge.device.v1.PhoneState
 	(Codec)(0),                   // 1: ggge.device.v1.Codec
@@ -1799,64 +1874,66 @@ var file_ggge_device_v1_device_proto_goTypes = []any{
 	(ControlEndReason)(0),        // 3: ggge.device.v1.ControlEndReason
 	(*GetStatusRequest)(nil),     // 4: ggge.device.v1.GetStatusRequest
 	(*Status)(nil),               // 5: ggge.device.v1.Status
-	(*ClockOffset)(nil),          // 6: ggge.device.v1.ClockOffset
-	(*StreamConfig)(nil),         // 7: ggge.device.v1.StreamConfig
-	(*Holder)(nil),               // 8: ggge.device.v1.Holder
-	(*ForceReleaseRequest)(nil),  // 9: ggge.device.v1.ForceReleaseRequest
-	(*ForceReleaseResponse)(nil), // 10: ggge.device.v1.ForceReleaseResponse
-	(*Frame)(nil),                // 11: ggge.device.v1.Frame
-	(*StreamInterrupted)(nil),    // 12: ggge.device.v1.StreamInterrupted
-	(*ControlRequest)(nil),       // 13: ggge.device.v1.ControlRequest
-	(*OpenControl)(nil),          // 14: ggge.device.v1.OpenControl
-	(*Release)(nil),              // 15: ggge.device.v1.Release
-	(*Point)(nil),                // 16: ggge.device.v1.Point
-	(*Gesture)(nil),              // 17: ggge.device.v1.Gesture
-	(*Tap)(nil),                  // 18: ggge.device.v1.Tap
-	(*Swipe)(nil),                // 19: ggge.device.v1.Swipe
-	(*Key)(nil),                  // 20: ggge.device.v1.Key
-	(*ControlEvent)(nil),         // 21: ggge.device.v1.ControlEvent
-	(*ControlGranted)(nil),       // 22: ggge.device.v1.ControlGranted
-	(*GestureDone)(nil),          // 23: ggge.device.v1.GestureDone
-	(*ControlEnded)(nil),         // 24: ggge.device.v1.ControlEnded
-	(*RequestError)(nil),         // 25: ggge.device.v1.RequestError
+	(*Build)(nil),                // 6: ggge.device.v1.Build
+	(*ClockOffset)(nil),          // 7: ggge.device.v1.ClockOffset
+	(*StreamConfig)(nil),         // 8: ggge.device.v1.StreamConfig
+	(*Holder)(nil),               // 9: ggge.device.v1.Holder
+	(*ForceReleaseRequest)(nil),  // 10: ggge.device.v1.ForceReleaseRequest
+	(*ForceReleaseResponse)(nil), // 11: ggge.device.v1.ForceReleaseResponse
+	(*Frame)(nil),                // 12: ggge.device.v1.Frame
+	(*StreamInterrupted)(nil),    // 13: ggge.device.v1.StreamInterrupted
+	(*ControlRequest)(nil),       // 14: ggge.device.v1.ControlRequest
+	(*OpenControl)(nil),          // 15: ggge.device.v1.OpenControl
+	(*Release)(nil),              // 16: ggge.device.v1.Release
+	(*Point)(nil),                // 17: ggge.device.v1.Point
+	(*Gesture)(nil),              // 18: ggge.device.v1.Gesture
+	(*Tap)(nil),                  // 19: ggge.device.v1.Tap
+	(*Swipe)(nil),                // 20: ggge.device.v1.Swipe
+	(*Key)(nil),                  // 21: ggge.device.v1.Key
+	(*ControlEvent)(nil),         // 22: ggge.device.v1.ControlEvent
+	(*ControlGranted)(nil),       // 23: ggge.device.v1.ControlGranted
+	(*GestureDone)(nil),          // 24: ggge.device.v1.GestureDone
+	(*ControlEnded)(nil),         // 25: ggge.device.v1.ControlEnded
+	(*RequestError)(nil),         // 26: ggge.device.v1.RequestError
 }
 var file_ggge_device_v1_device_proto_depIdxs = []int32{
-	7,  // 0: ggge.device.v1.Status.stream:type_name -> ggge.device.v1.StreamConfig
-	8,  // 1: ggge.device.v1.Status.holder:type_name -> ggge.device.v1.Holder
-	6,  // 2: ggge.device.v1.Status.clock_offset:type_name -> ggge.device.v1.ClockOffset
+	8,  // 0: ggge.device.v1.Status.stream:type_name -> ggge.device.v1.StreamConfig
+	9,  // 1: ggge.device.v1.Status.holder:type_name -> ggge.device.v1.Holder
+	7,  // 2: ggge.device.v1.Status.clock_offset:type_name -> ggge.device.v1.ClockOffset
 	0,  // 3: ggge.device.v1.Status.phone_state:type_name -> ggge.device.v1.PhoneState
-	1,  // 4: ggge.device.v1.StreamConfig.codec:type_name -> ggge.device.v1.Codec
-	8,  // 5: ggge.device.v1.ForceReleaseResponse.previous:type_name -> ggge.device.v1.Holder
-	1,  // 6: ggge.device.v1.Frame.codec:type_name -> ggge.device.v1.Codec
-	2,  // 7: ggge.device.v1.Frame.pixel_format:type_name -> ggge.device.v1.PixelFormat
-	14, // 8: ggge.device.v1.ControlRequest.open:type_name -> ggge.device.v1.OpenControl
-	15, // 9: ggge.device.v1.ControlRequest.release:type_name -> ggge.device.v1.Release
-	17, // 10: ggge.device.v1.ControlRequest.gesture:type_name -> ggge.device.v1.Gesture
-	1,  // 11: ggge.device.v1.OpenControl.accept:type_name -> ggge.device.v1.Codec
-	18, // 12: ggge.device.v1.Gesture.tap:type_name -> ggge.device.v1.Tap
-	19, // 13: ggge.device.v1.Gesture.swipe:type_name -> ggge.device.v1.Swipe
-	20, // 14: ggge.device.v1.Gesture.key:type_name -> ggge.device.v1.Key
-	16, // 15: ggge.device.v1.Tap.point:type_name -> ggge.device.v1.Point
-	16, // 16: ggge.device.v1.Swipe.start:type_name -> ggge.device.v1.Point
-	16, // 17: ggge.device.v1.Swipe.end:type_name -> ggge.device.v1.Point
-	22, // 18: ggge.device.v1.ControlEvent.granted:type_name -> ggge.device.v1.ControlGranted
-	23, // 19: ggge.device.v1.ControlEvent.gesture_done:type_name -> ggge.device.v1.GestureDone
-	24, // 20: ggge.device.v1.ControlEvent.ended:type_name -> ggge.device.v1.ControlEnded
-	25, // 21: ggge.device.v1.ControlEvent.error:type_name -> ggge.device.v1.RequestError
-	11, // 22: ggge.device.v1.ControlEvent.frame:type_name -> ggge.device.v1.Frame
-	12, // 23: ggge.device.v1.ControlEvent.interrupted:type_name -> ggge.device.v1.StreamInterrupted
-	3,  // 24: ggge.device.v1.ControlEnded.reason:type_name -> ggge.device.v1.ControlEndReason
-	4,  // 25: ggge.device.v1.DeviceService.GetStatus:input_type -> ggge.device.v1.GetStatusRequest
-	9,  // 26: ggge.device.v1.DeviceService.ForceRelease:input_type -> ggge.device.v1.ForceReleaseRequest
-	13, // 27: ggge.device.v1.DeviceService.Control:input_type -> ggge.device.v1.ControlRequest
-	5,  // 28: ggge.device.v1.DeviceService.GetStatus:output_type -> ggge.device.v1.Status
-	10, // 29: ggge.device.v1.DeviceService.ForceRelease:output_type -> ggge.device.v1.ForceReleaseResponse
-	21, // 30: ggge.device.v1.DeviceService.Control:output_type -> ggge.device.v1.ControlEvent
-	28, // [28:31] is the sub-list for method output_type
-	25, // [25:28] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	6,  // 4: ggge.device.v1.Status.build:type_name -> ggge.device.v1.Build
+	1,  // 5: ggge.device.v1.StreamConfig.codec:type_name -> ggge.device.v1.Codec
+	9,  // 6: ggge.device.v1.ForceReleaseResponse.previous:type_name -> ggge.device.v1.Holder
+	1,  // 7: ggge.device.v1.Frame.codec:type_name -> ggge.device.v1.Codec
+	2,  // 8: ggge.device.v1.Frame.pixel_format:type_name -> ggge.device.v1.PixelFormat
+	15, // 9: ggge.device.v1.ControlRequest.open:type_name -> ggge.device.v1.OpenControl
+	16, // 10: ggge.device.v1.ControlRequest.release:type_name -> ggge.device.v1.Release
+	18, // 11: ggge.device.v1.ControlRequest.gesture:type_name -> ggge.device.v1.Gesture
+	1,  // 12: ggge.device.v1.OpenControl.accept:type_name -> ggge.device.v1.Codec
+	19, // 13: ggge.device.v1.Gesture.tap:type_name -> ggge.device.v1.Tap
+	20, // 14: ggge.device.v1.Gesture.swipe:type_name -> ggge.device.v1.Swipe
+	21, // 15: ggge.device.v1.Gesture.key:type_name -> ggge.device.v1.Key
+	17, // 16: ggge.device.v1.Tap.point:type_name -> ggge.device.v1.Point
+	17, // 17: ggge.device.v1.Swipe.start:type_name -> ggge.device.v1.Point
+	17, // 18: ggge.device.v1.Swipe.end:type_name -> ggge.device.v1.Point
+	23, // 19: ggge.device.v1.ControlEvent.granted:type_name -> ggge.device.v1.ControlGranted
+	24, // 20: ggge.device.v1.ControlEvent.gesture_done:type_name -> ggge.device.v1.GestureDone
+	25, // 21: ggge.device.v1.ControlEvent.ended:type_name -> ggge.device.v1.ControlEnded
+	26, // 22: ggge.device.v1.ControlEvent.error:type_name -> ggge.device.v1.RequestError
+	12, // 23: ggge.device.v1.ControlEvent.frame:type_name -> ggge.device.v1.Frame
+	13, // 24: ggge.device.v1.ControlEvent.interrupted:type_name -> ggge.device.v1.StreamInterrupted
+	3,  // 25: ggge.device.v1.ControlEnded.reason:type_name -> ggge.device.v1.ControlEndReason
+	4,  // 26: ggge.device.v1.DeviceService.GetStatus:input_type -> ggge.device.v1.GetStatusRequest
+	10, // 27: ggge.device.v1.DeviceService.ForceRelease:input_type -> ggge.device.v1.ForceReleaseRequest
+	14, // 28: ggge.device.v1.DeviceService.Control:input_type -> ggge.device.v1.ControlRequest
+	5,  // 29: ggge.device.v1.DeviceService.GetStatus:output_type -> ggge.device.v1.Status
+	11, // 30: ggge.device.v1.DeviceService.ForceRelease:output_type -> ggge.device.v1.ForceReleaseResponse
+	22, // 31: ggge.device.v1.DeviceService.Control:output_type -> ggge.device.v1.ControlEvent
+	29, // [29:32] is the sub-list for method output_type
+	26, // [26:29] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_ggge_device_v1_device_proto_init() }
@@ -1864,17 +1941,17 @@ func file_ggge_device_v1_device_proto_init() {
 	if File_ggge_device_v1_device_proto != nil {
 		return
 	}
-	file_ggge_device_v1_device_proto_msgTypes[9].OneofWrappers = []any{
+	file_ggge_device_v1_device_proto_msgTypes[10].OneofWrappers = []any{
 		(*ControlRequest_Open)(nil),
 		(*ControlRequest_Release)(nil),
 		(*ControlRequest_Gesture)(nil),
 	}
-	file_ggge_device_v1_device_proto_msgTypes[13].OneofWrappers = []any{
+	file_ggge_device_v1_device_proto_msgTypes[14].OneofWrappers = []any{
 		(*Gesture_Tap)(nil),
 		(*Gesture_Swipe)(nil),
 		(*Gesture_Key)(nil),
 	}
-	file_ggge_device_v1_device_proto_msgTypes[17].OneofWrappers = []any{
+	file_ggge_device_v1_device_proto_msgTypes[18].OneofWrappers = []any{
 		(*ControlEvent_Granted)(nil),
 		(*ControlEvent_GestureDone)(nil),
 		(*ControlEvent_Ended)(nil),
@@ -1888,7 +1965,7 @@ func file_ggge_device_v1_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ggge_device_v1_device_proto_rawDesc), len(file_ggge_device_v1_device_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

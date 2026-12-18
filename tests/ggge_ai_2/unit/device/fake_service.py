@@ -15,9 +15,15 @@ class FakeService(device_pb2_grpc.DeviceServiceServicer):
     """A device service in the test process. The test sends the events and reads the
     requests."""
 
-    def __init__(self, grant: bool = True, abort: grpc.StatusCode | None = None) -> None:
+    def __init__(
+        self,
+        grant: bool = True,
+        abort: grpc.StatusCode | None = None,
+        status: device_pb2.Status | None = None,
+    ) -> None:
         self.grant = grant
         self.abort = abort
+        self.status = status or device_pb2.Status()
         self.requests: queue.Queue[device_pb2.ControlRequest] = queue.Queue()
         self.events: queue.Queue[device_pb2.ControlEvent | None] = queue.Queue()
 
@@ -26,6 +32,9 @@ class FakeService(device_pb2_grpc.DeviceServiceServicer):
 
     def next_request(self, timeout: float = 2.0) -> device_pb2.ControlRequest:
         return self.requests.get(timeout=timeout)
+
+    def GetStatus(self, request, context):  # noqa: N802
+        return self.status
 
     def Control(self, request_iterator, context):  # noqa: N802
         if self.abort is not None:
