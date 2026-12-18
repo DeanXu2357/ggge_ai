@@ -29,3 +29,5 @@ docs/record/device-state.md
 device/third_party/
 # The ggge-device binary.
 device/ggge-device
+# The Jaeger binary; scripts/fetch_jaeger.sh downloads it.
+tools/jaeger/
