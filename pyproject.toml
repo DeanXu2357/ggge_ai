@@ -12,6 +12,8 @@ dependencies = [
     "grpcio>=1.86.1",
     "protobuf>=7.35.1",
     "av>=19.1",
+    "opentelemetry-sdk>=1.46.2",
+    "opentelemetry-exporter-otlp-proto-common>=1.46.2",
 ]
 
 [dependency-groups]
