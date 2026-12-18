@@ -72,3 +72,18 @@ def test_a_cut_line_is_skipped_with_a_warning(tmp_path: Path, capsys: pytest.Cap
     captured = capsys.readouterr()
     assert "20261218-120000: 1 cycles" in captured.out
     assert "20261218-120000: skipped line 2 of spans.jsonl" in captured.err
+
+
+def test_the_columns_stay_aligned_past_999_seconds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    run_dir = write_run(tmp_path, "20261218-120000", [("cycle", 0.0, 4321.5), ("llm", 1.0, 1.5)])
+
+    main([str(run_dir)])
+
+    rows = capsys.readouterr().out.splitlines()[1:]
+    assert rows == [
+        "  cycle    4321.500 s",
+        "  llm         0.500 s",
+        "  LLM total   0.500 s",
+    ]

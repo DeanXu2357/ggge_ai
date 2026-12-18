@@ -58,11 +58,12 @@ def report(run_dir: Path) -> list[str]:
     named = list(spans(run_dir / SPAN_FILE))
     totals = _totals(named)
     cycles = Counter(name for name, _ in named)[CYCLE]
+    rows = sorted(totals.items(), key=lambda item: -item[1])
+    rows.append(("LLM total", totals.get(LLM, 0.0)))
+    name_width = max(len(name) for name, _ in rows)
+    value_width = max(7, *(len(f"{seconds:.3f}") for _, seconds in rows))
     lines = [f"{run_dir.name}: {cycles} cycles"]
-    width = max(len(name) for name in totals) if totals else 0
-    for name, seconds in sorted(totals.items(), key=lambda item: -item[1]):
-        lines.append(f"  {name:<{max(width, 9)}}{seconds:>7.3f} s")
-    lines.append(f"  {'LLM total':<{max(width, 9)}}{totals.get(LLM, 0.0):>7.3f} s")
+    lines.extend(f"  {name:<{name_width}}{seconds:>{value_width}.3f} s" for name, seconds in rows)
     return lines
 
 
