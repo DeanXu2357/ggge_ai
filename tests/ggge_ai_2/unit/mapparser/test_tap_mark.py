@@ -102,7 +102,8 @@ def test_the_hud_over_the_terrain_box_gives_no_terrain() -> None:
 
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "decoded"
-# The element boxes of the screen model on both frames of run 20261218-184100.
+# The element boxes of the screen model on the frames of run 20261218-184100 and on the frames
+# at other zooms.
 OVERVIEW_HUD = (
     (150, 5, 800, 112),
     (150, 145, 442, 222),
@@ -117,10 +118,19 @@ OVERVIEW_HUD = (
 )
 
 
-def _overview(seq: int) -> Frame:
+def _overview(seq: int | str) -> Frame:
     image = cv2.imread(str(FIXTURES / f"terrain_box_{seq}.jpg"))
     assert image is not None
-    return Frame(image, 0.0, seq)
+    return Frame(image, 0.0, 0)
+
+
+# The two frames have top edges of 94 and 277 px. The ruled frames have 122 to 130 px.
+@pytest.mark.parametrize(("zoom", "cell"), [("zoom_out", (0, 5)), ("zoom_in", (4, 1))])
+def test_reads_the_terrain_box_at_another_zoom(zoom: str, cell: ViewCell) -> None:
+    reading = PARSER.parse(_overview(zoom), MapScope(OVERVIEW_HUD, False))
+
+    assert reading is not None
+    assert reading.tap_mark == TapMarkReading(cell, (Terrain.SPACE,))
 
 
 def test_a_box_just_under_a_hud_button_reads_its_terrain() -> None:

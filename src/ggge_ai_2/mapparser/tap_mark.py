@@ -62,9 +62,11 @@ ICON_VALUE = 160
 BOX_ABOVE = 96.0
 BOX_BELOW = 4.0
 BOX_HALF_WIDTH = 106.0
-# The camera zoom scales the box with the cells: at top edges of 94, 129 and 277 px the box
-# is 0.66 of the edge wide. The box values above are for a top edge of REFERENCE_EDGE px, the
-# median top edge of the marked cells in the ruled frames map20261112-5 to -34.
+# The camera zoom and the perspective scale the box with the top edge of the marked cell: at
+# top edges of 94, 129 and 277 px the box is 0.66 of the edge wide, and in the ruled frames
+# the icons of a 123 px edge are 0.97 of the template size. The pixel values of this module
+# are for a top edge of REFERENCE_EDGE px, the median top edge of the marked cells in the
+# ruled frames map20261112-5 to -34.
 REFERENCE_EDGE = 128.0
 # The frame rectangles of the HUD that cover a terrain box but are no element of the screen
 # model: '敵軍全滅' and the three buttons at the top right (run 20261130-193521, frames 1105,
@@ -116,18 +118,36 @@ def _segment(
     return _Segment(p[None] + (q - p)[None] * t[:, None], np.array([-direction[1], direction[0]]))
 
 
-def _triangle_sides() -> tuple[_Segment, ...]:
-    width, height = TRIANGLE
+@dataclass(frozen=True)
+class _Mark:
+    """The outline of the triangle and the bottom edge of the box at one scale."""
+
+    sides: tuple[_Segment, ...]
+    box_bottom: _Segment
+
+
+@functools.cache
+def _mark(scale: float) -> _Mark:
+    width, height = TRIANGLE[0] * scale, TRIANGLE[1] * scale
     left, right, tip = (-width / 2, -height), (width / 2, -height), (0.0, 0.0)
-    return tuple(
+    sides = tuple(
         _segment(start, end, SIDE_SAMPLES, SIDE_SPAN)
         for start, end in ((left, right), (right, tip), (tip, left))
     )
+    half, y = BOX_BOTTOM_HALF * scale, -(TRIANGLE[1] + BOX_GAP) * scale
+    return _Mark(sides, _segment((-half, y), (half, y), 24, (0, 1)))
 
 
-SIDES = _triangle_sides()
-BOX_BOTTOM_Y = -TRIANGLE[1] - BOX_GAP
-BOX_BOTTOM = _segment((-BOX_BOTTOM_HALF, BOX_BOTTOM_Y), (BOX_BOTTOM_HALF, BOX_BOTTOM_Y), 24, (0, 1))
+def _edge_scale(top_left: tuple[float, float], top_right: tuple[float, float]) -> float:
+    """Return the size of the terrain box over a cell with this top edge, as a share of its
+    size over a top edge of 'REFERENCE_EDGE' px."""
+    # Two decimals keep the cached shapes and templates few.
+    return round(math.dist(top_left, top_right) / REFERENCE_EDGE, 2)
+
+
+def _cell_scale(lattice: Lattice, cell: ViewCell) -> float:
+    column, row = cell
+    return _edge_scale(lattice.project(column, row), lattice.project(column + 1, row))
 
 
 def read_tap_mark(
@@ -173,19 +193,21 @@ def _read_terrain(
     top_left, top_right = lattice.project(column, row), lattice.project(column + 1, row)
     if box_hidden(terrain_box(top_left, top_right), rects, lattice.width, lattice.height):
         return None
+    scale = _edge_scale(top_left, top_right)
     if tip is not None:
-        return _terrain(image, tip, ICON_SEARCH)
+        return _terrain(image, tip, ICON_SEARCH, scale)
     # A unit on the cell above can hide the triangle (run 20261130-193521, frames 1213 and
     # 1261). Then the icons are near the expected tip.
     x, y = lattice.project(column + 0.5, row)
-    return _terrain(image, np.array([x, y - TIP_ABOVE]), ICON_SEARCH + TIP_SEARCH)
+    expected = np.array([x, y - TIP_ABOVE * scale])
+    return _terrain(image, expected, ICON_SEARCH + TIP_SEARCH, scale)
 
 
 def terrain_box(top_left: tuple[float, float], top_right: tuple[float, float]) -> Rect:
     """Return the frame rectangle of the terrain box over a cell with this top edge."""
     middle = (top_left[0] + top_right[0]) / 2
     top = (top_left[1] + top_right[1]) / 2
-    scale = math.dist(top_left, top_right) / REFERENCE_EDGE
+    scale = _edge_scale(top_left, top_right)
     return (
         round(middle - BOX_HALF_WIDTH * scale),
         round(top - BOX_ABOVE * scale),
@@ -276,19 +298,20 @@ def _fill(view: TopView, cell: ViewCell) -> tuple[float, float] | None:
 
 def _tip(edges: _Edges, lattice: Lattice, cell: ViewCell) -> np.ndarray | None:
     """Return the tip of the triangle above the cell, or None."""
+    scale = _cell_scale(lattice, cell)
+    mark = _mark(scale)
     top = np.array(lattice.project(cell[0] + 0.5, cell[1]))
+    search = round(TIP_SEARCH * scale)
     shifts = np.array(
-        [
-            (dx, dy)
-            for dy in range(-TIP_SEARCH, TIP_SEARCH + 1)
-            for dx in range(-TIP_SEARCH, TIP_SEARCH + 1)
-        ],
+        [(dx, dy) for dy in range(-search, search + 1) for dx in range(-search, search + 1)],
         float,
     )
-    candidates = (top + np.array([0.0, -TIP_ABOVE]) + shifts)[None]
+    candidates = (top + np.array([0.0, -TIP_ABOVE * scale]) + shifts)[None]
     # The three sides share one shift along the normals and one sign of the gradient:
     # edges of a busy background match the slant of a side, but not one outline.
-    scores = np.min(np.stack([_support(edges, candidates, side, SIDE_REACH) for side in SIDES]), 0)
+    scores = np.min(
+        np.stack([_support(edges, candidates, side, SIDE_REACH) for side in mark.sides]), 0
+    )
     triangle = scores.reshape(len(shifts), -1).max(axis=1)
     # A grid line next to the triangle can score higher at a shift without the box, so
     # each shift is tried from the best down.
@@ -296,15 +319,15 @@ def _tip(edges: _Edges, lattice: Lattice, cell: ViewCell) -> np.ndarray | None:
         score = float(triangle[index])
         if score < TRIANGLE_WITH_BOX:
             return None
-        if _counts(edges, candidates[0, index], score):
+        if _counts(edges, candidates[0, index], score, mark.box_bottom):
             return candidates[0, index]
     return None
 
 
-def _counts(edges: _Edges, tip: np.ndarray, triangle: float) -> bool:
-    if not _inside(edges, tip, BOX_BOTTOM, BOX_REACH):
+def _counts(edges: _Edges, tip: np.ndarray, triangle: float, box_bottom: _Segment) -> bool:
+    if not _inside(edges, tip, box_bottom, BOX_REACH):
         return triangle >= TRIANGLE_ALONE
-    box = _support(edges, tip[None, None], BOX_BOTTOM, BOX_REACH).max()
+    box = _support(edges, tip[None, None], box_bottom, BOX_REACH).max()
     return triangle >= TRIANGLE_WITH_BOX and box >= BOX_BOTTOM_MIN
 
 
@@ -351,7 +374,9 @@ def _inside(edges: _Edges, tip: np.ndarray, segment: _Segment, reach: np.ndarray
     )
 
 
-def _terrain(image: np.ndarray, tip: np.ndarray, search: int) -> tuple[Terrain, ...] | None:
+def _terrain(
+    image: np.ndarray, tip: np.ndarray, search: int, scale: float
+) -> tuple[Terrain, ...] | None:
     """Return the terrain of the icons above the tip, from left to right, or None.
 
     The places of the icons give their number. Icons that fit no layout, for example when
@@ -359,17 +384,18 @@ def _terrain(image: np.ndarray, tip: np.ndarray, search: int) -> tuple[Terrain, 
     """
     found: dict[float, Terrain] = {}
     for slot in sorted({slot for layout in ICON_LAYOUTS for slot in layout}):
-        center = tip + np.array([slot * ICON_PITCH, ICON_CENTER_Y])
-        terrain = _icon(image, center, search)
+        center = tip + np.array([slot * ICON_PITCH, ICON_CENTER_Y]) * scale
+        terrain = _icon(image, center, round(search * scale), scale)
         if terrain is not None:
             found[slot] = terrain
     layout = next((layout for layout in ICON_LAYOUTS if found.keys() == set(layout)), None)
     return None if layout is None else tuple(found[slot] for slot in layout)
 
 
-def _icon(image: np.ndarray, center: np.ndarray, search: int) -> Terrain | None:
+def _icon(image: np.ndarray, center: np.ndarray, search: int, scale: float) -> Terrain | None:
     """Return the terrain whose icon fits best within 'search' pixels of the center."""
-    width, height = ICON_SIZE
+    templates = _scaled_templates(scale)
+    height, width = next(iter(templates.values())).shape
     left = int(round(center[0] - width / 2)) - search
     top = int(round(center[1] - height / 2)) - search
     right, bottom = left + width + 2 * search, top + height + 2 * search
@@ -378,7 +404,7 @@ def _icon(image: np.ndarray, center: np.ndarray, search: int) -> Terrain | None:
     bright = icon_pixels(image[top:bottom, left:right])
     scores = {
         terrain: float(icon_overlap(bright, template).max())
-        for terrain, template in terrain_templates().items()
+        for terrain, template in templates.items()
     }
     best = max(scores, key=lambda terrain: scores[terrain])
     return best if scores[best] >= ICON_OVERLAP_MIN else None
@@ -406,3 +432,15 @@ def terrain_templates() -> dict[Terrain, np.ndarray]:
             raise FileNotFoundError(TERRAIN_TEMPLATES / f"{terrain.value}.png")
         templates[terrain] = (image > 127).astype(np.float32)
     return templates
+
+
+@functools.cache
+def _scaled_templates(scale: float) -> dict[Terrain, np.ndarray]:
+    """Return the icon templates for a box of this '_edge_scale'."""
+    if scale == 1.0:
+        return terrain_templates()
+    width, height = (max(1, round(side * scale)) for side in ICON_SIZE)
+    return {
+        terrain: (cv2.resize(template, (width, height)) >= 0.5).astype(np.float32)
+        for terrain, template in terrain_templates().items()
+    }
