@@ -39,6 +39,9 @@ from ggge_ai_2.actuator.traced import TracedActuator
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
+from ggge_ai_2.agent.traced import TracedPlanController
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
@@ -287,6 +290,7 @@ def main() -> int:
             args.auto_checked,
             TracedTextReader(load_text_reader(args.text_reader)),
             run_dir,
+            TracedMapSyncFactory(MapSyncPlanner),
         )
         return play(
             run_dir,
@@ -357,8 +361,8 @@ def play(
             interpreter=interpreter,
             fallback=fallback,
             uisim=uisim,
-            plan_controller=StagePlanController(
-                UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey
+            plan_controller=TracedPlanController(
+                StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey)
             ),
             belief=Belief(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
@@ -376,8 +380,8 @@ def play(
         if clear is RunResult.DONE:
             agent = replace(
                 agent,
-                plan_controller=StagePlanController(
-                    UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN
+                plan_controller=TracedPlanController(
+                    StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN)
                 ),
                 belief=agent.belief,
                 stop=agent.stop,

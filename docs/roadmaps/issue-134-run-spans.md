@@ -75,6 +75,12 @@ sync) and F1 of #112 a measured base.
   of the interpreter, the LLM, the text reader, and the actuator, as
   `LoggedInterpreter` does for logs. The sense wait span is in
   `Agent.sense`.
+- Planner spans (user request after the device run): wrappers at
+  composition give a span to each call of the plan controller
+  (`goal_reached`, `think`, `review`) and of its plan (`still_valid`,
+  `next`), and to each `decide` of the map sync planner. The sub-plans
+  inside `StagePlan` and the planners inside `MapSyncPlanner` have no
+  span, because the composition cannot reach them.
 - Logs: a logging filter puts `trace_id` and `span_id` of the current span
   into each record. `JsonLineFormatter` already writes the extra fields.
 - Steps: `StepRecord` gets the field `trace_id`.

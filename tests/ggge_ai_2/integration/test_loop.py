@@ -13,6 +13,7 @@ from opentelemetry.trace import NoOpTracer, StatusCode
 
 from ggge_ai_2.actuator.contract import Dispatch, Gesture, GestureBlocked, Rect, Tap
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
+from ggge_ai_2.agent.traced import TracedPlanController
 from ggge_ai_2.agent.loop import (
     MISMATCH_LIMIT,
     TRANSITION_LIMIT,
@@ -1061,3 +1062,23 @@ def test_an_exception_in_a_cycle_marks_its_span_as_an_error():
 
     [cycle] = named(exporter, "cycle")
     assert cycle.status.status_code is StatusCode.ERROR
+
+
+def test_the_traced_plan_controller_puts_the_planner_spans_under_the_cycle():
+    exporter = recorded_spans()
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
+    shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
+    controller = ScriptedController([ScriptedPlan([step()])], goals=[False, True])
+    agent = make_agent(stream, shows, controller)
+    agent.plan_controller = TracedPlanController(controller)
+
+    assert agent.run() is RunResult.DONE
+
+    first_cycle = named(exporter, "cycle")[0].context
+    assert first_cycle is not None
+    for name in ("think", "next"):
+        [span] = named(exporter, name)
+        assert span.parent is not None and span.parent.span_id == first_cycle.span_id
+    assert len(named(exporter, "goal_reached")) == 2
+    [review] = named(exporter, "review")
+    assert review.context is not None and review.context.trace_id != first_cycle.trace_id
