@@ -287,22 +287,30 @@ def test_a_failed_cell_is_tried_from_another_camera_place_then_given_up() -> Non
     assert (3, 1) in plan.terrain_unread
 
 
-@pytest.mark.parametrize(
-    "start",
-    [reading(top=40), reading(left=-100), reading(left=2300)],
-    ids=["above_the_frame", "left_edge", "right_edge"],
-)
-def test_a_cell_whose_box_does_not_fit_gets_no_try(
-    start: MapReading, caplog: pytest.LogCaptureFixture
+def test_a_cell_whose_box_the_reading_hides_gets_no_try(
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    start = replace(reading(), hidden_boxes=frozenset({(0, 0)}))
+
     assert_only_a_mark_tap(survey({(0, 0)}), start, caplog)
 
 
-@pytest.mark.parametrize("left", [1105, 1900], ids=["objective_text", "buttons"])
-def test_a_cell_whose_box_is_under_the_hud_gets_no_try(
-    left: int, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    "start",
+    [reading(top=40), reading(left=-100), reading(left=2300), reading(top=155, left=1900)],
+    ids=["above_the_frame", "left_edge", "right_edge", "buttons"],
+)
+def test_only_the_reading_says_where_a_box_is_hidden(
+    start: MapReading, caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert_only_a_mark_tap(survey({(0, 0)}), reading(top=155, left=left), caplog)
+    # The reader knows the zoom of the frame, and the planner does not.
+    plan = survey({(0, 0)})
+    assert first_tap(plan, start) == TapEmpty((0, 0))
+    after = replace(start, tap_mark=TapMarkReading((0, 0), None))
+
+    plan.decide(belief(sensed(1, start), sensed(2, after)))
+
+    assert "terrain tap failed" in [record.getMessage() for record in caplog.records]
 
 
 def test_a_cell_at_the_row_of_the_ruled_frame_is_tapped() -> None:

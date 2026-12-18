@@ -137,6 +137,8 @@ class MapReading:
     panel: UnitPanel | None
     enemy_panel: UnitPanel | None
     tap_mark: TapMarkReading | None = None
+    # The readable cells whose terrain box the HUD or the frame edge cuts.
+    hidden_boxes: frozenset[ViewCell] = frozenset()
 
 
 class ParameterKind(StrEnum):

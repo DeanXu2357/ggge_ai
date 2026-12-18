@@ -117,7 +117,8 @@ class Terrain(StrEnum):
 @dataclass(frozen=True)
 class TapMarkReading:
     cell: ViewCell
-    # The icons of the terrain box from left to right. None when the box is outside the frame.
+    # The icons of the terrain box from left to right. None when the HUD or the frame edge
+    # cuts the box.
     terrain: tuple[Terrain, ...] | None
 
 
@@ -143,6 +144,9 @@ class MapReading:
     enemy_panel: UnitPanel | None
     # None also when the marked cell is not a readable cell.
     tap_mark: TapMarkReading | None = None
+    # The readable cells whose terrain box the HUD or the frame edge cuts: a tap there reads
+    # no terrain.
+    hidden_boxes: frozenset[ViewCell] = frozenset()
 
 
 @dataclass(frozen=True)

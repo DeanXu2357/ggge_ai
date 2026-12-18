@@ -16,7 +16,7 @@ from ggge_ai_2.mapparser.contract import (
 from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
 from ggge_ai_2.mapparser.markers import enemy_move_range, read_markers
 from ggge_ai_2.mapparser.region import Region, read_region
-from ggge_ai_2.mapparser.tap_mark import read_tap_mark
+from ggge_ai_2.mapparser.tap_mark import hidden_boxes, read_tap_mark
 from ggge_ai_2.mapparser.topview import TopView, top_view
 from ggge_ai_2.mapparser.unit_panel import ENEMY, SELECTED, read_panel
 from ggge_ai_2.mapparser.units import read_units
@@ -62,6 +62,7 @@ class OpenCvMapParser:
                 frozenset(cell for cell, value in cells.items() if value is CellReading.EMPTY),
                 scope.occluded,
             ),
+            hidden_boxes=hidden_boxes(lattice, region, scope.occluded),
         )
 
 
