@@ -8,7 +8,8 @@ Start on the story stage list. --stage gives the id of the stage that the run en
 The run does not check the id. The anthropic client reads ANTHROPIC_API_KEY from the
 environment, and the stage store reads GGGE_DATABASE_URL. Evidence:
 data/runs/<timestamp>/run.log, steps.jsonl and frames/. With --keep-frames, stream/ holds
-every captured frame as <seq>.png and frames.csv gives the capture time of each seq.
+each frame that the interpreter reads as <seq>.png, and frames.csv gives the capture time
+of each seq.
 --device service reaches the phone through the device service on --device-socket; the
 service must run. The app version still comes from adb on both paths.
 """
@@ -49,6 +50,7 @@ from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.interpreter.llm import LlmInterpreter
 from ggge_ai_2.interpreter.llm_prompt import system_prompt
+from ggge_ai_2.interpreter.kept import KeptInterpreter
 from ggge_ai_2.interpreter.logged import LoggedInterpreter
 from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
 from ggge_ai_2.interpreter.traced import TracedInterpreter
@@ -68,7 +70,6 @@ from ggge_ai_2.textreader.traced import TracedTextReader
 from ggge_ai_2.telemetry.log_filter import TraceContextFilter
 from ggge_ai_2.telemetry.setup import start_tracing
 from ggge_ai_2.stream.contract import Stream
-from ggge_ai_2.stream.kept import KeptStream
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import Outcome, UiScreen, UiState
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -145,7 +146,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--keep-frames",
         action="store_true",
-        help="keep every captured frame and its capture time in the stream directory of the run",
+        help="keep each frame that the interpreter reads, and its capture time, in the stream"
+        " directory of the run",
     )
     parser.add_argument(
         "--auto-checked",
@@ -354,7 +356,7 @@ def play(
         stream, actuator = connect(stack, device, serial, device_socket)
         actuator = TracedActuator(actuator)
         if keep_frames:
-            stream = stack.enter_context(KeptStream(stream, run_dir / "stream"))
+            interpreter = stack.enter_context(KeptInterpreter(interpreter, run_dir / "stream"))
         agent = Agent(
             stream=stream,
             actuator=actuator,

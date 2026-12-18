@@ -10,7 +10,8 @@ start it yourself, after the run or at the end of a pipeline.
 
 The analysis needs the plan trace. Start the run with `--trace-plans`.
 Add `--keep-frames` when you want the full frames on the pages; without
-it, the pages show the small frames of `frames/`.
+it, the pages show the small frames of `frames/`. `--keep-frames` keeps
+only the frames that the interpreter reads.
 
 ## Analyze while the run goes on
 
