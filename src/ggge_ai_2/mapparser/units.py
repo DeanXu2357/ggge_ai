@@ -23,9 +23,9 @@ from ggge_ai_2.mapparser.rings import (
 )
 from ggge_ai_2.mapparser.topview import CELL, TopView, outside
 
-CHEVRON_TEMPLATE = (
-    Path(__file__).resolve().parents[3] / "assets" / "templates" / "mapparser" / "chevron.png"
-)
+TEMPLATES = Path(__file__).resolve().parents[3] / "assets" / "templates" / "mapparser"
+CHEVRON_TEMPLATE = TEMPLATES / "chevron.png"
+CHEVRON_ZONE = TEMPLATES / "chevron_zone.png"
 HUD_MARGIN = 8
 
 # In cells of the top view. The walk goes up from the middle of a hidden ring through
@@ -57,10 +57,25 @@ MIDDLE_SPAN = np.linspace(-0.25, -0.02, 9)
 MIDDLE_LINE_OFF = 0.5
 INTERIOR_LINE_OFF = 0.75
 
+# The templates show the chevron at this cell width, measured at the top edge of the footprint.
+# The chevron grows in step with the cells: on the test phone, at cell widths of 90 to 280
+# pixels, it is 1.00 to 1.02 times the scaled template (#140).
 CHEVRON_PITCH = 114.0
-CHEVRON_SCALES = (0.8, 0.9, 1.0, 1.12, 1.25)
+# The search uses one scale in each band of rows where the cell width grows by at most this
+# share.
+CHEVRON_BAND = 0.02
 CHEVRON_WHITE = 150
 CHEVRON_SCORE = 0.75
+# A place counts as without a chevron only when no place of the moving V matches, also the
+# low places where the role icon hides most of the V.
+CHEVRON_ABSENT = 0.6
+# In cells. The chevron moves down CHEVRON_TRAVEL and back up.
+CHEVRON_TRAVEL = 0.21
+CHEVRON_STEP = 0.02
+CHEVRON_GAP = 0.026
+# Low in its move, the role icon hides most of the V, and the rest of the V matches the white
+# parts of unit bodies (#140). Only a place that shows this share of the V tells a chevron.
+CHEVRON_TELLING = 0.55
 CHEVRON_SPACING = 0.5
 # The chevron center is about half a cell above the top edge of the footprint, and at
 # the middle of the footprint width. The bounds are in cells.
@@ -178,15 +193,12 @@ def read_units(
         footprints = [footprint for footprint in footprints if enemy.pos not in footprint.cells()]
         footprints.append(enemy)
     white = (image.min(axis=2) > CHEVRON_WHITE).astype(np.float32)
-    middle_row = lattice.row_coordinate(image.shape[0] / 2)
-    pitch = lattice.project(1.0, middle_row)[0] - lattice.project(0.0, middle_row)[0]
-    kernels = tuple(_chevron(round(factor * pitch / CHEVRON_PITCH, 2)) for factor in CHEVRON_SCALES)
     if chevrons:
         # Warning: this search finds the units that show only their chevron. Roadmap
         # section 8.14 rules to delete it. Without it, the parser loses 4 ruled units
         # (map20261112-4, map20261026-51, rec20261014-639). The user decides at the review
         # of task B2.
-        marks = _chevrons(white, kernels, pitch, lattice, visible)
+        marks = _chevrons(white, lattice, visible)
         footprints.extend(_chevron_units(marks, footprints))
     hidden = _hidden(lattice, lines, rings, view, visible, frame_cells - hud, footprints)
     footprints.extend(hidden.units)
@@ -195,9 +207,7 @@ def read_units(
         UnitReading(
             pos=footprint.pos,
             size=(footprint.width, footprint.height),
-            controllable=_controllable(white, kernels, lattice, visible, footprint)
-            if chevrons
-            else None,
+            controllable=_controllable(white, lattice, visible, footprint) if chevrons else None,
             selected=footprint == selected,
             enemy_selected=footprint == enemy,
         )
@@ -571,37 +581,107 @@ def _top_hidden(
     return len(shares) == 2 and min(shares) >= SIDE_SHOWN and max(shares) >= SIDE_CLEAR
 
 
-@functools.cache
-def _chevron(scale: float) -> np.ndarray:
-    """Return the matching kernel of the chevron at this scale.
+@dataclass(frozen=True)
+class _ChevronKernels:
+    """The matching kernels of the places of the moving chevron, at one cell width.
 
-    The template marks the white arms of the upper chevron (255) and the darker pixels
-    next to them (0). The role icon changes, so the template leaves it out (128).
+    'telling' holds the places that show enough of the V to tell a chevron; 'every' holds
+    all places.
     """
-    template = cv2.imread(str(CHEVRON_TEMPLATE), cv2.IMREAD_GRAYSCALE)
+
+    telling: tuple[np.ndarray, ...]
+    every: tuple[np.ndarray, ...]
+
+
+def _kernels_at(lattice: Lattice, row: float) -> _ChevronKernels:
+    """Return the kernels of the chevron above a footprint whose top edge is at this row."""
+    return _chevron(round(lattice.pitch(lattice.project(0.0, row)[1]) / CHEVRON_PITCH, 2))
+
+
+def _template(path: Path, scale: float) -> np.ndarray:
+    template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if template is None:
-        raise FileNotFoundError(CHEVRON_TEMPLATE)
-    resized = cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
-    arms = (resized == 255).astype(np.float32)
-    gaps = (resized == 0).astype(np.float32)
-    return arms / arms.sum() - gaps / gaps.sum()
+        raise FileNotFoundError(path)
+    return cv2.resize(template, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST) == 255
 
 
-def _chevrons(
-    white: np.ndarray,
-    kernels: tuple[np.ndarray, ...],
-    pitch: float,
-    lattice: Lattice,
-    visible: np.ndarray,
-) -> np.ndarray:
-    """Return the (column, row) lattice coordinates of the center of each chevron."""
+@functools.cache
+def _chevron(scale: float) -> _ChevronKernels:
+    """Return the matching kernels of the places of the chevron at this scale of the templates.
+
+    Each kernel matches the V and the darker pixels next to it. It leaves out the zone that
+    the role icon below the chevron can cover, whichever icon it is.
+    """
+    pitch = scale * CHEVRON_PITCH
+    travel = round(CHEVRON_TRAVEL * pitch)
+    step = max(1, round(CHEVRON_STEP * pitch))
+    gap = max(1, round(CHEVRON_GAP * pitch))
+    v = _template(CHEVRON_TEMPLATE, scale)
+    height = v.shape[0]
+    # Low in its move, the V leaves the canvas through the bottom, inside the zone.
+    pad = ((0, travel + gap), (0, 0))
+    shown = ~np.pad(_template(CHEVRON_ZONE, scale), pad, constant_values=True)
+    v = np.pad(v, pad)
+    near = np.ones((2 * gap + 1, 2 * gap + 1), np.uint8)
+
+    def moved(shift: int) -> np.ndarray:
+        out = np.zeros_like(v)
+        out[shift:] = v[: v.shape[0] - shift]
+        return out
+
+    whole = np.count_nonzero(v)
+    deepest = max(
+        shift
+        for shift in range(travel + 1)
+        if np.count_nonzero((moved(shift) & shown)[:height]) >= CHEVRON_TELLING * whole
+    )
+    telling: list[np.ndarray] = []
+    every: list[np.ndarray] = []
+    for shift in sorted({*_spread(0, deepest, step), *_spread(deepest, travel, step)}):
+        v_at = moved(shift)
+        around = cv2.dilate(v_at.astype(np.uint8), near).astype(bool)
+        arms = (v_at & shown)[:height].astype(np.float32)
+        gaps = (around & ~v_at & shown)[:height].astype(np.float32)
+        kernel = arms / arms.sum() - gaps / gaps.sum()
+        every.append(kernel)
+        if shift <= deepest:
+            telling.append(kernel)
+    return _ChevronKernels(tuple(telling), tuple(every))
+
+
+def _spread(start: int, stop: int, step: int) -> list[int]:
+    """Return whole numbers from start to stop, both included, evenly spread, at most step apart."""
+    count = max(1, math.ceil((stop - start) / step))
+    return [round(start + (stop - start) * i / count) for i in range(count + 1)]
+
+
+def _response(white: np.ndarray, kernels: tuple[np.ndarray, ...], seen: np.ndarray) -> np.ndarray:
+    """Return the best score of the kernels at each pixel, and -1 where the frame hides it."""
     response = np.full(white.shape, -1.0, np.float32)
     for kernel in kernels:
         np.maximum(
             response, cv2.filter2D(white, -1, kernel, borderType=cv2.BORDER_CONSTANT), out=response
         )
-    response[~visible] = -1.0
-    radius = max(3, round(CHEVRON_SPACING * pitch))
+    response[~seen] = -1.0
+    return response
+
+
+def _chevrons(white: np.ndarray, lattice: Lattice, visible: np.ndarray) -> np.ndarray:
+    """Return the (column, row) lattice coordinates of the center of each chevron."""
+    height = white.shape[0]
+    response = np.full(white.shape, -1.0, np.float32)
+    rise = sum(CHEVRON_RISE) / 2
+    top = max(0, math.floor(lattice.horizon) + 1)
+    while top < height:
+        grown = lattice.horizon + (top - lattice.horizon) * (1.0 + CHEVRON_BAND)
+        bottom = min(height, max(top + 1, math.ceil(grown)))
+        kernels = _kernels_at(lattice, lattice.row_coordinate((top + bottom) / 2) + rise).telling
+        reach = max(kernel.shape[0] for kernel in kernels)
+        start, stop = max(0, top - reach), min(height, bottom + reach)
+        band = _response(white[start:stop], kernels, visible[start:stop])
+        response[top:bottom] = band[top - start : bottom - start]
+        top = bottom
+    radius = max(3, round(CHEVRON_SPACING * lattice.pitch(height / 2)))
     peaks = (response >= CHEVRON_SCORE) & (
         response >= cv2.dilate(response, np.ones((radius, radius), np.uint8))
     )
@@ -639,14 +719,13 @@ def _chevron_units(chevrons: np.ndarray, footprints: list[_Footprint]) -> list[_
 
 
 def _controllable(
-    white: np.ndarray,
-    kernels: tuple[np.ndarray, ...],
-    lattice: Lattice,
-    visible: np.ndarray,
-    footprint: _Footprint,
+    white: np.ndarray, lattice: Lattice, visible: np.ndarray, footprint: _Footprint
 ) -> bool | None:
     """Return True when the chevron of a unit that can act shows above the footprint, False when
-    the frame shows the place of the chevron without it, and None otherwise."""
+    the frame shows the place of the chevron without it, and None otherwise.
+
+    None also covers a chevron so low in its move that the role icon hides too much of it.
+    """
     column, row = footprint.pos
     middle = column + footprint.width / 2
     low, high = CHEVRON_RISE
@@ -655,30 +734,31 @@ def _controllable(
         for across in (-CHEVRON_ACROSS, CHEVRON_ACROSS)
         for rise in (low, high)
     ]
-    reach = max(max(kernel.shape) for kernel in kernels)
+    kernels = _kernels_at(lattice, row)
+    reach = max(max(kernel.shape) for kernel in kernels.every)
     height, width = white.shape
     left = max(0, math.floor(min(x for x, _ in corners)) - reach)
     right = min(width, math.ceil(max(x for x, _ in corners)) + reach + 1)
     top = max(0, math.floor(min(y for _, y in corners)) - reach)
     bottom = min(height, math.ceil(max(y for _, y in corners)) + reach + 1)
+    absent = True
     if left < right and top < bottom:
         window = white[top:bottom, left:right]
-        response = np.full(window.shape, -1.0, np.float32)
-        for kernel in kernels:
-            np.maximum(
-                response,
-                cv2.filter2D(window, -1, kernel, borderType=cv2.BORDER_CONSTANT),
-                out=response,
-            )
-        response[~visible[top:bottom, left:right]] = -1.0
-        ys, xs = np.nonzero(response >= CHEVRON_SCORE)
-        ys = ys.astype(np.float64) + top
-        columns = (
-            (xs + left - lattice.apex) / (ys - lattice.horizon) - lattice.column_origin
-        ) / lattice.column_step
-        rises = row - (1.0 / (ys - lattice.horizon) - lattice.row_origin) / lattice.row_step
-        if ((np.abs(columns - middle) <= CHEVRON_ACROSS) & (rises >= low) & (rises <= high)).any():
+        seen = visible[top:bottom, left:right]
+
+        def matched(scores: np.ndarray) -> bool:
+            ys, xs = np.nonzero(scores)
+            ys = ys.astype(np.float64) + top
+            columns = (
+                (xs + left - lattice.apex) / (ys - lattice.horizon) - lattice.column_origin
+            ) / lattice.column_step
+            rises = row - (1.0 / (ys - lattice.horizon) - lattice.row_origin) / lattice.row_step
+            inside = (np.abs(columns - middle) <= CHEVRON_ACROSS) & (rises >= low) & (rises <= high)
+            return bool(inside.any())
+
+        if matched(_response(window, kernels.telling, seen) >= CHEVRON_SCORE):
             return True
-    if all(_visible(visible, x, y) for x, y in corners):
+        absent = not matched(_response(window, kernels.every, seen) >= CHEVRON_ABSENT)
+    if absent and all(_visible(visible, x, y) for x, y in corners):
         return False
     return None
