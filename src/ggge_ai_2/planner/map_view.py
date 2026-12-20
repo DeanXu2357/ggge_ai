@@ -15,6 +15,7 @@ from ggge_ai_2.mapgeom.contract import (
     ViewPhase,
     ViewUnit,
 )
+from ggge_ai_2.uisim.contract import UiScreen
 
 ROLES = {
     PanelIcon.RED: UnitRole.ATTACK,
@@ -46,16 +47,21 @@ def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
     units: list[ViewUnit] = []
     # mapgeom joins whole units only. A cut unit shows whole in a view from another place.
     for unit in (unit for unit in reading.units if not unit.cropped):
-        attackable, panel = None, None
+        controllable, attackable, panel = unit.controllable, None, None
+        # The red circle locks only an enemy, and the command menu opens only for a unit
+        # that can act. So the screen shows the control state also when the chevron reader
+        # misses it.
         if unit.enemy_selected:
-            attackable, panel = True, reading.enemy_panel
+            controllable, attackable, panel = False, True, reading.enemy_panel
         elif unit.selected and reading.panel is not None:
             attackable, panel = False, reading.panel
+            if record.screen is UiScreen.SELECT_ACTION_IN_BATTLE:
+                controllable = True
         units.append(
             ViewUnit(
                 unit.pos,
                 unit.size,
-                unit.controllable,
+                controllable,
                 attackable,
                 None if panel is None else _brief(panel),
             )

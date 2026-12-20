@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
 import cv2
@@ -17,18 +17,19 @@ from ggge_ai_2.mapgeom.contract import (
     NameMask,
     Side,
     TapMark,
-    UnitId,
     View,
     ViewUnit,
 )
 
 # A shift (dx, dy) moves a cell (x, y) of one frame to (x + dx, y + dy) of another frame.
 Shift = tuple[int, int]
-_ToMap = Callable[[tuple[int, int], Shift], MapCell]
+# A cell in the frame of the first view of a group.
+_Cell = tuple[int, int]
 
 MIN_SHAPE_OVERLAP = 12
 MIN_SHAPE_OCCUPIED = 2
 SHAPE_AGREEMENT = 0.9
+MIN_CHECK_PLACES = 2
 JOIN_AGREEMENT = 0.8
 CELL_AGREEMENT = 2 / 3
 SAME_NAME = 0.75
@@ -49,63 +50,69 @@ class StitchMapGeometry:
 
     The lattice of one view is either all right or all wrong, so a view is trusted inside
     itself. Only the shift between two views needs evidence, and the map borders limit
-    every shift.
+    every shift. A view that disagrees with the other camera places after the joins has a
+    wrong shift, and the judgment leaves it out.
+
+    The readings vote by camera place. A lock or a tap mark shows its unit or its cell
+    directly, so it outweighs every other reading of that unit or cell.
     """
 
     def judge(self, views: Sequence[View]) -> MapJudgment | None:
-        group = _output_group(views)
+        group = _placed_group(views)
         if group is None:
             return None
         last = len(views) - 1
         newest_first = sorted(group.members, reverse=True)
-        by_place: dict[MapCell, dict[Shift, Counter[CellContent]]] = {}
-        reach: set[MapCell] = set()
-        for member, shift in group.members.items():
-            dx, dy = shift
-            for (x, y), seen in views[member].cells.items():
-                cell = (x + dx, y + dy)
-                reach.add(cell)
-                if seen is not CellSeen.UNREADABLE:
-                    by_place.setdefault(cell, {}).setdefault(shift, Counter())[_CONTENT[seen]] += 1
+        verdicts = _place_verdicts(views, group)
+        cells: dict[_Cell, CellContent] = {}
+        for cell, places in verdicts.items():
+            votes = Counter(verdict for verdict in places.values() if verdict is not None)
+            if (content := _settled(votes)) is not None:
+                cells[cell] = content
+        reach = {
+            (x + dx, y + dy)
+            for member, (dx, dy) in group.members.items()
+            for x, y in views[member].cells
+        }
         left, top, right, bottom = _extent(reach)
 
-        def to_map(cell: tuple[int, int], shift: Shift) -> MapCell:
-            return (cell[0] + shift[0] - left, cell[1] + shift[1] - top)
+        def to_map(cell: _Cell) -> MapCell:
+            return (cell[0] - left, cell[1] - top)
 
-        # Collapse votes per camera shift first so stationary frames while tapping units
-        # cannot outweigh observations from other camera positions.
-        cells: dict[MapCell, CellContent] = {}
-        for cell, places in by_place.items():
-            votes = Counter(
-                verdict for count in places.values() if (verdict := _settled(count)) is not None
+        decided: list[tuple[frozenset[_Cell], list[_Seen]]] = []
+        for cluster in _clusters(views, group, newest_first):
+            footprint = _footprint(cluster)
+            kept = any(_locked(item.unit) for item in cluster) or not _refuted(
+                views, group, cluster, footprint
             )
-            if (content := _settled(votes)) is not None:
-                cells[to_map(cell, (0, 0))] = content
-        # A chevron or a panel shows a real unit, so it outweighs the votes: a view misses a
-        # unit on the edge of the frame and reads its cells as empty.
-        for member, shift in group.members.items():
-            for unit in views[member].units:
-                if unit.controllable is True or unit.brief is not None:
-                    x, y = unit.pos
-                    width, height = unit.size
-                    for cell in ((x + i, y + j) for i in range(width) for j in range(height)):
-                        cells[to_map(cell, shift)] = CellContent.OCCUPIED
-        # The mark shows only on a cell without a unit, so it outweighs every vote: a false
-        # unit detection reads its cell as occupied in each view.
-        for member, shift in group.members.items():
-            mark = views[member].tap_mark
-            # A planner can give a view the mark of another view of the same camera place, on
-            # a cell that the view does not show.
-            if mark is not None and mark.cell in views[member].cells:
-                cells[to_map(mark.cell, shift)] = CellContent.EMPTY
+            for cell in footprint:
+                cells[cell] = CellContent.OCCUPIED if kept else CellContent.EMPTY
+            if kept:
+                decided.append((footprint, cluster))
+        cells.update(_locked_cells(views, group))
+        found = [
+            (footprint, cluster)
+            for footprint, cluster in decided
+            if all(cells.get(cell) is CellContent.OCCUPIED for cell in footprint)
+        ]
+        found.sort(key=lambda entry: min((y, x) for x, y in entry[0]))
+        unit_cells = {
+            to_map(cell): unit_id
+            for unit_id, (footprint, _) in enumerate(found)
+            for cell in footprint
+        }
+        units = {unit_id: _unit(cluster) for unit_id, (_, cluster) in enumerate(found)}
         width, height = right - left + 1, bottom - top + 1
+        map_cells = {to_map(cell): content for cell, content in cells.items()}
         uncertain = frozenset(
-            (x, y) for x in range(width) for y in range(height) if (x, y) not in cells
+            (x, y) for x in range(width) for y in range(height) if (x, y) not in map_cells
         )
         borders = {side for member in group.members for side in views[member].borders}
-        unit_cells, units = _units(views, group, newest_first, cells, to_map)
         current = (
-            frozenset(to_map(cell, group.members[last]) for cell in views[last].cells)
+            frozenset(
+                to_map((x + group.members[last][0], y + group.members[last][1]))
+                for x, y in views[last].cells
+            )
             if last in group.members
             else None
         )
@@ -115,7 +122,7 @@ class StitchMapGeometry:
             phase=next((views[m].phase for m in newest_first if views[m].phase is not None), None),
             columns=Axis(width, Side.LEFT in borders, Side.RIGHT in borders),
             rows=Axis(height, Side.TOP in borders, Side.BOTTOM in borders),
-            cells=cells,
+            cells=map_cells,
             uncertain=uncertain,
             unit_cells=unit_cells,
             units=units,
@@ -125,7 +132,7 @@ class StitchMapGeometry:
     def placement(self, views: Sequence[View]) -> dict[int, Shift]:
         """Return the shift from view cells to map cells of each view in the group that
         'judge' outputs, by the index of the view."""
-        group = _output_group(views)
+        group = _placed_group(views)
         if group is None:
             return {}
         reach = {
@@ -380,66 +387,204 @@ def same_name(a: NameMask | None, b: NameMask | None) -> bool:
     return float(best) >= SAME_NAME
 
 
-def _settled(count: Counter[CellContent]) -> CellContent | None:
+def _settled[T](count: Counter[T]) -> T | None:
     if not count:
         return None
     content, agreed = count.most_common(1)[0]
     return content if agreed / count.total() >= CELL_AGREEMENT else None
 
 
+def _vote[T](readings: Iterable[tuple[int, Shift, T | None]]) -> T | None:
+    """Return the value that the most camera places read, from (view index, shift, value).
+
+    The views of one camera place give one vote, so that the still frames of a tap cannot
+    outweigh the other places. A place votes for the value of 'CELL_AGREEMENT' of its views
+    or more. A tie goes to the place of the newest view.
+    """
+    places: dict[Shift, Counter[T]] = {}
+    newest: dict[Shift, int] = {}
+    for member, shift, value in readings:
+        if value is not None:
+            places.setdefault(shift, Counter())[value] += 1
+            newest[shift] = max(newest.get(shift, member), member)
+    tally: Counter[T] = Counter()
+    latest: dict[T, int] = {}
+    for shift, count in places.items():
+        if (value := _settled(count)) is not None:
+            tally[value] += 1
+            latest[value] = max(latest.get(value, newest[shift]), newest[shift])
+    if not tally:
+        return None
+    return max(tally, key=lambda value: (tally[value], latest[value]))
+
+
+def _place_verdicts(
+    views: Sequence[View], group: _Group
+) -> dict[_Cell, dict[Shift, CellContent | None]]:
+    """Return the content that each camera place reads on each cell of the group. A place
+    whose views disagree reads None."""
+    counts: dict[_Cell, dict[Shift, Counter[CellContent]]] = {}
+    for member, shift in group.members.items():
+        dx, dy = shift
+        for (x, y), seen in views[member].cells.items():
+            if seen is not CellSeen.UNREADABLE:
+                place = counts.setdefault((x + dx, y + dy), {})
+                place.setdefault(shift, Counter())[_CONTENT[seen]] += 1
+    return {
+        cell: {shift: _settled(count) for shift, count in places.items()}
+        for cell, places in counts.items()
+    }
+
+
+def _placed_group(views: Sequence[View]) -> _Group | None:
+    group = _output_group(views)
+    if group is None:
+        return None
+    group = _consistent(views, group)
+    return group if group.members else None
+
+
+def _consistent(views: Sequence[View], group: _Group) -> _Group:
+    """Leave out each view that agrees with the other camera places less than a shape join
+    demands. The join put such a view at a wrong shift, so its locks are void too.
+
+    A cell counts only when 'MIN_CHECK_PLACES' other places read it, because two places
+    that disagree do not tell which place is wrong.
+    """
+    verdicts = _place_verdicts(views, group)
+    tallies = {
+        cell: Counter(verdict for verdict in places.values() if verdict is not None)
+        for cell, places in verdicts.items()
+    }
+    kept: dict[int, Shift] = {}
+    for member, shift in group.members.items():
+        dx, dy = shift
+        overlap = agreed = 0
+        for (x, y), seen in views[member].cells.items():
+            if seen is CellSeen.UNREADABLE:
+                continue
+            cell = (x + dx, y + dy)
+            own = verdicts[cell][shift]
+            occupied = tallies[cell][CellContent.OCCUPIED] - (own is CellContent.OCCUPIED)
+            empty = tallies[cell][CellContent.EMPTY] - (own is CellContent.EMPTY)
+            if occupied + empty < MIN_CHECK_PLACES or max(occupied, empty) < CELL_AGREEMENT * (
+                occupied + empty
+            ):
+                continue
+            overlap += 1
+            agreed += (occupied > empty) == (seen is CellSeen.OCCUPIED)
+        if overlap < MIN_SHAPE_OVERLAP or agreed >= SHAPE_AGREEMENT * overlap:
+            kept[member] = shift
+    return _Group(kept)
+
+
 @dataclass(frozen=True)
 class _Seen:
     member: int
+    shift: Shift
     unit: ViewUnit
-    footprint: frozenset[MapCell]
+    footprint: frozenset[_Cell]
 
 
-def _units(
-    views: Sequence[View],
-    group: _Group,
-    newest_first: Sequence[int],
-    cells: dict[MapCell, CellContent],
-    to_map: _ToMap,
-) -> tuple[dict[MapCell, UnitId], dict[UnitId, MapUnit]]:
-    seen: list[_Seen] = []
-    for member in newest_first:
-        shift = group.members[member]
-        for unit in views[member].units:
-            x, y = to_map(unit.pos, shift)
-            width, height = unit.size
-            footprint = frozenset((x + i, y + j) for i in range(width) for j in range(height))
-            seen.append(_Seen(member, unit, footprint))
-
+def _clusters(
+    views: Sequence[View], group: _Group, newest_first: Sequence[int]
+) -> list[list[_Seen]]:
+    """Return the unit readings in groups of overlapping footprints, the newest first."""
     clusters: list[list[_Seen]] = []
-    for item in seen:
-        touching = [
-            cluster
-            for cluster in clusters
-            if any(item.footprint & other.footprint for other in cluster)
-        ]
-        merged = [item] + [other for cluster in touching for other in cluster]
-        clusters = [cluster for cluster in clusters if all(cluster is not t for t in touching)]
-        clusters.append(merged)
+    for member in newest_first:
+        dx, dy = group.members[member]
+        for unit in views[member].units:
+            item = _Seen(member, (dx, dy), unit, _cells_of(unit, (dx, dy)))
+            touching = [
+                cluster
+                for cluster in clusters
+                if any(item.footprint & other.footprint for other in cluster)
+            ]
+            merged = [item] + [other for cluster in touching for other in cluster]
+            clusters = [cluster for cluster in clusters if all(cluster is not t for t in touching)]
+            clusters.append(sorted(merged, key=lambda other: -other.member))
+    return clusters
 
-    kept: list[tuple[frozenset[MapCell], list[_Seen]]] = []
-    for cluster in clusters:
-        footprint = Counter(item.footprint for item in cluster).most_common(1)[0][0]
-        if all(cells.get(cell) is CellContent.OCCUPIED for cell in footprint):
-            kept.append((footprint, sorted(cluster, key=lambda item: -item.member)))
-    kept.sort(key=lambda entry: min((y, x) for x, y in entry[0]))
 
-    unit_cells: dict[MapCell, UnitId] = {}
-    units: dict[UnitId, MapUnit] = {}
-    for unit_id, (footprint, cluster) in enumerate(kept):
-        for cell in footprint:
-            unit_cells[cell] = unit_id
-        units[unit_id] = MapUnit(
-            controllable=next(
-                (s.unit.controllable for s in cluster if s.unit.controllable is not None), None
-            ),
-            attackable=next(
-                (s.unit.attackable for s in cluster if s.unit.attackable is not None), None
-            ),
-            brief=next((s.unit.brief for s in cluster if s.unit.brief is not None), None),
-        )
-    return unit_cells, units
+def _locked(unit: ViewUnit) -> bool:
+    # A panel shows only the unit that a tap locked, and only a panel gives 'attackable'.
+    return unit.attackable is not None
+
+
+def _cells_of(unit: ViewUnit, shift: Shift) -> frozenset[_Cell]:
+    x, y = unit.pos[0] + shift[0], unit.pos[1] + shift[1]
+    width, height = unit.size
+    return frozenset((x + i, y + j) for i in range(width) for j in range(height))
+
+
+def _footprint(cluster: Sequence[_Seen]) -> frozenset[_Cell]:
+    for readings in ([item for item in cluster if _locked(item.unit)], cluster):
+        footprint = _vote((item.member, item.shift, item.footprint) for item in readings)
+        if footprint is not None:
+            return footprint
+    return Counter(item.footprint for item in cluster).most_common(1)[0][0]
+
+
+def _refuted(
+    views: Sequence[View], group: _Group, cluster: Sequence[_Seen], footprint: frozenset[_Cell]
+) -> bool:
+    """Return True when more camera places see the footprint as empty than places read the
+    unit. A view misses a unit on the edge of the frame, so only a view that reads every
+    cell around the footprint counts against the unit."""
+    readers = {item.member for item in cluster}
+    x0, y0, x1, y1 = _extent(footprint)
+    ring = [(x, y) for x in range(x0 - 1, x1 + 2) for y in range(y0 - 1, y1 + 2)]
+    places: dict[Shift, Counter[bool]] = {}
+    for member, (dx, dy) in group.members.items():
+        if member in readers:
+            places.setdefault((dx, dy), Counter())[True] += 1
+            continue
+        cells = views[member].cells
+        around = [cells.get((x - dx, y - dy)) for x, y in ring]
+        if any(seen is None or seen is CellSeen.UNREADABLE for seen in around):
+            continue
+        if all(cells[(x - dx, y - dy)] is CellSeen.EMPTY for x, y in footprint):
+            places.setdefault((dx, dy), Counter())[False] += 1
+    tally = Counter(
+        verdict for count in places.values() if (verdict := _settled(count)) is not None
+    )
+    return tally[False] > tally[True]
+
+
+def _locked_cells(views: Sequence[View], group: _Group) -> dict[_Cell, CellContent]:
+    """Return the content of each cell that a lock or a tap mark shows. The mark shows only
+    on a cell without a unit, and a lock only on a unit, so both outweigh every other
+    reading of the cell."""
+    readings: dict[_Cell, list[tuple[int, Shift, CellContent]]] = {}
+    for member, shift in group.members.items():
+        view = views[member]
+        mark = view.tap_mark
+        # A planner can give a view the mark of another view of the same camera place, on
+        # a cell that the view does not show.
+        if mark is not None and mark.cell in view.cells:
+            cell = (mark.cell[0] + shift[0], mark.cell[1] + shift[1])
+            readings.setdefault(cell, []).append((member, shift, CellContent.EMPTY))
+        for unit in view.units:
+            if _locked(unit):
+                for cell in _cells_of(unit, shift):
+                    readings.setdefault(cell, []).append((member, shift, CellContent.OCCUPIED))
+    return {
+        cell: content for cell, votes in readings.items() if (content := _vote(votes)) is not None
+    }
+
+
+def _unit(cluster: Sequence[_Seen]) -> MapUnit:
+    locked = [item for item in cluster if _locked(item.unit)]
+    controllable = _vote((item.member, item.shift, item.unit.controllable) for item in locked)
+    if controllable is None:
+        controllable = _vote((item.member, item.shift, item.unit.controllable) for item in cluster)
+    attackable = _vote((item.member, item.shift, item.unit.attackable) for item in locked)
+    brief = next(
+        (
+            item.unit.brief
+            for item in locked
+            if item.unit.brief is not None and item.unit.attackable == attackable
+        ),
+        None,
+    )
+    return MapUnit(controllable, attackable, brief)
