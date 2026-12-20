@@ -111,3 +111,43 @@ def test_a_screen_without_allowed_elements_takes_any_other_element() -> None:
 
     assert judgment.screen is ModelScreen.UNIT_DETAIL_STATE
     assert not judgment.transition
+
+
+def test_marks_auto_unread_when_an_auto_screen_reads_no_auto_mode() -> None:
+    preview = ScreenDefinition(
+        ModelScreen.BATTLE_INFO_PREVIEW,
+        (Need(ModelElement.FAST_FORWARD),),
+        auto=True,
+    )
+    model = DefinitionScreenModel((preview,))
+
+    obscured = model.judge([_seen(ModelElement.FAST_FORWARD), _seen(ModelElement.AUTO_KEY, None)])
+    missing = model.judge([_seen(ModelElement.FAST_FORWARD)])
+
+    for judgment in (obscured, missing):
+        assert judgment.screen is ModelScreen.BATTLE_INFO_PREVIEW
+        assert judgment.auto is None
+        assert not judgment.transition
+        assert judgment.auto_unread
+
+
+def test_marks_no_auto_unread_when_auto_is_read_or_not_declared() -> None:
+    preview = ScreenDefinition(
+        ModelScreen.BATTLE_INFO_PREVIEW,
+        (Need(ModelElement.FAST_FORWARD),),
+        auto=True,
+    )
+    summary = ScreenDefinition(
+        ModelScreen.UNIT_DETAIL_SUMMARY,
+        (Need(ModelElement.UNIT_DETAIL_TITLE),),
+    )
+
+    read = DefinitionScreenModel((preview,)).judge(
+        [_seen(ModelElement.FAST_FORWARD), _seen(ModelElement.AUTO_KEY, "manual")]
+    )
+    no_auto_screen = DefinitionScreenModel((summary,)).judge(
+        [_seen(ModelElement.UNIT_DETAIL_TITLE)]
+    )
+
+    assert not read.auto_unread
+    assert not no_auto_screen.auto_unread

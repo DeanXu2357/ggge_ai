@@ -26,6 +26,10 @@ from ggge_ai_2.interpreter.contract import (
     UnitList,
 )
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
+from ggge_ai_2.interpreter.elements.detectors import DETECTORS
+from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
+from tests.ggge_ai_2.dataset import cases, load_image
 from ggge_ai_2.mapparser.contract import (
     CellPlace,
     CellReading,
@@ -182,6 +186,34 @@ def test_raises_on_a_transition_frame_and_reads_nothing() -> None:
     with pytest.raises(TransitionFrame):
         _interpreter(MockScreenModel(transition), parser).interpret(FRAME, frozenset())
     assert parser.scopes == []
+
+
+def test_raises_on_an_auto_unread_frame_and_reads_nothing() -> None:
+    parser = MockMapParser(EMPTY_READING)
+    unread = replace(OVERVIEW, auto=None, auto_unread=True)
+
+    with pytest.raises(TransitionFrame) as raised:
+        _interpreter(MockScreenModel(unread), parser).interpret(FRAME, frozenset())
+    assert raised.value.frame_seq == 7
+    assert parser.scopes == []
+
+
+def test_raises_transition_frame_on_rec20261014_504_with_real_detectors() -> None:
+    case = next(item for item in cases() if item.id == "rec20261014-504")
+    parser = MockMapParser(EMPTY_READING)
+    detail = MockUnitDetailParser(EMPTY_DETAIL)
+    interpreter = ElementFirstInterpreter(
+        DETECTORS,
+        DefinitionScreenModel(load_definitions(SCREENS)),
+        parser,
+        detail,
+    )
+
+    with pytest.raises(TransitionFrame) as raised:
+        interpreter.interpret(Frame(load_image(case), captured_at=1.0, seq=504), frozenset())
+    assert raised.value.frame_seq == 504
+    assert parser.scopes == []
+    assert detail.blocks == []
 
 
 def test_reads_the_map_in_the_scope_that_the_screen_model_gives() -> None:

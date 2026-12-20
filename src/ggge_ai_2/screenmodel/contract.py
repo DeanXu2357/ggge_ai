@@ -154,6 +154,8 @@ class ScreenJudgment:
     scroll: ScrollStructure | None = None
     # The frame is between two screens: see 'ScreenDefinition.allows'.
     transition: bool = False
+    # True when the judged screen reads AUTO and no AUTO mode was read.
+    auto_unread: bool = False
 
 
 class ScreenModel(Protocol):
