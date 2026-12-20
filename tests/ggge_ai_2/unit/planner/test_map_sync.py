@@ -380,10 +380,8 @@ def test_the_planner_judges_only_the_readings_after_the_survey_start():
     after_start.decide(both)
 
     assert from_start.judgment is not None and after_start.judgment is not None
-    assert (from_start.judgment.uncertain, after_start.judgment.uncertain) == (
-        frozenset({(0, 2)}),
-        frozenset(),
-    )
+    assert (0, 2) in from_start.judgment.unit_cells
+    assert after_start.judgment.cells[(0, 2)] is CellContent.EMPTY
 
 
 def test_a_unit_with_a_chevron_is_tapped_after_the_other_units_in_view():

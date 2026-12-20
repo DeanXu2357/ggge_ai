@@ -8,6 +8,7 @@ from ggge_ai_2.mapgeom.contract import (
     CellContent,
     CellSeen,
     MapCell,
+    MapUnit,
     NameMask,
     Side,
     TapMark,
@@ -345,3 +346,136 @@ def test_a_unit_with_its_panel_keeps_its_cell_occupied_when_a_view_on_its_edge_m
     assert judgment is not None
     assert judgment.cells[(9, 1)] is CellContent.OCCUPIED
     assert (9, 1) in judgment.unit_cells
+
+
+def chevron(pos: tuple[int, int], controllable: bool | None = True) -> ViewUnit:
+    return ViewUnit(pos, (1, 1), controllable, None, None)
+
+
+def enemy_lock(pos: tuple[int, int], seen: UnitBrief) -> ViewUnit:
+    return ViewUnit(pos, (1, 1), False, True, seen)
+
+
+def command_menu(pos: tuple[int, int], seen: UnitBrief) -> ViewUnit:
+    return ViewUnit(pos, (1, 1), True, False, seen)
+
+
+def test_a_unit_that_two_camera_places_see_as_an_empty_inner_cell_is_dropped():
+    # Run 20261219-083644: one camera place read an ally one cell below a real ally.
+    assert BIG[3][9] == "."
+    ghost = cut(BIG, 4, 2, 12, 6, flipped=[(5, 1)], units=(chevron((5, 1)),))
+
+    judgment = StitchMapGeometry().judge([*quadrants(), ghost])
+
+    assert judgment is not None
+    assert judgment.cells[(9, 3)] is CellContent.EMPTY
+    assert (9, 3) not in judgment.unit_cells
+
+
+def test_a_unit_stays_when_the_other_camera_places_miss_it_only_on_the_edge_of_the_frame():
+    assert BIG[1][9] == "."
+    edges = [cut(BIG, 9, 0, 11, 10), cut(BIG, 0, 1, 12, 9)]
+    seen = cut(BIG, 4, 0, 12, 10, flipped=[(5, 1)], units=(chevron((5, 1)),))
+    views = [*edges, seen]
+
+    judgment = StitchMapGeometry().judge(views)
+
+    assert judgment is not None
+    assert set(StitchMapGeometry().placement(views)) == {0, 1, 2}
+    assert judgment.cells[(9, 1)] is CellContent.OCCUPIED
+    assert (9, 1) in judgment.unit_cells
+
+
+def test_a_view_that_disagrees_with_the_other_camera_places_is_left_out_with_its_lock():
+    # Run 20261219-011123: a renumbered lattice joined a view one column off, and its units
+    # became three false allies.
+    assert BIG[3][9] == "."
+    flipped = [(4, 0), (5, 0), (6, 0), (4, 1), (5, 1), (0, 2)]
+    wrong = cut(BIG, 4, 2, 12, 6, flipped=flipped, units=(enemy_lock((5, 1), brief(5)),))
+    views = [*quadrants(), wrong]
+
+    judgment = StitchMapGeometry().judge(views)
+
+    assert judgment is not None
+    assert judgment.cells == occupancy(BIG)
+    assert (9, 3) not in judgment.unit_cells
+    assert judgment.current is None
+    assert set(StitchMapGeometry().placement(views)) == {0, 1, 2, 3}
+
+
+def test_locks_from_more_camera_places_outweigh_a_tap_mark_on_the_same_cell():
+    assert BIG[1][9] == "."
+    seen = brief(2)
+    views = [
+        cut(BIG, 0, 0, 12, 6, flipped=[(9, 1)], units=(enemy_lock((9, 1), seen),)),
+        cut(BIG, 4, 0, 12, 6, flipped=[(5, 1)], units=(enemy_lock((5, 1), seen),)),
+        *quadrants()[2:],
+        cut(BIG, 8, 0, 12, 6, tap_mark=TapMark((1, 1), 1)),
+    ]
+
+    judgment = StitchMapGeometry().judge(views)
+
+    assert judgment is not None
+    assert judgment.cells[(9, 1)] is CellContent.OCCUPIED
+    assert judgment.units[judgment.unit_cells[(9, 1)]].attackable is True
+
+
+def unit_at(cell: MapCell, views: Sequence[View]) -> MapUnit:
+    judgment = StitchMapGeometry().judge(views)
+    assert judgment is not None
+    return judgment.units[judgment.unit_cells[cell]]
+
+
+def test_the_control_state_of_most_camera_places_outweighs_the_newest_reading():
+    # Run 20261219-045333: the newest three readings of an ally had no chevron.
+    assert BIG[3][10] == "#"
+    views = [
+        cut(BIG, 0, 0, 12, 6, units=(chevron((10, 3)),)),
+        *quadrants()[2:],
+        cut(BIG, 8, 0, 12, 6, units=(chevron((2, 3)),)),
+        cut(BIG, 4, 2, 12, 6, units=(chevron((6, 1), False),)),
+    ]
+
+    assert unit_at((10, 3), views).controllable is True
+
+
+def test_a_lock_outweighs_the_control_state_of_more_camera_places():
+    views = [
+        cut(BIG, 0, 0, 12, 6, units=(enemy_lock((10, 3), brief(4)),)),
+        *quadrants()[2:],
+        cut(BIG, 8, 0, 12, 6, units=(chevron((2, 3)),)),
+        cut(BIG, 4, 2, 12, 6, units=(chevron((6, 1)),)),
+    ]
+
+    unit = unit_at((10, 3), views)
+
+    assert (unit.controllable, unit.attackable) == (False, True)
+
+
+def test_the_locks_of_more_camera_places_outweigh_a_newer_lock():
+    enemy, ally = brief(4), brief(6)
+    views = [
+        cut(BIG, 0, 0, 12, 6, units=(enemy_lock((10, 3), enemy),)),
+        *quadrants()[2:],
+        cut(BIG, 8, 0, 12, 6, units=(enemy_lock((2, 3), enemy),)),
+        cut(BIG, 4, 2, 12, 6, units=(command_menu((6, 1), ally),)),
+    ]
+
+    unit = unit_at((10, 3), views)
+
+    assert (unit.controllable, unit.attackable) == (False, True)
+    assert unit.brief is enemy
+
+
+def test_a_tie_of_locks_goes_to_the_newest_camera_place():
+    enemy, ally = brief(4), brief(6)
+    views = [
+        cut(BIG, 0, 0, 12, 6, units=(enemy_lock((10, 3), enemy),)),
+        *quadrants()[1:],
+        cut(BIG, 4, 2, 12, 6, units=(command_menu((6, 1), ally),)),
+    ]
+
+    unit = unit_at((10, 3), views)
+
+    assert (unit.controllable, unit.attackable) == (True, False)
+    assert unit.brief is ally
