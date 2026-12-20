@@ -56,10 +56,10 @@ class Run:
         self.at = 0.0
         self.readings: list[tuple[float, MapReading]] = []
 
-    def see(self, item: MapReading) -> MapSyncAction:
+    def see(self, item: MapReading, screen: UiScreen = OVERVIEW) -> MapSyncAction:
         self.at += 1.0
         self.readings.append((self.at, item))
-        return self.plan.decide(given(on(OVERVIEW, self.at), history(*self.readings)))
+        return self.plan.decide(given(on(screen, self.at), history(*self.readings)))
 
     @property
     def judgment(self) -> MapJudgment:
@@ -160,6 +160,23 @@ def test_the_right_panel_after_the_tap_makes_the_candidate_a_unit_that_cannot_be
 
     unit_id = run.judgment.unit_cells[(1, 1)]
     assert run.judgment.units[unit_id].attackable is False
+
+
+def test_the_command_menu_after_the_tap_makes_the_candidate_a_controllable_unit():
+    # Run 20261219-045333: the chevron reader missed an ally, and each tap opened its menu.
+    run = Run()
+    candidate = board(5, 3, (unit((1, 1)), *ANCHORS))
+    assert run.see(candidate) == TapEnemy((1, 1))
+
+    selected = unit((1, 1), controllable=None, selected=True)
+    run.see(
+        board(5, 3, (selected, *ANCHORS), ally_panel=panel(2)), UiScreen.SELECT_ACTION_IN_BATTLE
+    )
+    action = run.see(candidate)
+
+    unit_id = run.judgment.unit_cells[(1, 1)]
+    assert run.judgment.units[unit_id].controllable is True
+    assert action != TapEnemy((1, 1))
 
 
 def test_a_tap_mark_on_the_candidate_after_the_tap_makes_its_cell_empty():
