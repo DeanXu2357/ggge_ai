@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ggge_ai_2.interpreter.elements.auto_key import AUTO_RECT, auto_mode
+from ggge_ai_2.interpreter.elements.auto_key import AUTO_RECT, detect_auto_key
 from ggge_ai_2.interpreter.elements.battle_hud import (
     BACK_BOX,
     BACK_SEARCH,
@@ -190,6 +190,21 @@ class UnitDetailListDetector:
 
 
 @dataclass(frozen=True)
+class AutoKeyDetector:
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        present, mode = detect_auto_key(image)
+        if not present:
+            return ()
+        return (
+            SeenElement(
+                ModelElement.AUTO_KEY,
+                None if mode is None else mode.value,
+                pixel_box(image, AUTO_RECT),
+            ),
+        )
+
+
+@dataclass(frozen=True)
 class UnitListDetector:
     def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
         state = unit_list(image)
@@ -273,7 +288,7 @@ DETECTORS: tuple[ElementDetector, ...] = (
     ContentDetector(ModelElement.ROUND_BUTTON, ROUND_BOX, _round),
     ShapeDetector(ModelElement.FAST_FORWARD, FAST_FORWARD_CAPSULE, has_fast_forward),
     ShapeDetector(ModelElement.TAP_TO_NEXT, TAP_TO_NEXT_REGION, has_tap_to_next),
-    ContentDetector(ModelElement.AUTO_KEY, AUTO_RECT, lambda image: auto_mode(image).value),
+    AutoKeyDetector(),
     UnitListDetector(),
     ShapeDetector(ModelElement.OVERLAY_FRAME, OVERLAY_FRAME_REGION, has_overlay_frame),
     # A part of the unit detail page counts only with the title of the page. On a decoded video

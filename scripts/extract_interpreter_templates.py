@@ -7,6 +7,9 @@ are white. The menu key, the fast-forward glyph, "- TAP TO NEXT -", the round bu
 the parts of the unit list button and the keys on the arc of the action wheel: the HSV value
 channel of one case.
 
+AUTO key: 'auto_key_shape' holds the direction edges that the manual, full and semi cases share.
+'auto_key_interior' holds the Otsu-binarized pill interior of one manual case.
+
 Unit detail summary: the title is the HSV value channel of one case. Each shape holds the
 direction edges that all cases share, and 0 elsewhere. The shapes of the three other unit
 detail tabs and of the overlay frame are made in the same way.
@@ -19,6 +22,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ggge_ai_2.interpreter.elements.auto_key import AUTO_RECT, auto_interior_mask
 from ggge_ai_2.interpreter.elements.fast_forward import FAST_FORWARD_GLYPH_REGION
 from ggge_ai_2.interpreter.elements.menu_key import MENU_GLYPH_REGION
 from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, overlay_frame_edges
@@ -54,6 +58,8 @@ TITLE_CASES = {
 MENU_KEY_CASE = "map20261026-51"
 TAP_TO_NEXT_CASE = "rec20261014-503"
 FAST_FORWARD_CASE = "map20261026-51"
+AUTO_KEY_SHAPE_CASES = ["map20261026-51", "rec20261014-1645", "rec20261014-503"]
+AUTO_KEY_INTERIOR_CASE = "map20261026-51"
 ROUND_TEXT_CASES = {
     RoundButton.SELECT_WEAPON: "rec20261014-536",
     RoundButton.ATTACK: "rec20261014-728",
@@ -105,6 +111,16 @@ def main(labeled: Path, out: Path) -> None:
     cv2.imwrite(
         str(out / "fast_forward_glyph.png"),
         value(crop(load(FAST_FORWARD_CASE), FAST_FORWARD_GLYPH_REGION)),
+    )
+    auto_interior = load(AUTO_KEY_INTERIOR_CASE)
+    auto_keep = np.ones(crop(auto_interior, AUTO_RECT).shape[:2], bool)
+    cv2.imwrite(
+        str(out / "auto_key_shape.png"),
+        _shape([load(case) for case in AUTO_KEY_SHAPE_CASES], AUTO_RECT, auto_keep),
+    )
+    cv2.imwrite(
+        str(out / "auto_key_interior.png"),
+        auto_interior_mask(auto_interior).astype(np.uint8) * 255,
     )
     cv2.imwrite(
         str(out / "tap_to_next.png"), value(crop(load(TAP_TO_NEXT_CASE), TAP_TO_NEXT_REGION))
