@@ -148,3 +148,18 @@ def test_a_run_without_a_result_gives_no_page(
 ) -> None:
     assert script.main([str(tmp_path)]) == 2
     assert "survey_result.json" in capsys.readouterr().err
+
+
+def test_mech_types_separates_names_with_a_shared_suffix(script: ModuleType) -> None:
+    rng = np.random.default_rng(0)
+    base = (rng.random((31, 300)) > 0.65).astype(np.uint8) * 255
+    shifted = np.pad(base, ((1, 0), (1, 0)), constant_values=0)
+    assert script.mech_types([base, shifted]) == [0, 0]
+
+    other_prefix = base.copy()
+    other_prefix[:, :100] = (rng.random((31, 100)) > 0.65).astype(np.uint8) * 255
+    assert script.mech_types([base, other_prefix]) == [0, 1]
+
+    solid = np.full((4, 8), 255, np.uint8)
+    blank = np.zeros((4, 8), np.uint8)
+    assert script.mech_types([solid, solid.copy(), blank]) == [0, 0, 1]

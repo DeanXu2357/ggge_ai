@@ -4,9 +4,6 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 
-import cv2
-import numpy as np
-
 from ggge_ai_2.mapgeom.contract import (
     Axis,
     CellContent,
@@ -14,7 +11,6 @@ from ggge_ai_2.mapgeom.contract import (
     MapCell,
     MapJudgment,
     MapUnit,
-    NameMask,
     Side,
     TapMark,
     UnitId,
@@ -31,8 +27,6 @@ MIN_SHAPE_OCCUPIED = 2
 SHAPE_AGREEMENT = 0.9
 JOIN_AGREEMENT = 0.8
 CELL_AGREEMENT = 2 / 3
-SAME_NAME = 0.75
-NAME_SLACK = (4, 3)
 
 _CONTENT = {CellSeen.OCCUPIED: CellContent.OCCUPIED, CellSeen.EMPTY: CellContent.EMPTY}
 
@@ -352,32 +346,6 @@ def _borders_hold(placed: Iterable[tuple[View, Shift]]) -> bool:
 def _extent(cells: Iterable[tuple[int, int]]) -> tuple[int, int, int, int]:
     xs, ys = zip(*cells, strict=True)
     return min(xs), min(ys), max(xs), max(ys)
-
-
-def same_name(a: NameMask | None, b: NameMask | None) -> bool:
-    if a is None or b is None:
-        return False
-    slack_x, slack_y = NAME_SLACK
-    found, template = a.mask, b.mask
-    if (
-        abs(template.shape[1] - found.shape[1]) > slack_x
-        or abs(template.shape[0] - found.shape[0]) > slack_y
-    ):
-        return False
-    padded = cv2.copyMakeBorder(
-        found,
-        slack_y,
-        slack_y + max(0, template.shape[0] - found.shape[0]),
-        slack_x,
-        slack_x + max(0, template.shape[1] - found.shape[1]),
-        cv2.BORDER_CONSTANT,
-        value=0,
-    )
-    scores = cv2.matchTemplate(
-        padded.astype(np.float32), template.astype(np.float32), cv2.TM_CCOEFF_NORMED
-    )
-    _, best, _, _ = cv2.minMaxLoc(scores)
-    return float(best) >= SAME_NAME
 
 
 def _settled(count: Counter[CellContent]) -> CellContent | None:

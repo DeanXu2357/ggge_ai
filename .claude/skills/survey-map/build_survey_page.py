@@ -21,8 +21,6 @@ import cv2
 import numpy as np
 
 from ggge_ai_2.agent.survey_result import RESULT_FILE
-from ggge_ai_2.mapgeom.contract import NameMask
-from ggge_ai_2.mapgeom.stitch import same_name
 
 TEMPLATE = Path(__file__).with_name("template.html")
 OUT = "survey_page"
@@ -36,6 +34,10 @@ LISTS = (
     "mech_properties",
 )
 CHECK = ("complete", "missing", "tag_spellings")
+NAME_SLACK = (4, 3)
+NAME_WINDOW = 32
+NAME_STRIDE = 8
+SAME_NAME = 0.65
 
 Row = dict[str, Any]
 
@@ -94,12 +96,59 @@ def page_rows(result: Row, run_dir: Path) -> list[Row]:
     return rows
 
 
+def _window_score(a: np.ndarray, b: np.ndarray) -> float:
+    a_var = float(a.std())
+    b_var = float(b.std())
+    if a_var < 1e-3 and b_var < 1e-3:
+        return 1.0 if bool(a[0, 0] > 0) == bool(b[0, 0] > 0) else 0.0
+    if a_var < 1e-3 or b_var < 1e-3:
+        return 0.0
+    _, best, _, _ = cv2.minMaxLoc(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED))
+    return float(best)
+
+
+def _same_name(a: np.ndarray, b: np.ndarray) -> bool:
+    slack_x, slack_y = NAME_SLACK
+    if abs(b.shape[1] - a.shape[1]) > slack_x or abs(b.shape[0] - a.shape[0]) > slack_y:
+        return False
+    a_bin = (a > 0).astype(np.float32)
+    b_bin = (b > 0).astype(np.float32)
+    if a_bin.sum() == 0 or b_bin.sum() == 0:
+        return bool(a_bin.sum() == 0 and b_bin.sum() == 0)
+    padded = cv2.copyMakeBorder(
+        a_bin,
+        slack_y,
+        slack_y + max(0, b.shape[0] - a.shape[0]),
+        slack_x,
+        slack_x + max(0, b.shape[1] - a.shape[1]),
+        cv2.BORDER_CONSTANT,
+        value=0.0,
+    )
+    scores = cv2.matchTemplate(padded, b_bin, cv2.TM_CCORR_NORMED)
+    _, _, _, (dx, dy) = cv2.minMaxLoc(scores)
+    aligned = padded[dy : dy + b.shape[0], dx : dx + b.shape[1]]
+    if b.shape[1] <= NAME_WINDOW:
+        return _window_score(aligned, b_bin) >= SAME_NAME
+    width = b.shape[1]
+    starts = list(range(0, width - NAME_WINDOW + 1, NAME_STRIDE))
+    if starts[-1] != width - NAME_WINDOW:
+        starts.append(width - NAME_WINDOW)
+    for x in starts:
+        wa = aligned[:, x : x + NAME_WINDOW]
+        wb = b_bin[:, x : x + NAME_WINDOW]
+        if wa.sum() == 0 and wb.sum() == 0:
+            continue
+        if _window_score(wa, wb) < SAME_NAME:
+            return False
+    return True
+
+
 def mech_types(masks: list[np.ndarray]) -> list[int]:
     """Number the mech names in the order of the units."""
-    firsts: list[NameMask] = []
+    firsts: list[np.ndarray] = []
     found: list[int] = []
-    for mask in map(NameMask, masks):
-        index = next((i for i, first in enumerate(firsts) if same_name(first, mask)), len(firsts))
+    for mask in masks:
+        index = next((i for i, first in enumerate(firsts) if _same_name(first, mask)), len(firsts))
         if index == len(firsts):
             firsts.append(mask)
         found.append(index)

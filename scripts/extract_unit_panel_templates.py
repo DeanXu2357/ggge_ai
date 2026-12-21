@@ -5,7 +5,7 @@ Usage: uv run python scripts/extract_unit_panel_templates.py data/labeled assets
 Glyphs: the white glyphs of HP, EN, MP and the 'CHANCE STEP' count of every ruled
 selected panel, averaged for each label. A field whose glyph count differs from its ruled text is skipped.
 Preview glyphs: the digits of the ruled HP and EN preview numbers, averaged the same way.
-State words, 'DAMAGE +x%', overlay texts and names: one crop of the first case that
+State words, 'DAMAGE +x%' and overlay texts: one crop of the first case that
 shows each value. The rulings of the selected panel and of the enemy panel both give
 templates, because both panels use the same font.
 """
@@ -31,7 +31,6 @@ from ggge_ai_2.mapparser.unit_panel import (
     crop,
     glyph_boxes,
     glyph_image,
-    text_crop,
     white_mask,
 )
 
@@ -64,9 +63,7 @@ def main(labeled: Path, out: Path) -> None:
     changes: dict[str, list[np.ndarray]] = defaultdict(list)
     states: dict[str, np.ndarray] = {}
     damages: dict[int, np.ndarray] = {}
-    names: dict[str, str] = {}
     overlays: dict[str, str] = {}
-    seen: dict[tuple[str, str], str] = {}
     rows = [
         json.loads(line)
         for line in (labeled / "cases.jsonl").read_text(encoding="utf-8").splitlines()
@@ -128,16 +125,6 @@ def main(labeled: Path, out: Path) -> None:
                     continue
                 for label, glyph in zip(text, found):
                     changes[label].append(glyph)
-            for kind, box in (("mech", layout.mech_name), ("pilot", layout.pilot_name)):
-                name = panel[kind]["name"]
-                if (kind, name) in seen:
-                    continue
-                found_name = text_crop(crop(image, box))
-                assert found_name is not None, row["id"]
-                file = f"name_{kind}_{sum(1 for k, _ in seen if k == kind):02d}.png"
-                seen[(kind, name)] = file
-                names[file] = name
-                cv2.imwrite(str(out / file), found_name)
     for label, samples in sorted(glyphs.items()):
         mean = np.mean(np.stack(samples).astype(np.float32), axis=0)
         cv2.imwrite(
@@ -151,9 +138,6 @@ def main(labeled: Path, out: Path) -> None:
         cv2.imwrite(str(out / f"state_{PilotState(word).name.lower()}.png"), mask)
     for value, mask in damages.items():
         cv2.imwrite(str(out / f"damage_{value}.png"), mask)
-    (out / "names.json").write_text(
-        json.dumps(names, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-    )
     (out / "overlays.json").write_text(
         json.dumps(overlays, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
     )
@@ -162,7 +146,6 @@ def main(labeled: Path, out: Path) -> None:
         {label: len(samples) for label, samples in sorted(changes.items())},
         sorted(states),
         sorted(damages),
-        len(names),
     )
 
 
