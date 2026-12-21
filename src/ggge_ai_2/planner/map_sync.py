@@ -17,8 +17,9 @@ from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import CELL_PIXELS, DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
 from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapAlly, TapEmpty
 from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
-from ggge_ai_2.planner.map_moves import is_readable, move_toward, open_detail, shift_to_map
-from ggge_ai_2.planner.map_moves import swipe_map, unit_anchors, view_centre, way_back
+from ggge_ai_2.planner.map_moves import in_view_range, is_readable, move_toward, open_detail
+from ggge_ai_2.planner.map_moves import shift_to_map, swipe_map, unit_anchors, view_centre
+from ggge_ai_2.planner.map_moves import way_back
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
 from ggge_ai_2.planner.unit_gaps import Gap, Part
@@ -577,7 +578,7 @@ class MapSyncPlanner:
         if self._mark_move is not None:
             (move, target), self._mark_move = self._mark_move, None
             swipe = self._swipe(latest, self._drag(move))
-            if target is not None and target in judgment.current:
+            if target is not None and in_view_range(judgment.current, target):
                 terrain.approached(target)
             return swipe
         pending = self._pending_units(judgment)
@@ -645,12 +646,19 @@ class MapSyncPlanner:
                 judgment.current, [item for item in candidates if item != target]
             )
             return Wait() if move is None else self._travel(latest, move, frame_seq)
+        in_view = in_view_range(judgment.current, target)
         if terrain.move_up_first(target, judgment.current):
             move = (0, -1)
         else:
-            move = move_toward(judgment.current, [target]) or (self.rng.choice((-2, 2)), 0)
+            # The HUD can hide a target in the view. When the map edge is in view, the area of
+            # the enemy panel can cover the middle of the view. A move toward a hidden target can
+            # leave it under the HUD, and a move toward a target in the middle is no move.
+            toward = move_toward(judgment.current, [target])
+            place = terrain.move_to_box_place(latest, shift, target) if in_view else None
+            first, then = (place, toward) if target not in judgment.current else (toward, place)
+            move = first or then or (self.rng.choice((-2, 2)), 0)
         travel = self._travel(latest, move, frame_seq, target)
-        if not isinstance(travel, TapEmpty) and target in judgment.current:
+        if not isinstance(travel, TapEmpty) and in_view:
             terrain.approached(target)
         return travel
 

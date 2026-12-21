@@ -133,6 +133,13 @@ def view_centre(current: frozenset[MapCell]) -> MapCell:
     return ((left + right) // 2, (top + bottom) // 2)
 
 
+def in_view_range(current: frozenset[MapCell], cell: MapCell) -> bool:
+    """Return True when 'cell' is in the rectangle of the view. The HUD can hide such a cell."""
+    left, right = min(x for x, _ in current), max(x for x, _ in current)
+    top, bottom = min(y for _, y in current), max(y for _, y in current)
+    return left <= cell[0] <= right and top <= cell[1] <= bottom
+
+
 def move_toward(current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move | None:
     left, right = min(x for x, _ in current), max(x for x, _ in current)
     top, bottom = min(y for _, y in current), max(y for _, y in current)
