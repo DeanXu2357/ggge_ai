@@ -12,8 +12,9 @@ from ggge_ai_2.mapgeom.contract import (
     MapJudgment,
     MapUnit,
     Side,
-    TapMark,
+    TapTarget,
     View,
+    ViewCell,
     ViewUnit,
 )
 
@@ -38,9 +39,9 @@ class _Group:
 
 
 class StitchMapGeometry:
-    """Join views by a shared tap mark, a common map border on both axes, or the shape of the
-    occupied cells, in this order. The brief of a unit is not join evidence: generic enemies
-    share every value of the brief.
+    """Join views by a shared tap, a common map border on both axes, or the shape of the
+    occupied cells, in this order. A view knows the cell of a tap by its mark or by a target.
+    The brief of a unit is not join evidence: generic enemies share every value of the brief.
 
     The lattice of one view is either all right or all wrong, so a view is trusted inside
     itself. Only the shift between two views needs evidence, and the map borders limit
@@ -144,7 +145,7 @@ class StitchMapGeometry:
             return None
         whole = _map_view(judgment)
         if marked is not None and view.tap_mark is not None:
-            whole = replace(whole, tap_mark=TapMark(marked, view.tap_mark.tap))
+            whole = replace(whole, tap_targets=(TapTarget(marked, view.tap_mark.tap),))
         return _join((whole, view), _Group({0: (0, 0)}), 0, _Group({1: (0, 0)}), 1)
 
 
@@ -213,9 +214,15 @@ def _join(
         return _borders_hold(_placed(views, old_group, new_group, group_shift(pair)))
 
     old_view, new_view = views[old], views[new]
-    if old_view.tap_mark and new_view.tap_mark and old_view.tap_mark.tap == new_view.tap_mark.tap:
-        (old_x, old_y), (new_x, new_y) = old_view.tap_mark.cell, new_view.tap_mark.cell
-        pair = (old_x - new_x, old_y - new_y)
+    old_taps, new_taps = _tap_cells(old_view), _tap_cells(new_view)
+    tap_pairs = {
+        (old_taps[tap][0] - new_taps[tap][0], old_taps[tap][1] - new_taps[tap][1])
+        for tap in old_taps.keys() & new_taps.keys()
+    }
+    # Two taps that give two different shifts mean that the planner gave a mark the wrong
+    # tap, so no tap joins the two views.
+    if len(tap_pairs) == 1:
+        (pair,) = tap_pairs
         if fits(pair, JOIN_AGREEMENT):
             return group_shift(pair)
 
@@ -232,6 +239,14 @@ def _join(
     ]
     strongest = _strongest(old_view, new_view, shape_fits)
     return None if strongest is None else group_shift(strongest)
+
+
+def _tap_cells(view: View) -> dict[int, ViewCell]:
+    """Return the cell of each tap that the view knows, by the number of the tap."""
+    cells = {target.tap: target.cell for target in view.tap_targets}
+    if view.tap_mark is not None:
+        cells[view.tap_mark.tap] = view.tap_mark.cell
+    return cells
 
 
 def _border_shift(views: Sequence[View], old_group: _Group, new_group: _Group) -> Shift | None:
@@ -522,13 +537,11 @@ def _refuted(
 def _locked_cells(views: Sequence[View], group: _Group) -> dict[_Cell, CellContent]:
     """Return the content of each cell that a lock or a tap mark shows. The mark shows only
     on a cell without a unit, and a lock only on a unit, so both outweigh every other
-    reading of the cell."""
+    reading of the cell. A tap target is no reading of its cell."""
     readings: dict[_Cell, list[tuple[int, Shift, CellContent]]] = {}
     for member, shift in group.members.items():
         view = views[member]
         mark = view.tap_mark
-        # A planner can give a view the mark of another view of the same camera place, on
-        # a cell that the view does not show.
         if mark is not None and mark.cell in view.cells:
             cell = (mark.cell[0] + shift[0], mark.cell[1] + shift[1])
             readings.setdefault(cell, []).append((member, shift, CellContent.EMPTY))
