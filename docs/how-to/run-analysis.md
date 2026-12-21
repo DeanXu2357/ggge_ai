@@ -78,10 +78,81 @@ logged step from frame 42, and most cycles then show `replay differs`.
 The cause is not known. The plan trace also holds no unit detail
 readings, so the replay cannot follow a unit visit. Until this is
 fixed, use the logged steps and the frames of the page, not the
-replayed steps.
+replayed steps. To see what the current code decides in the states of
+the run, use a follow replay (next section).
 
 The analysis replays every survey step and joins all views again at each
 step. A run of 100 survey steps takes about four minutes.
+
+## Follow a run with the current planner
+
+A follow replay gives the decision of the current map sync planner in
+each state of a past run. Use it to find the step where a bug starts,
+or to check a fix on the run that showed the bug before you use the
+device.
+
+The replay of `analyze_run.py` gives the replayed steps to the planner.
+After the first step that differs, the state of the planner and the
+logged senses do not agree. A follow replay applies the logged step
+each time, so the planner stays on the run.
+
+The repository has no tool for this method. The method:
+
+1. Read `run.log` of a run with `--trace-plans`. Make one sense for
+   each `sense` record. The sense has the screen of the belief and the
+   map reading of that frame, from the field `newest` of the `plan
+   input` record of `MapSyncPlan`.
+2. Make the planner with the seed of the `stage` record. Give it the
+   history of the senses.
+3. Before each map decision, copy the action state of the planner: the
+   tap count, the pending tap, the live tap, the mark move, the last
+   drag, the unit surveys, the terrain survey and the state of the
+   random generator. Also record what the decision looks at, for
+   example the shift of the view, the target and the move.
+4. Compare the step and the gesture of the planner with the logged
+   `plan output` record.
+5. When they differ, put the copy back, then apply the logged step to
+   the action state. For example, a logged swipe sets the last drag,
+   and a logged tap on an empty cell sets the pending tap.
+6. The trace has no unit detail readings, so the planner cannot see the
+   end of a unit visit. Mark a unit as visited when the run logged its
+   `ability list` or `ability list unread` record.
+7. Write one row for each cycle: the logged step, the replayed step and
+   the recorded values. The rows where the steps differ show the
+   decisions that the code change makes.
+
+To check a fix, run the replay from the worktree of the fix, and give
+the absolute paths of the script and of the run directory. The replay
+then uses the planner of the worktree.
+
+Limits:
+
+- The replay checks decisions only. The next sense is always the
+  logged sense, so the replay does not show the camera or the game
+  after a different step. Only a device run shows the effect of the
+  different step.
+- A new field in the action state of the planner needs a change in the
+  copy and in the code that applies the logged step.
+
+A local copy of the method is in
+`data/experiments/issue-140-follow-replay/follow.py`. Git ignores
+`data/`, so only the computer of the study has it. Some parts of it fit
+only the runs of that study, for example a list of the units of one
+stage and a patch for code version 7705748f. Run it from the root of a
+checkout:
+
+```sh
+uv run python data/experiments/issue-140-follow-replay/follow.py \
+    data/runs/<timestamp> <output directory>
+```
+
+It writes `<timestamp>.follow.cycles.jsonl` with one row for each cycle
+(the fields `logged`, `replayed`, `level` and `explain`), and
+`<timestamp>.follow.summary.json`.
+
+Example: in run 20261221-235718, the terrain harvest moved the camera
+left and right at random. A follow replay with the fix of that bug gave
+a fixed move in each of the 17 states of the random moves.
 
 ## Draw the saved stage map
 
