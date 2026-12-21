@@ -6,6 +6,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.dataset import Case, cases, load_image
+from tests.ggge_ai_2.unit.mapparser.panel_area import readable
 
 PARSER = OpenCvMapParser()
 MAP_CASES = [case for case in cases() if case.map is not None]
@@ -24,7 +25,7 @@ def _frame(case: Case) -> Frame:
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_reads_the_cells_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     assert set(reading.cells) == label.cells
@@ -33,7 +34,7 @@ def test_reads_the_cells_that_the_user_ruled(case: Case) -> None:
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_reads_the_map_edges_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     assert {edge.value for edge in reading.borders} == label.borders
@@ -42,7 +43,7 @@ def test_reads_the_map_edges_that_the_user_ruled(case: Case) -> None:
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_reads_the_controllable_units_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     untold = UNTOLD_CHEVRONS.get(case.id, set())
@@ -53,7 +54,7 @@ def test_reads_the_controllable_units_that_the_user_ruled(case: Case) -> None:
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_reads_no_ruled_controllable_unit_as_without_a_chevron(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     absent = {unit.pos for unit in reading.units if unit.controllable is False and not unit.cropped}
@@ -63,7 +64,7 @@ def test_reads_no_ruled_controllable_unit_as_without_a_chevron(case: Case) -> No
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_reads_the_selected_unit_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     selected = {unit.pos for unit in reading.units if unit.selected and not unit.cropped}
@@ -73,7 +74,7 @@ def test_reads_the_selected_unit_that_the_user_ruled(case: Case) -> None:
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_reads_the_selected_enemy_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     selected = {unit.pos for unit in reading.units if unit.enemy_selected and not unit.cropped}
@@ -83,7 +84,7 @@ def test_reads_the_selected_enemy_that_the_user_ruled(case: Case) -> None:
 @pytest.mark.parametrize("case", MAP_CASES, ids=[case.id for case in MAP_CASES])
 def test_places_exactly_the_cells_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     assert set(reading.places) == label.cells
@@ -97,7 +98,7 @@ CROPPED_CASES = [
 @pytest.mark.parametrize("case", CROPPED_CASES, ids=[case.id for case in CROPPED_CASES])
 def test_reads_the_cut_units_that_the_user_ruled(case: Case) -> None:
     reading = PARSER.parse(_frame(case), scope_of(case))
-    label = case.map
+    label = readable(case)
 
     assert reading is not None and label is not None
     read = {

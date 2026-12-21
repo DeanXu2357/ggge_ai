@@ -1,9 +1,11 @@
 import pytest
 
+from ggge_ai_2.interpreter.elements.unit_panel import LEFT_PANEL_BOX
 from ggge_ai_2.mapparser.unit_panel import (
     ENEMY,
     SELECTED,
     PanelLayout,
+    enemy_panel_area,
     has_panel,
     panel_line_peaks,
     read_panel,
@@ -68,3 +70,13 @@ def test_panel_reads_the_ruled_fields(element: str, case: Case) -> None:
     assert {block: blocks[block].name is not None for block in blocks} == {
         block: ruling[block]["name"] is not None for block in blocks
     }
+
+
+def test_the_enemy_panel_area_is_the_box_of_the_left_unit_panel() -> None:
+    assert enemy_panel_area(2340, 1080) == LEFT_PANEL_BOX
+
+
+def test_the_enemy_panel_area_scales_with_the_frame() -> None:
+    area = enemy_panel_area(1170, 540)
+
+    assert all(abs(edge - box_edge / 2) <= 1 for edge, box_edge in zip(area, LEFT_PANEL_BOX))

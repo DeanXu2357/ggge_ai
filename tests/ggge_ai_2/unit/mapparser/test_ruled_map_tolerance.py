@@ -16,6 +16,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.dataset import cases, load_image
+from tests.ggge_ai_2.unit.mapparser.panel_area import readable
 from tests.ggge_ai_2.unit.mapparser.tolerance import Tally, check_against_baseline
 
 PARSER = OpenCvMapParser()
@@ -36,7 +37,7 @@ def test_reads_units_no_worse_than_the_baseline(pytestconfig: pytest.Config) -> 
     tally = Tally()
     for case in MAP_CASES:
         reading = _reading(case.id)
-        label = case.map
+        label = readable(case)
         assert label is not None
         read = {(unit.pos, unit.size) for unit in reading.units if not unit.cropped}
         tally.add(case.id, read=read, ruled=label.units)
@@ -48,7 +49,7 @@ def test_reads_occupied_cells_no_worse_than_the_baseline(pytestconfig: pytest.Co
     tally = Tally()
     for case in MAP_CASES:
         reading = _reading(case.id)
-        label = case.map
+        label = readable(case)
         assert label is not None
         read = {cell for cell, value in reading.cells.items() if value is CellReading.OCCUPIED}
         tally.add(case.id, read=read, ruled=label.occupied & label.cells)
@@ -63,7 +64,7 @@ def test_reads_marker_cells_no_worse_than_the_baseline(
     tally = Tally()
     for case in MAP_CASES:
         reading = _reading(case.id)
-        label = case.map
+        label = readable(case)
         assert label is not None
         read = {cell for cell, markers in reading.markers.items() if marker in markers}
         tally.add(case.id, read=read, ruled=label.markers.get(marker.value, frozenset()))

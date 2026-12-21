@@ -21,6 +21,7 @@ import pytest
 
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapparser.contract import MapReading, MapScope, ScreenPoint, UnitReading, ViewCell
+from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
@@ -56,7 +57,7 @@ SHOWN = [
 
 
 @functools.cache
-def _read(file: str) -> MapReading:
+def _read(file: str) -> tuple[MapReading, Lattice]:
     image = cv2.imread(str(FIXTURES / file))
     assert image is not None, file
     judgment = MODEL.judge([found for detector in DETECTORS for found in detector.detect(image)])
@@ -64,18 +65,19 @@ def _read(file: str) -> MapReading:
     reading = PARSER.parse(
         Frame(image, 0.0, 0), MapScope(judgment.occlusion, judgment.map.chevrons)
     )
-    assert reading is not None, file
-    return reading
+    lattice = read_lattice(image)
+    assert reading is not None and lattice is not None, file
+    return reading, lattice
 
 
-def _cell(reading: MapReading, point: ScreenPoint) -> ViewCell:
-    return min(
-        reading.places,
-        key=lambda cell: (
-            (reading.places[cell].center[0] - point[0]) ** 2
-            + (reading.places[cell].center[1] - point[1]) ** 2
-        ),
-    )
+def _cell(file: str, point: ScreenPoint) -> ViewCell:
+    """Return the view cell at the point. The cell can be outside the readable cells: the area
+    of the enemy panel holds a unit of the r220650 frames."""
+    reading, lattice = _read(file)
+    known, place = next(iter(reading.places.items()))
+    anchor, cell = lattice.cell_at(place.center), lattice.cell_at(point)
+    assert anchor is not None and cell is not None, file
+    return cell[0] - anchor[0] + known[0], cell[1] - anchor[1] + known[1]
 
 
 def _on(reading: MapReading, cell: ViewCell) -> list[UnitReading]:
@@ -89,9 +91,9 @@ def _on(reading: MapReading, cell: ViewCell) -> list[UnitReading]:
 
 @pytest.mark.xdist_group(f"chevron-{BODY}")
 def test_reads_no_unit_on_the_empty_cell_below_a_white_body() -> None:
-    reading = _read(BODY)
+    reading, _ = _read(BODY)
 
-    assert _on(reading, _cell(reading, BELOW_JET)) == []
+    assert _on(reading, _cell(BODY, BELOW_JET)) == []
 
 
 @pytest.mark.parametrize(
@@ -106,6 +108,6 @@ def test_reads_no_unit_on_the_empty_cell_below_a_white_body() -> None:
     ],
 )
 def test_reads_the_chevron_at_each_place_under_each_role_icon(case: Shown) -> None:
-    reading = _read(case.file)
+    reading, _ = _read(case.file)
 
-    assert [unit.controllable for unit in _on(reading, _cell(reading, case.unit))] == [True]
+    assert [unit.controllable for unit in _on(reading, _cell(case.file, case.unit))] == [True]

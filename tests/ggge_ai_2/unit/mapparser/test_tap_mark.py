@@ -117,6 +117,9 @@ OVERVIEW_HUD = (
     (2140, 26, 2200, 86),
 )
 
+# The center of the cell that the frame 774340 marks: the cell is in the area of the enemy panel.
+MARKED_IN_PANEL_AREA = (656, 176)
+
 
 def _overview(seq: int | str) -> Frame:
     image = cv2.imread(str(FIXTURES / f"terrain_box_{seq}.jpg"))
@@ -142,12 +145,13 @@ def test_a_box_just_under_a_hud_button_reads_its_terrain() -> None:
     assert (2, 3) not in reading.hidden_boxes
 
 
-def test_a_box_under_the_turn_box_is_hidden_and_gives_no_terrain() -> None:
+def test_a_mark_in_the_area_of_the_enemy_panel_gives_no_tap_mark() -> None:
+    # The frame shows no enemy panel.
     reading = PARSER.parse(_overview(774340), MapScope(OVERVIEW_HUD, False))
 
     assert reading is not None
-    assert reading.tap_mark == TapMarkReading((4, 0), None)
-    assert (4, 0) in reading.hidden_boxes
+    assert MARKED_IN_PANEL_AREA not in {place.center for place in reading.places.values()}
+    assert reading.tap_mark is None
 
 
 def test_the_hidden_boxes_are_the_cells_whose_box_the_rule_hides() -> None:
