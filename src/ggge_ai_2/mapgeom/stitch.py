@@ -168,20 +168,27 @@ def _output_group(views: Sequence[View]) -> _Group | None:
         return None
     owner = list(range(len(views)))
     groups = {index: _Group({index: (0, 0)}) for index in range(len(views))}
+    taps = [_tap_cells(view).keys() for view in views]
     for new in range(1, len(views)):
         if not views[new].cells:
             continue
-        for old in range(new - 1, -1, -1):
-            if owner[old] == owner[new] or not views[old].cells:
-                continue
-            shift = _join(views, groups[owner[old]], old, groups[owner[new]], new)
-            if shift is None:
-                continue
-            absorbed = groups.pop(owner[new])
-            kept = groups[owner[old]]
-            for member, (x, y) in absorbed.members.items():
-                kept.members[member] = (x + shift[0], y + shift[1])
-                owner[member] = owner[old]
+        # The units of a newer view can repeat and fit at a wrong shift, but a tap that two
+        # views share gives the shift of one cell. So a shared tap joins first (run
+        # 20261221-062457, frames 2756798 to 2756953).
+        for taps_only in (True, False):
+            for old in range(new - 1, -1, -1):
+                if owner[old] == owner[new] or not views[old].cells:
+                    continue
+                if taps_only and not taps[old] & taps[new]:
+                    continue
+                shift = _join(views, groups[owner[old]], old, groups[owner[new]], new, taps_only)
+                if shift is None:
+                    continue
+                absorbed = groups.pop(owner[new])
+                kept = groups[owner[old]]
+                for member, (x, y) in absorbed.members.items():
+                    kept.members[member] = (x + shift[0], y + shift[1])
+                    owner[member] = owner[old]
 
     last = len(views) - 1
     # The rules below pick the group to output. The contract leaves the choice open.
@@ -198,7 +205,12 @@ def _output_group(views: Sequence[View]) -> _Group | None:
 
 
 def _join(
-    views: Sequence[View], old_group: _Group, old: int, new_group: _Group, new: int
+    views: Sequence[View],
+    old_group: _Group,
+    old: int,
+    new_group: _Group,
+    new: int,
+    taps_only: bool = False,
 ) -> Shift | None:
     """Return the shift from the frame of the new group to the frame of the old group."""
 
@@ -225,6 +237,8 @@ def _join(
         (pair,) = tap_pairs
         if fits(pair, JOIN_AGREEMENT):
             return group_shift(pair)
+    if taps_only:
+        return None
 
     border_shift = _border_shift(views, old_group, new_group)
     if border_shift is not None:

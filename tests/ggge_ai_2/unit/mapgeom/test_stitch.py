@@ -256,6 +256,37 @@ def test_taps_that_give_two_shifts_do_not_join_sparse_views():
 
 
 # The pair of units at (11, 4) and (13, 4) repeats at (21, 7) and (23, 7).
+REPEATED = (
+    "........................................",
+    "........................................",
+    "........................................",
+    ".................#......................",
+    "...........#.#..........................",
+    "........................................",
+    "...................#....................",
+    ".....................#.#................",
+    "..................#.....................",
+    "........................................",
+    "........................................",
+    "........................................",
+)
+
+
+def test_a_shared_tap_joins_a_view_before_the_shape_of_a_newer_view():
+    # Run 20261221-062457, frames 2756798 to 2756953: the shape of a repeated pair of units put
+    # a view two rows off, although the mark that the view shared with an older view of the
+    # same camera place gave the place.
+    marked = cut(REPEATED, 10, 2, 10, 8, tap_mark=TapMark((2, 5), 1))
+    beside = cut(REPEATED, 16, 2, 10, 8)
+    narrow = cut(REPEATED, 10, 2, 6, 8, tap_mark=TapMark((2, 5), 1))
+    views = [marked, beside, narrow]
+
+    placement = StitchMapGeometry().placement(views)
+
+    assert set(placement) == {0, 1, 2}
+    assert placement[2] == placement[0]
+
+
 def test_marks_of_two_taps_do_not_join_sparse_views():
     views = [
         cut(SPARSE, 0, 0, 12, 6, tap_mark=TapMark((9, 4), 1)),
