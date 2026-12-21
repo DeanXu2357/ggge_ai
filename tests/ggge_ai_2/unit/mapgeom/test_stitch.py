@@ -12,6 +12,7 @@ from ggge_ai_2.mapgeom.contract import (
     NameMask,
     Side,
     TapMark,
+    TapTarget,
     UnitBrief,
     UnitRole,
     View,
@@ -78,6 +79,7 @@ def cut(
     flipped: Iterable[ViewCell] = (),
     units: tuple[ViewUnit, ...] = (),
     tap_mark: TapMark | None = None,
+    tap_targets: tuple[TapTarget, ...] = (),
 ) -> View:
     hidden, swapped = set(unreadable), set(flipped)
     cells: dict[ViewCell, CellSeen] = {}
@@ -98,7 +100,7 @@ def cut(
         )
         if seen
     }
-    return View(None, None, None, cells, frozenset(borders), units, tap_mark)
+    return View(None, None, None, cells, frozenset(borders), units, tap_mark, tap_targets)
 
 
 def brief(seed: int) -> UnitBrief:
@@ -216,6 +218,44 @@ def test_a_shared_tap_mark_joins_sparse_views():
     assert judgment.cells == occupancy(SPARSE)
 
 
+def test_the_target_of_a_tap_joins_the_view_that_shows_its_mark():
+    views = [
+        cut(SPARSE, 0, 0, 12, 6, tap_targets=(TapTarget((9, 4), 1),)),
+        cut(SPARSE, 8, 0, 12, 6, tap_mark=TapMark((1, 4), 1)),
+    ]
+
+    judgment = StitchMapGeometry().judge(views)
+
+    assert judgment is not None
+    assert judgment.cells == occupancy(SPARSE)
+
+
+def test_two_targets_of_a_tap_join_sparse_views():
+    # The planner taps a unit, and the next view shows the lock of the unit.
+    views = [
+        cut(SPARSE, 0, 0, 12, 6, tap_targets=(TapTarget((10, 2), 1),)),
+        cut(SPARSE, 8, 0, 12, 6, tap_targets=(TapTarget((2, 2), 1),)),
+    ]
+
+    judgment = StitchMapGeometry().judge(views)
+
+    assert judgment is not None
+    assert judgment.cells == occupancy(SPARSE)
+
+
+def test_taps_that_give_two_shifts_do_not_join_sparse_views():
+    views = [
+        cut(SPARSE, 0, 0, 12, 6, tap_mark=TapMark((9, 4), 1), tap_targets=(TapTarget((9, 2), 2),)),
+        cut(SPARSE, 8, 0, 12, 6, tap_mark=TapMark((1, 4), 1), tap_targets=(TapTarget((2, 2), 2),)),
+    ]
+
+    judgment = StitchMapGeometry().judge(views)
+
+    assert judgment is not None
+    assert judgment.current is None
+
+
+# The pair of units at (11, 4) and (13, 4) repeats at (21, 7) and (23, 7).
 def test_marks_of_two_taps_do_not_join_sparse_views():
     views = [
         cut(SPARSE, 0, 0, 12, 6, tap_mark=TapMark((9, 4), 1)),
@@ -319,7 +359,6 @@ def test_a_tap_mark_shows_an_empty_cell_that_other_views_read_as_occupied():
 
 
 def test_a_tap_mark_on_a_cell_out_of_the_view_adds_no_cell_to_the_map():
-    # A planner gives the view the mark of an earlier view of the same camera place.
     marked = cut(BIG, 0, 0, 12, 6, tap_mark=TapMark((-3, 0), 1))
 
     judgment = StitchMapGeometry().judge([marked])
@@ -329,6 +368,17 @@ def test_a_tap_mark_on_a_cell_out_of_the_view_adds_no_cell_to_the_map():
         0 <= x < judgment.columns.length and 0 <= y < judgment.rows.length
         for x, y in judgment.cells
     )
+
+
+def test_the_target_of_a_tap_leaves_its_cell_to_the_readings():
+    # The planner also taps unit candidates, so a target can be a cell with a unit.
+    assert BIG[0][10] == "#"
+    target = cut(BIG, 0, 0, 12, 6, tap_targets=(TapTarget((10, 0), 1),))
+
+    judgment = StitchMapGeometry().judge([*quadrants(), target])
+
+    assert judgment is not None
+    assert judgment.cells[(10, 0)] is CellContent.OCCUPIED
 
 
 def test_a_unit_with_its_panel_keeps_its_cell_occupied_when_a_view_on_its_edge_misses_it():

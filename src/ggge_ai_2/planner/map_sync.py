@@ -12,7 +12,7 @@ from ggge_ai_2.belief.contract import Belief, MapReading, MechPropertyRow, Sense
 from ggge_ai_2.belief.contract import Terrain, UnitDetailReading, UnitPanel, UnitReading, ViewCell
 from ggge_ai_2.belief.contract import screen_history
 from ggge_ai_2.mapgeom.contract import CellContent, MapCell, MapGeometry, MapJudgment, MapUnit
-from ggge_ai_2.mapgeom.contract import TapMark, UnitBrief, UnitId, View
+from ggge_ai_2.mapgeom.contract import TapTarget, UnitBrief, UnitId, View
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
@@ -101,6 +101,7 @@ class _Tap:
     # The tapped cell in the view where the tap was chosen.
     cell: ViewCell
     number: int
+    # The frame of the view where the tap was chosen.
     frame_seq: int
     # The tapped cell on the finished map, or None before the map is finished.
     map_cell: MapCell | None
@@ -153,24 +154,14 @@ class MapSyncPlanner:
     _judgment: MapJudgment | None = field(default=None, init=False)
     _last_frame: int | None = field(default=None, init=False)
     _last_move: tuple[float, float] | None = field(default=None, init=False)
-    # Each tap that can leave the mark has a number. Only the sense right after the tap shows
-    # the effect of the tap alone, so that sense must show the mark on the tapped cell. Later
-    # readings with a mark keep the number until the next tap or a sense off the overview.
+    # Each tap that can leave the mark has a number. Later readings with a mark keep the number
+    # of the live tap until the next tap or a sense off the overview.
     _taps: int = field(default=0, init=False)
     _pending_tap: _Tap | None = field(default=None, init=False)
     _live_tap: int | None = field(default=None, init=False)
     _views: list[View] = field(default_factory=list[View], init=False)
-    # Only a swipe, a screen change or a tap on a unit with a chevron moves the camera. The
-    # exploration taps no unit with a chevron, so the camera stays while the planner gives no
-    # other action. A frame of a camera that stayed takes the mark of the frame before it, so
-    # that mapgeom joins the two frames also when the panel of a tapped unit covers the cells
-    # (run 20261205-000256, frame 166).
-    _still: bool = field(default=False, init=False)
-    # A new mark of a camera place that stayed stands for the mark that the place took: by
-    # the number of the new tap, the number of that mark and the move from the new mark to it.
-    _aliases: dict[int, tuple[int, Move]] = field(
-        default_factory=dict[int, tuple[int, Move]], init=False
-    )
+    # The index of the view of each frame of the exploration, by the frame.
+    _frame_views: dict[int, int] = field(default_factory=dict[int, int], init=False)
     # The move of the swipe that the last tap put the mark for, and the cell that the harvest
     # moves toward.
     _mark_move: tuple[Move, MapCell | None] | None = field(default=None, init=False)
@@ -286,30 +277,21 @@ class MapSyncPlanner:
                     self._terrain.judgment, current=self._find_place(sensed, self._terrain)
                 )
                 continue
-            mark = None if reading is None else reading.tap_mark
+            lock = None
             if self._pending_tap is not None and seq > self._pending_tap.frame_seq:
                 tap, self._pending_tap = self._pending_tap, None
-                self._live_tap = tap.number if mark is not None and mark.cell == tap.cell else None
-            off_overview = sensed.screen is not OVERVIEW or reading is None
-            if off_overview:
-                self._live_tap, self._still = None, False
+                lock = self._settle(tap, reading)
+            if sensed.screen is not OVERVIEW or reading is None:
+                self._live_tap = None
             if reading is None or not reading.cells or seq <= self.start:
                 continue
+            mark = reading.tap_mark
             if mark is not None and mark.terrain:
                 self._boxes[len(self._views)] = (mark.cell, frozenset(mark.terrain))
-            own = None
-            if mark is not None and self._live_tap is not None:
-                own = TapMark(mark.cell, self._live_tap)
-                if own.tap in self._aliases:
-                    number, (dx, dy) = self._aliases[own.tap]
-                    own = TapMark((own.cell[0] + dx, own.cell[1] + dy), number)
-            kept = self._views[-1].tap_mark if self._still and self._views else None
-            if kept is not None and own is not None and own.tap != kept.tap:
-                move = (kept.cell[0] - own.cell[0], kept.cell[1] - own.cell[1])
-                self._aliases[own.tap] = (kept.tap, move)
-            view = view_of(sensed, self.stage)
-            self._views.append(replace(view, tap_mark=own if kept is None else kept))
-            self._still, last_map = not off_overview, reading
+            view = view_of(sensed, self.stage, self._live_tap)
+            self._frame_views[seq] = len(self._views)
+            self._views.append(view if lock is None else replace(view, tap_targets=(lock,)))
+            last_map = reading
 
         judgment = self._judgment if located is None else located
         if located is None and self._terrain is None and last_map is not None:
@@ -349,13 +331,11 @@ class MapSyncPlanner:
             if judgment is not None and self.finished():
                 return SurveyDone(judgment)
         if belief.ui.screen is not OVERVIEW:
-            self._still = False
             return self._navigate(belief, (OVERVIEW,), way_back)
         # The survey reads nothing from the unit cards, and the closed list covers fewer cells.
         if belief.ui.unit_list is UiUnitList.OPEN:
             toggle = self._operation(belief, UiOperation.OVERVIEW_UNIT_LIST)
             if toggle is not None:
-                self._still = False
                 return UiAction(toggle)
         current = belief.history[-1] if belief.history else None
         if (
@@ -437,6 +417,35 @@ class MapSyncPlanner:
         if not isinstance(action, Wait):
             self._stalled += 1
         return action
+
+    def _settle(self, tap: _Tap, reading: MapReading | None) -> TapTarget | None:
+        """Read the first sense after the tap, and return the lock of a tapped unit in it.
+
+        Only this sense shows the effect of the tap alone, so its mark is the mark of the tap.
+        The view where the tap was chosen takes the tapped cell as a target, and mapgeom joins
+        that view and each view that shows the mark or the lock.
+        """
+        # Do not compare the cell of the mark with the tapped cell. The two frames can number
+        # their cells from different origins also when the camera stays (run 20261220-162734,
+        # frames 1468299 and 1468360).
+        mark = None if reading is None else reading.tap_mark
+        self._live_tap = None if mark is None else tap.number
+        chosen = self._frame_views.get(tap.frame_seq)
+        if chosen is None or reading is None:
+            return None
+        view, lock = self._views[chosen], None
+        if mark is None and any(unit.pos == tap.cell for unit in view.units):
+            locks = [
+                unit.pos
+                for unit in reading.units
+                if not unit.cropped
+                and (unit.enemy_selected or (unit.selected and reading.panel is not None))
+            ]
+            lock = TapTarget(locks[0], tap.number) if len(locks) == 1 else None
+        if mark is not None or lock is not None:
+            target = TapTarget(tap.cell, tap.number)
+            self._views[chosen] = replace(view, tap_targets=(*view.tap_targets, target))
+        return lock
 
     def _pending_units(self, judgment: MapJudgment) -> dict[UnitId, tuple[MapCell, bool]]:
         anchors = unit_anchors(judgment)
@@ -715,7 +724,6 @@ class MapSyncPlanner:
             log.warning("no valid map swipe", extra={"move": move})
             return Wait()
         self._last_move = move
-        self._still = False
         return MoveCamera(move)
 
     def exploration_move(self, judgment: MapJudgment) -> Move | None:
