@@ -154,9 +154,11 @@ class FakeInterpreter:
 class MockInterpreter:
     shows: dict[int, Screen]
     asked: list[int] = field(default_factory=list[int])
+    seen_candidates: list[frozenset[Screen]] = field(default_factory=list[frozenset[Screen]])
 
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
         self.asked.append(frame.seq)
+        self.seen_candidates.append(candidates)
         screen = self.shows.get(frame.seq)
         return None if screen is None else Situation(frame.seq, screen)
 
@@ -304,14 +306,16 @@ def test_the_plan_gets_the_unit_detail_readings_up_to_this_cycle_in_the_belief()
     ] == [[], [(window(2, 11.0), UnitDetailReading(91016, None, None, None, None))]]
 
 
-def test_sense_asks_the_fallback_when_the_interpreter_recognizes_no_screen():
+def test_sense_does_not_ask_the_fallback_when_the_interpreter_recognizes_no_screen():
     stream = FakeStream([frame(1, 1.0), frame(2, 1.4)])
-    fallback = FakeInterpreter({1: Screen.SORTIE_PREP, 2: Screen.SORTIE_PREP})
+    fallback = MockInterpreter({1: Screen.SORTIE_PREP, 2: Screen.SORTIE_PREP})
 
     sensed = make_agent(stream, {}, ScriptedController([], goals=[]), fallback=fallback).sense()
 
     assert sensed is not None
-    assert sensed.screen is UiScreen.SORTIE_PREP
+    assert sensed.screen is None
+    assert not sensed.fallback_checked
+    assert fallback.asked == []
 
 
 def test_sense_does_not_ask_the_fallback_when_the_interpreter_recognizes_the_screen():
@@ -458,10 +462,13 @@ def test_sense_pairs_no_transition_frame():
     assert interpreter.read == [1, 2, 4]
 
 
-def test_sense_asks_the_fallback_after_the_limit_of_transition_frames():
+def test_sense_gives_no_screen_after_the_limit_of_transition_frames(
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
     last = TRANSITION_LIMIT
-    frames = [frame(seq, 1.0 + 0.5 * seq) for seq in range(1, last + 2)]
-    shows = {last + 1: Screen.SORTIE_PREP}
+    frames = [frame(seq, 1.0 + 0.5 * seq) for seq in range(1, last + 3)]
+    shows = {last + 1: Screen.SORTIE_PREP, last + 2: Screen.SORTIE_PREP}
     interpreter = TransitionInterpreter(shows, transitions=set(range(1, last + 1)))
     fallback = MockInterpreter({last: Screen.SORTIE_PREP})
     agent = make_agent(
@@ -472,11 +479,12 @@ def test_sense_asks_the_fallback_after_the_limit_of_transition_frames():
         fallback=fallback,
     )
 
-    sensed = agent.sense()
+    agent.sense()
 
-    assert sensed is not None
-    assert sensed.screen is UiScreen.SORTIE_PREP
-    assert fallback.asked == [last]
+    [unsettled] = logged(caplog, "sense unsettled")
+    assert unsettled.__dict__["frame_seq"] == last + 1
+    assert unsettled.__dict__["first"] is None
+    assert fallback.asked == []
 
 
 def test_different_auto_values_do_not_settle():
@@ -632,18 +640,85 @@ def test_step_that_passes_the_guard_sends_its_gesture_and_band():
     assert controller.reviewed == [plan]
 
 
-def test_guard_on_an_unreadable_screen_halts_and_logs_the_evidence(
+def test_step_with_skip_action_cannot_carry_a_gesture():
+    with pytest.raises(ValueError, match="skip_action"):
+        Step("bad", TAP, (), 0.0, (), skip_action=True)
+
+
+def test_skip_action_with_use_llm_identify_reuses_the_frame_and_asks_the_fallback_once(
     caplog: pytest.LogCaptureFixture,
 ):
-    caplog.set_level(logging.ERROR, logger="ggge_ai_2.agent.loop")
-    controller = ScriptedController([ScriptedPlan([step()])], goals=[False])
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
+    identify = Step("identify", None, (), 0.0, (), skip_action=True, use_llm_identify=True)
+    controller = ScriptedController([ScriptedPlan([identify])], goals=[False, True])
+    stream = FakeStream([frame(1, 1.0), frame(1, 1.4)])
     actuator = FakeActuator()
-    agent = make_agent(FakeStream(still(4, 1.0)), {}, controller, actuator)
+    fallback = MockInterpreter({1: Screen.SORTIE_PREP})
+    agent = make_agent(stream, {}, controller, actuator, fallback=fallback)
+    agent.uisim = FakeUiSim(operations={UiScreen.STORY_STAGE_LIST: (open_sortie_prep(),)})
+    agent.belief = seen(LIST, 1.0)
+    expected_candidates = agent.candidates(agent.belief)
+
+    assert agent.run() is RunResult.DONE
+    assert actuator.sent == []
+    assert logged(caplog, "wait") == []
+    assert fallback.asked == [1]
+    assert fallback.seen_candidates == [expected_candidates]
+    sensed = controller.checked[-1].history[-1]
+    assert sensed.screen is UiScreen.SORTIE_PREP
+    assert sensed.still == StillWindow(1.0, 1.4, 1)
+    assert sensed.fallback_checked
+
+
+def test_skip_action_with_use_llm_identify_marks_fallback_checked_when_llm_returns_none():
+    identify = Step("identify", None, (), 0.0, (), skip_action=True, use_llm_identify=True)
+    plan = ScriptedPlan([identify], valid=[False])
+    controller = ScriptedController([plan, None], goals=[False, False])
+    stream = FakeStream([frame(1, 1.0), frame(1, 1.4)])
+    fallback = MockInterpreter({})
+    agent = make_agent(stream, {}, controller, fallback=fallback)
 
     assert agent.run() is RunResult.HALTED
-    assert actuator.sent == []
-    [record] = logged(caplog, "guard on an unreadable screen")
-    assert record.__dict__["unreadable_since_frame_seq"] == 4
+    assert fallback.asked == [1]
+    sensed = controller.checked[-1].history[-1]
+    assert sensed.screen is None
+    assert sensed.still == StillWindow(1.0, 1.4, 1)
+    assert sensed.fallback_checked
+
+
+def test_use_llm_identify_without_skip_action_acts_captures_and_falls_back_when_unreadable():
+    identify_next = Step("open_info", TAP, BAND, DEADLINE, (), use_llm_identify=True)
+    plan = ScriptedPlan([identify_next, identify_next])
+    controller = ScriptedController([plan], goals=[False, False, True])
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 12.0)])
+    actuator = FakeActuator()
+    fallback = MockInterpreter({2: Screen.SORTIE_PREP, 3: Screen.BATTLE_SCORE_RESULT})
+    shows = {1: Screen.STORY_STAGE_LIST, 3: Screen.SORTIE_PREP}
+
+    assert (
+        make_agent(stream, shows, controller, actuator, fallback=fallback).run() is RunResult.DONE
+    )
+    assert actuator.sent == [(TAP, BAND), (TAP, BAND)]
+    assert fallback.asked == [2]
+    assert [sensed.fallback_checked for sensed in controller.checked[1].history] == [False, True]
+    assert controller.checked[1].ui == INFO
+    assert not controller.checked[2].history[-1].fallback_checked
+
+
+def test_unreadable_cycle_skips_matching_and_keeps_the_earlier_prediction(
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.loop")
+    plan = ScriptedPlan([step(), step(), step()])
+    controller = ScriptedController([plan], goals=[False, False, False, True])
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0), *still(3, 12.0), *still(4, 13.0)])
+    shows = {1: Screen.STORY_STAGE_LIST, 3: Screen.SORTIE_PREP, 4: Screen.SORTIE_PREP}
+
+    assert make_agent(stream, shows, controller).run() is RunResult.DONE
+    [compared] = logged(caplog, "matches")
+    assert compared.__dict__["frame_seq"] == 3
+    assert compared.__dict__["same"]
+    assert compared.__dict__["in_time"]
 
 
 @dataclass
