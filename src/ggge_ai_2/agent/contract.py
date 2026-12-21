@@ -16,6 +16,12 @@ class Step:
     band: tuple[Rect, ...]
     deadline: float
     expected: tuple[Belief, ...]
+    skip_action: bool = False
+    use_llm_identify: bool = False
+
+    def __post_init__(self) -> None:
+        if self.skip_action and self.gesture is not None:
+            raise ValueError("a step with skip_action=True cannot carry a gesture")
 
 
 class UnreachableGoal(Exception):

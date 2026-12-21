@@ -50,7 +50,7 @@ cycle_log = logging.getLogger(f"{__name__}.cycle")
 
 MISMATCH_LIMIT = 3
 # A transition frame is read again on a frame this many seconds later. After this many
-# transition frames in a row, the fallback reads the last one.
+# transition frames in a row, the last one is a frame that the interpreter cannot read.
 TRANSITION_GAP = 0.3
 TRANSITION_LIMIT = 10
 PASSING_SCREENS = {
@@ -69,12 +69,6 @@ class RunResult(StrEnum):
     DONE = "done"
     HALTED = "halted"
     STOPPED = "stopped"
-
-
-class UnreadableScreen(Exception):
-    def __init__(self, belief: Belief) -> None:
-        super().__init__(belief.ui_basis.frame_seq)
-        self.belief = belief
 
 
 @dataclass(frozen=True)
@@ -99,21 +93,30 @@ class Agent[P: Plan]:
     tracer: Tracer = field(default_factory=lambda: trace.get_tracer(__name__))
     _step_at: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
+    _still: StillWindow | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
     _outside_candidates: bool = field(default=False, init=False)
+    _candidates: frozenset[Screen] = field(default_factory=lambda: frozenset(Screen), init=False)
 
     def run(self) -> RunResult:
         plan: P | None = None
         predicted: Predicted | None = None
         mismatches = 0
         history: list[object] = []
+        use_llm_identify = False
+        reuse_frame = False
         execution_id = uuid4().hex
         cycle = 0
         while not self.stop.is_set():
             cycle += 1
             attributes = {"cycle": cycle, "execution.id": execution_id}
             with self.tracer.start_as_current_span("cycle", attributes=attributes):
-                sensed = self.sense()
+                if use_llm_identify:
+                    sensed = self._sense_with_llm(reuse_frame)
+                    use_llm_identify = False
+                    reuse_frame = False
+                else:
+                    sensed = self.sense()
                 if sensed is None:
                     break
                 self.belief = self.belief.update(sensed)
@@ -125,22 +128,12 @@ class Agent[P: Plan]:
                     return RunResult.DONE
 
                 passing = self.belief.passing is not None
+                skip_match = passing or _unreadable(self.belief)
                 matched: bool | None = None
-                if not passing:
+                if not skip_match:
                     matched = None if predicted is None else self.matches(self.belief, predicted)
                     mismatches = mismatches + 1 if matched is False else 0
                 effect_failed = mismatches >= MISMATCH_LIMIT
-                try:
-                    self.guard(self.belief)
-                except UnreadableScreen as unreadable:
-                    log.error(
-                        "guard on an unreadable screen",
-                        extra={
-                            "unreadable_since_frame_seq": unreadable.belief.ui_basis.frame_seq,
-                        },
-                    )
-                    self._record(predicted, matched, None)
-                    return RunResult.HALTED
 
                 try:
                     plan_invalid = plan is not None and not plan.still_valid(self.belief)
@@ -166,9 +159,14 @@ class Agent[P: Plan]:
                     )
                     self._record(predicted, matched, None)
                     return RunResult.HALTED
-                dispatch = self.act(step)
+                dispatch: Dispatch | None = None
+                if not step.skip_action:
+                    dispatch = self.act(step)
+                if step.use_llm_identify:
+                    use_llm_identify = True
+                    reuse_frame = step.skip_action
                 self._record(predicted, matched, step)
-                if not passing:
+                if not skip_match:
                     if dispatch is None or not step.expected:
                         predicted = None
                     else:
@@ -178,6 +176,7 @@ class Agent[P: Plan]:
     def sense(self) -> Sensed | None:
         started = now()
         candidates = self.candidates(self.belief)
+        self._candidates = candidates
         with self.tracer.start_as_current_span("settle"):
             first, first_situation = self._interpret(
                 self._capture(self._step_at + self.first_delay), candidates
@@ -200,14 +199,41 @@ class Agent[P: Plan]:
                 )
                 first, first_situation = second, situation
         still = StillWindow(first.captured_at, second.captured_at, second.seq)
+        return self._build_sensed(second, still, candidates, situation, started)
 
-        self._frame, self._situation = second, situation
+    def _sense_with_llm(self, reuse_frame: bool) -> Sensed | None:
+        started = now()
+        if reuse_frame and self._frame is not None and self._still is not None:
+            frame, still, candidates = self._frame, self._still, self._candidates
+        else:
+            sensed = self.sense()
+            if sensed is None or self._situation is not None:
+                return sensed
+            assert self._frame is not None and self._still is not None
+            frame, still, candidates = self._frame, self._still, self._candidates
+        with self.tracer.start_as_current_span("identify"):
+            situation = self.fallback.interpret(frame, candidates)
+        return self._build_sensed(
+            frame, still, candidates, situation, started, fallback_checked=True
+        )
+
+    def _build_sensed(
+        self,
+        frame: Frame,
+        still: StillWindow,
+        candidates: frozenset[Screen],
+        situation: Situation | None,
+        started: Instant,
+        *,
+        fallback_checked: bool = False,
+    ) -> Sensed:
+        self._frame, self._still, self._situation = frame, still, situation
         self._outside_candidates = situation is not None and situation.screen not in candidates
         if situation is not None and self._outside_candidates:
             log.warning(
                 "outside candidates",
                 extra={
-                    "frame_seq": second.seq,
+                    "frame_seq": frame.seq,
                     "screen": situation.screen,
                     "candidates": sorted(screen.value for screen in candidates),
                 },
@@ -225,7 +251,7 @@ class Agent[P: Plan]:
         log.info(
             "sense",
             extra={
-                "frame_seq": second.seq,
+                "frame_seq": frame.seq,
                 "still_since": still.since,
                 "still_until": still.until,
                 "waited": now() - started,
@@ -246,6 +272,7 @@ class Agent[P: Plan]:
             turn=None if situation is None else situation.turn,
             map=reading,
             detail=detail,
+            fallback_checked=fallback_checked,
         )
 
     def candidates(self, belief: Belief) -> frozenset[Screen]:
@@ -293,14 +320,6 @@ class Agent[P: Plan]:
             },
         )
         return in_time and same
-
-    def guard(self, belief: Belief) -> None:
-        if (
-            belief.ui_basis.source is UiSource.LOST
-            and belief.screen_lock is None
-            and belief.passing is None
-        ):
-            raise UnreadableScreen(belief)
 
     def act(self, step: Step) -> Dispatch | None:
         name = step.name
@@ -379,8 +398,6 @@ class Agent[P: Plan]:
                     frame = self._capture(frame.captured_at + TRANSITION_GAP)
                     continue
                 situation = None
-            if situation is None:
-                situation = self.fallback.interpret(frame, candidates)
             return frame, situation
 
     def _capture(self, not_before: Instant) -> Frame:
@@ -390,6 +407,14 @@ class Agent[P: Plan]:
                 frame = self.stream.latest()
             span.set_attribute("frame_seq", frame.seq)
             return frame
+
+
+def _unreadable(belief: Belief) -> bool:
+    return (
+        belief.ui_basis.source is UiSource.LOST
+        and belief.screen_lock is None
+        and belief.passing is None
+    )
 
 
 def _gesture_text(gesture: Gesture, width: int, height: int) -> str:

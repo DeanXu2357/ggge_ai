@@ -43,6 +43,7 @@ from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
 from ggge_ai_2.agent.traced import TracedPlanController
+from ggge_ai_2.agent.unreadable_recovery import HandleUnreadablePlanController
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.retention import prune_frames
@@ -400,7 +401,10 @@ def play(
             fallback=fallback,
             uisim=uisim,
             plan_controller=TracedPlanController(
-                StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey)
+                HandleUnreadablePlanController(
+                    StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey),
+                    SCREEN,
+                )
             ),
             belief=Belief(
                 ui=UiState(UiScreen.STORY_STAGE_LIST),
@@ -419,7 +423,10 @@ def play(
             agent = replace(
                 agent,
                 plan_controller=TracedPlanController(
-                    StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN)
+                    HandleUnreadablePlanController(
+                        StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN),
+                        SCREEN,
+                    )
                 ),
                 belief=agent.belief,
                 stop=agent.stop,

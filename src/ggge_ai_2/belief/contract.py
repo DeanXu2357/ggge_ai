@@ -661,6 +661,7 @@ class Sensed:
     turn: int | None = None
     map: MapReading | None = None
     detail: UnitDetailReading | None = None
+    fallback_checked: bool = False
 
 
 @dataclass(frozen=True)
