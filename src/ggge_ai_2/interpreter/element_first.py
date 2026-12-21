@@ -31,7 +31,7 @@ class ElementFirstInterpreter:
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
         elements = [found for detector in self.detectors for found in detector.detect(frame.image)]
         judgment = self.model.judge(elements)
-        if judgment.transition:
+        if judgment.transition or judgment.auto_unread:
             raise TransitionFrame(frame.seq)
         if judgment.screen is None:
             return None

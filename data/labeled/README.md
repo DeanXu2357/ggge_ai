@@ -78,7 +78,8 @@ come from device runs in `data/runs/` and from device screenshots in
 - `screen`: the screen name, as in `assets/ui_stages/stages.json`.
 - `transition`: `true` when the frame shows a transition.
 - `auto`: the AUTO mode: `full` (blue), `semi` (red) or `manual` (white).
-  `null` when the screen has no AUTO button.
+  `null` when the screen has no AUTO button, or when an effect covers the
+  button so its mode cannot be read (`rec20261014-504`).
 - `power_save`: `lock` (the power-save lock icon) or `dim` (the dimmed
   screen). `null` when the frame is not in power save. `screen` is the
   screen under the power-save overlay.

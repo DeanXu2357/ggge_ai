@@ -1,20 +1,44 @@
 from dataclasses import dataclass
 
+import cv2
+import numpy as np
 import pytest
 
 from ggge_ai_2.interpreter.auto_cue import AUTO_SCREENS, AutoCueInterpreter
+from ggge_ai_2.interpreter.contract import AutoMode, Screen, Situation
 from ggge_ai_2.interpreter.elements.auto_key import (
+    AUTO_BG_STD_MAX,
+    AUTO_INTERIOR_IOU,
+    AUTO_RECT,
+    auto_bg_color_std,
     auto_blue_fraction,
+    auto_interior_iou,
     auto_mode,
     auto_red_fraction,
+    auto_shape_score,
+    has_auto_key,
 )
-from ggge_ai_2.interpreter.contract import AutoMode, Screen, Situation
+from ggge_ai_2.interpreter.elements.detectors import AutoKeyDetector
+from ggge_ai_2.interpreter.elements.region import crop
+from ggge_ai_2.screenmodel.contract import ModelElement
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
 AUTO_CASES = [case for case in cases() if case.auto is not None]
 SCREEN_VALUES = {screen.value for screen in Screen}
 AUTO_SCREEN_VALUES = {screen.value for screen in AUTO_SCREENS}
+AUTO_SCREEN_CASES = [case for case in cases() if case.screen in AUTO_SCREEN_VALUES]
+AUTO_ABSENT_SCREENS = (
+    "unit_detail_action",
+    "unit_detail_ability",
+    "unit_detail_summary",
+    "loading",
+    "story_stage_list",
+    "sortie_prep",
+)
+AUTO_ABSENT_CASES = [
+    next(case for case in cases() if case.screen == screen) for screen in AUTO_ABSENT_SCREENS
+]
 
 
 @dataclass
@@ -29,23 +53,73 @@ def _frame(case: Case) -> Frame:
     return Frame(load_image(case), captured_at=1.0, seq=case.index)
 
 
-@pytest.mark.parametrize("case", AUTO_CASES, ids=[case.id for case in AUTO_CASES])
+@pytest.mark.parametrize("case", AUTO_SCREEN_CASES, ids=[case.id for case in AUTO_SCREEN_CASES])
 def test_auto_mode_reads_the_labeled_mode(case: Case) -> None:
     image = load_image(case)
 
     assert auto_mode(image) is case.auto, (
-        f"blue={auto_blue_fraction(image):.3f} red={auto_red_fraction(image):.3f}"
+        f"shape={auto_shape_score(image):.3f}"
+        f" iou={auto_interior_iou(image):.3f}"
+        f" bg_std={auto_bg_color_std(image):.1f}"
+        f" blue={auto_blue_fraction(image):.3f}"
+        f" red={auto_red_fraction(image):.3f}"
     )
+
+
+@pytest.mark.parametrize("case", AUTO_SCREEN_CASES, ids=[case.id for case in AUTO_SCREEN_CASES])
+def test_auto_key_is_present_on_every_auto_screen_case(case: Case) -> None:
+    image = load_image(case)
+
+    assert has_auto_key(image) is True, f"shape={auto_shape_score(image):.3f}"
+
+
+def test_auto_key_detector_keeps_the_box_with_none_content_when_obscured() -> None:
+    obscured = next(case for case in cases() if case.id == "rec20261014-504")
+
+    found = AutoKeyDetector().detect(load_image(obscured))
+
+    assert len(found) == 1
+    assert found[0].element is ModelElement.AUTO_KEY
+    assert found[0].content is None
+    left, top, right, bottom = found[0].box
+    assert right > left and bottom > top
+
+
+@pytest.mark.parametrize("case", AUTO_ABSENT_CASES, ids=[case.id for case in AUTO_ABSENT_CASES])
+def test_auto_key_is_absent_on_screens_without_the_button(case: Case) -> None:
+    image = load_image(case)
+
+    assert has_auto_key(image) is False, f"shape={auto_shape_score(image):.3f}"
+    assert auto_mode(image) is None
+    assert AutoKeyDetector().detect(image) == ()
+
+
+def test_uneven_color_inside_the_pill_returns_none() -> None:
+    clean = next(case for case in cases() if case.id == "map20261026-51")
+    tinted = load_image(clean).copy()
+    patch = crop(tinted, AUTO_RECT)
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+    left_bg = np.zeros(gray.shape, bool)
+    left_bg[:, : gray.shape[1] // 2] = gray[:, : gray.shape[1] // 2] < 140
+    # Shift B and R with matching grayscale luminance (0.114*120 ~= 0.299*46) so Otsu IoU holds.
+    shifted = patch.astype(np.int16)
+    shifted[left_bg, 0] += 120
+    shifted[left_bg, 2] -= 46
+    patch[:] = np.clip(shifted, 0, 255).astype(np.uint8)
+
+    assert has_auto_key(tinted) is True
+    assert auto_interior_iou(tinted) >= AUTO_INTERIOR_IOU
+    assert auto_bg_color_std(tinted) > AUTO_BG_STD_MAX
+    assert auto_mode(tinted) is None
 
 
 @pytest.mark.parametrize("case", cases(), ids=[case.id for case in cases()])
-def test_dataset_labels_auto_exactly_on_auto_screens(case: Case) -> None:
-    on_auto_screen = case.screen in AUTO_SCREEN_VALUES
-
-    assert (case.auto is not None) == on_auto_screen, (
-        f"dataset error: screen {case.screen} has auto {case.auto}"
-        f" but AUTO_SCREENS {'holds' if on_auto_screen else 'does not hold'} it"
-    )
+def test_dataset_labels_auto_only_on_auto_screens(case: Case) -> None:
+    if case.auto is not None:
+        assert case.screen in AUTO_SCREEN_VALUES, (
+            f"dataset error: screen {case.screen} has auto {case.auto}"
+            " but AUTO_SCREENS does not hold it"
+        )
 
 
 SCREEN_CASES = [case for case in cases() if case.screen in SCREEN_VALUES]
@@ -54,9 +128,8 @@ SCREEN_CASES = [case for case in cases() if case.screen in SCREEN_VALUES]
 @pytest.mark.parametrize("case", SCREEN_CASES, ids=[case.id for case in SCREEN_CASES])
 def test_sets_the_labeled_auto_mode_on_the_inner_screen(case: Case) -> None:
     screen = Screen(case.screen)
-    assert (case.auto is not None) == (screen in AUTO_SCREENS), (
-        f"dataset error: screen {case.screen} has auto {case.auto}"
-    )
+    if case.auto is not None:
+        assert screen in AUTO_SCREENS, f"dataset error: screen {case.screen} has auto {case.auto}"
     inner = _FakeInner(Situation(case.index, screen))
 
     situation = AutoCueInterpreter(inner).interpret(_frame(case), frozenset())
