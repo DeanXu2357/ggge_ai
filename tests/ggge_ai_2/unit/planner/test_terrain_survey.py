@@ -345,8 +345,10 @@ def test_a_cell_beside_a_hidden_cell_of_the_map_gets_no_try(
 
 
 def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
-    # The target (3, 2) is below the middle row of the view, so a move toward it goes down.
+    # The target (3, 2) is below the middle row of the view, so a move toward it goes down. The
+    # HUD hides the box of each view cell, so no move puts the target where its box fits.
     start = without(reading(), (3, 1))
+    start = replace(start, hidden_boxes=frozenset(start.cells))
     plan = survey({(3, 2)})
     senses = [sensed(1, start)]
     swipes: list[SwipeMap] = []
@@ -405,6 +407,19 @@ def test_a_target_whose_box_does_not_fit_moves_to_the_nearest_cell_where_it_fits
 
     (swipe,) = swipes_until(survey({(2, 1)}), start, 1)
 
+    assert swipe.end[0] - swipe.start[0] == CELL_PIXELS
+    assert swipe.end[1] == swipe.start[1]
+
+
+def test_a_readable_target_moves_to_where_its_box_fits_before_it_moves_toward_the_middle() -> None:
+    # The target (3, 2) is right of and below the middle (2, 1), so a move toward it moves the
+    # camera right and down. The cell above left of it is hidden, so its box does not fit. The
+    # box fits one cell right, on (4, 2).
+    start = without(reading(), (2, 1))
+
+    (swipe,) = swipes_until(survey({(3, 2)}), start, 1)
+
+    # The finger moves right one cell, so the camera moves left and the target shows at (4, 2).
     assert swipe.end[0] - swipe.start[0] == CELL_PIXELS
     assert swipe.end[1] == swipe.start[1]
 

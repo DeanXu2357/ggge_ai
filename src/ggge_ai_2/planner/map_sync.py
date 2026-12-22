@@ -647,16 +647,16 @@ class MapSyncPlanner:
             )
             return Wait() if move is None else self._travel(latest, move, frame_seq)
         in_view = in_view_range(judgment.current, target)
-        if terrain.move_up_first(target, judgment.current):
+        # The HUD can hide a target in the view, or the cells that its box needs. A move toward
+        # the target can leave it or its box under the HUD, and a move toward a target in the
+        # middle is no move.
+        place = terrain.move_to_box_place(latest, shift, target) if in_view else None
+        if place is not None:
+            move = place
+        elif terrain.move_up_first(target, judgment.current):
             move = (0, -1)
         else:
-            # The HUD can hide a target in the view. When the map edge is in view, the area of
-            # the enemy panel can cover the middle of the view. A move toward a hidden target can
-            # leave it under the HUD, and a move toward a target in the middle is no move.
-            toward = move_toward(judgment.current, [target])
-            place = terrain.move_to_box_place(latest, shift, target) if in_view else None
-            first, then = (place, toward) if target not in judgment.current else (toward, place)
-            move = first or then or (self.rng.choice((-2, 2)), 0)
+            move = move_toward(judgment.current, [target]) or (self.rng.choice((-2, 2)), 0)
         travel = self._travel(latest, move, frame_seq, target)
         if not isinstance(travel, TapEmpty) and in_view:
             terrain.approached(target)
