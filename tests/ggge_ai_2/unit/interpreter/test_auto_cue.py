@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -39,6 +40,10 @@ AUTO_ABSENT_SCREENS = (
 AUTO_ABSENT_CASES = [
     next(case for case in cases() if case.screen == screen) for screen in AUTO_ABSENT_SCREENS
 ]
+
+BRIGHT_MAP = (
+    Path(__file__).resolve().parents[3] / "fixtures/decoded/auto_key_bright_map_x1700_y0.png"
+)
 
 
 @dataclass
@@ -128,6 +133,17 @@ def test_reads_manual_when_the_map_shows_through_the_pill() -> None:
     assert auto_interior_iou(over_map) >= AUTO_INTERIOR_IOU
     assert auto_bg_color_std(over_map) > AUTO_BG_STD_MAX
     assert auto_mode(over_map) is AutoMode.MANUAL
+
+
+def test_reads_manual_when_a_bright_part_of_the_map_is_behind_the_letters() -> None:
+    # Run 20261224-031623, frame 271765: the automatic threshold takes the map for letters.
+    corner = cv2.imread(str(BRIGHT_MAP))
+    assert corner is not None
+    image = np.zeros((1080, 2340, 3), np.uint8)
+    image[0 : corner.shape[0], 1700 : 1700 + corner.shape[1]] = corner
+
+    assert auto_interior_iou(image) < AUTO_INTERIOR_IOU
+    assert auto_mode(image) is AutoMode.MANUAL
 
 
 @pytest.mark.parametrize("case", cases(), ids=[case.id for case in cases()])

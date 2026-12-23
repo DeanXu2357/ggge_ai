@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -22,6 +23,10 @@ AUTO_RED_THRESHOLD = 0.4
 # the labeled frames, the manual mode has no blue and no red, a lit key has a share of at least
 # 0.26, and the blue tap effect of rec20261014-504 has 0.39.
 AUTO_NO_COLOR = 0.05
+# A bright part of the map behind the pill moves the Otsu threshold under its brightness. The
+# letters of the manual mode are at least 243, and the brightest map behind the pill is 138
+# (labeled frames and run 20261224-031623).
+MANUAL_LETTERS = 165
 # Pill interior inside AUTO_RECT (70x159), excluding the outer rim and corners.
 PILL_CENTER = (79.5, 36.0)
 PILL_HALF_STRAIGHT = 46.0
@@ -50,6 +55,10 @@ def _background_mask() -> np.ndarray:
     kernel = np.ones((BG_DILATE_SIZE, BG_DILATE_SIZE), np.uint8)
     dilated = cv2.dilate(letters.astype(np.uint8), kernel) > 0
     return np.asarray(pill & ~dilated, dtype=bool)
+
+
+def _white_interior(gray: np.ndarray, pill: np.ndarray) -> np.ndarray:
+    return np.asarray((gray > MANUAL_LETTERS) & pill, dtype=bool)
 
 
 def _otsu_interior(gray: np.ndarray, pill: np.ndarray) -> np.ndarray:
@@ -85,7 +94,11 @@ def _locate_shape(image: np.ndarray) -> tuple[float, tuple[int, int], np.ndarray
     return float(best / nonzero), (int(loc[0]), int(loc[1])), padded
 
 
-def _align_interior(padded: np.ndarray, loc: tuple[int, int]) -> tuple[float, np.ndarray]:
+def _align_interior(
+    padded: np.ndarray,
+    loc: tuple[int, int],
+    interior: Callable[[np.ndarray, np.ndarray], np.ndarray] = _otsu_interior,
+) -> tuple[float, np.ndarray]:
     letters = _interior_template()
     height, width = letters.shape[:2]
     pill = _pill_mask(height, width)
@@ -100,7 +113,7 @@ def _align_interior(padded: np.ndarray, loc: tuple[int, int]) -> tuple[float, np
             ny, nx = ly + dy, lx + dx
             if ny < 0 or nx < 0 or ny + height > pad_h or nx + width > pad_w:
                 continue
-            bw = _otsu_interior(gray_pad[ny : ny + height, nx : nx + width], pill)
+            bw = interior(gray_pad[ny : ny + height, nx : nx + width], pill)
             union = int(np.count_nonzero(bw | letters))
             iou = float(np.count_nonzero(bw & letters) / union) if union else 0.0
             if iou > best_iou:
@@ -163,13 +176,22 @@ def auto_red_fraction(image: np.ndarray) -> float:
     return _red_fraction(aligned)
 
 
+def _manual_over_bright_map(padded: np.ndarray, loc: tuple[int, int]) -> AutoMode | None:
+    iou, aligned = _align_interior(padded, loc, _white_interior)
+    if iou < AUTO_INTERIOR_IOU:
+        return None
+    if max(_blue_fraction(aligned), _red_fraction(aligned)) > AUTO_NO_COLOR:
+        return None
+    return AutoMode.MANUAL
+
+
 def detect_auto_key(image: np.ndarray) -> tuple[bool, AutoMode | None]:
     score, loc, padded = _locate_shape(image)
     if score < AUTO_SHAPE_SCORE:
         return False, None
     iou, aligned = _align_interior(padded, loc)
     if iou < AUTO_INTERIOR_IOU:
-        return True, None
+        return True, _manual_over_bright_map(padded, loc)
     blue, red = _blue_fraction(aligned), _red_fraction(aligned)
     if _bg_color_std(aligned) > AUTO_BG_STD_MAX and max(blue, red) > AUTO_NO_COLOR:
         return True, None
