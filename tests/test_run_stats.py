@@ -88,6 +88,7 @@ START = 1_800_000_000.0
 HAIKU = "claude-haiku-5-5"
 SPAN_IDS = itertools.count(1)
 
+SAMPLE_HEAD = "| group | runs of a known version | samples | wrong records | other environment |"
 PROBE = """-- contains: {commits}
 -- needs: plan output.step
 select run,
@@ -790,6 +791,8 @@ def test_the_report_tells_when_no_run_has_the_change(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
+    assert "| without the change | 1 | 0 | 0 | 1 |" in lines
+    assert "| with the change | 0 | 0 | 0 | 0 |" in lines
     assert "No sample has the change." in lines
 
 
@@ -908,6 +911,45 @@ def test_a_change_that_never_triggered_has_no_confidence(
     assert f"- confidence that the failure is fixed: {reason}" in lines
     assert f"- confidence that the failure rate is lower: {reason}" in lines
     assert f"- failure rate with the change: {reason}" in lines
+
+
+def test_the_report_tells_why_a_group_has_no_samples(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    runs = tmp_path / "runs"
+    write_run(runs, "20261201-000000", old, traced=False)
+    write_run(runs, "20261201-010000", old, game="2.8.1")
+    write_run(runs, "20261201-020000", old, game="2.8.1")
+    write_run(runs, "20261202-000000", new, probe(5.0, False))
+    write_run(runs, "20261202-010000", f"{new}-dirty")
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert SAMPLE_HEAD in lines
+    assert "| without the change | 3 | 0 | 1 | 2 |" in lines
+    assert "| with the change | 1 | 1 | 0 | 0 |" in lines
+    assert lines.index(SAMPLE_HEAD) < lines.index("## game 2.9.0, service, s1, phone")
+    reason = "unknown, no sample without the change"
+    assert f"- confidence that the failure is fixed: {reason}" in lines
+    assert f"- confidence that the failure rate is lower: {reason}" in lines
+
+
+def test_an_empty_value_for_each_old_sample_is_not_a_group_without_samples(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    write_run(tmp_path / "runs", "20261201-000000", old)
+    write_run(tmp_path / "runs", "20261202-000000", new)
+    metric = (
+        f"-- contains: {new}\n-- needs: stage\n"
+        "select run, true as triggered, if(has_change, false, null) as failed from runs"
+    )
+
+    lines = report(tmp_path, capsys, metric)
+
+    reason = "unknown, the metric gives no value for a sample without the change"
+    assert f"- confidence that the failure is fixed: {reason}" in lines
 
 
 def test_a_change_without_a_baseline_has_no_confidence(
@@ -1114,10 +1156,7 @@ def test_a_metric_that_the_old_runs_did_not_record_has_no_confidence(
     lines = report(tmp_path, capsys, metric)
 
     assert "| triggered | - | 1 |" in lines
-    assert (
-        "- confidence that the failure is fixed: unknown, no run without the change records the metric"
-        in lines
-    )
+    assert "- confidence that the failure is fixed: unknown, no sample without the change" in lines
     assert (
         "- without the change, no field `plan input.newest.camera_room`: 20261201-000000" in lines
     )

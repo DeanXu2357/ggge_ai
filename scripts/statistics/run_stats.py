@@ -605,11 +605,12 @@ def probability(value: float) -> str:
 
 def confidence(con: duckdb.DuckDBPyConnection, where: str, environment: Sequence[str]) -> list[str]:
     """Give the lines that tell if the failure is fixed, and if it is less frequent."""
-    *counts, recorded_without, recorded_with, stopped_without, stopped_with = con.execute(
+    *counts, recorded_without, recorded_with, samples, stopped_without, stopped_with = con.execute(
         "select count(*) filter (failed and not has_change),"
         " count(*) filter (triggered and not has_change),"
         " count(*) filter (failed and has_change), count(*) filter (triggered and has_change),"
         " count(triggered) filter (not has_change), count(triggered) filter (has_change),"
+        " count(*) filter (not has_change),"
         " count(*) filter (triggered and not failed and not completed and not has_change),"
         " count(*) filter (triggered and not failed and not completed and has_change)"
         f" from results where {where}",
@@ -622,12 +623,14 @@ def confidence(con: duckdb.DuckDBPyConnection, where: str, environment: Sequence
 
     unknown = None
     if recorded_with == 0:
-        unknown = "unknown, no run with the change records the metric"
+        unknown = "unknown, the metric gives no value for a sample with the change"
     elif counts[3] == 0:
         unknown = "unknown, the target never triggered"
     limit = unknown or f"at most {calculate('rate_limit', *counts[2:]):.1%} (95% limit)"
-    if recorded_without == 0:
-        unknown = unknown or "unknown, no run without the change records the metric"
+    if samples == 0:
+        unknown = unknown or "unknown, no sample without the change"
+    elif recorded_without == 0:
+        unknown = unknown or "unknown, the metric gives no value for a sample without the change"
     elif counts[1] == 0:
         unknown = unknown or "unknown, no run without the change triggered"
     elif counts[0] == 0:
@@ -798,6 +801,20 @@ def clean_runs(root: Path) -> tuple[list[Run], dict[Run, str]]:
     return [run for run in runs if run not in reasons], reasons
 
 
+def sample_table(
+    groups: Mapping[Run, bool], samples: Sequence[Run], wrong: Mapping[str, str]
+) -> list[str]:
+    """Tell how many runs of each group are samples, and why the others are not."""
+    rows: list[tuple[str | int, ...]] = []
+    for group, has in {"without the change": False, "with the change": True}.items():
+        runs = [run for run in groups if groups[run] is has]
+        kept = sum(run in samples for run in runs)
+        lacking = sum(run.name in wrong for run in runs)
+        rows.append((group, len(runs), kept, lacking, len(runs) - kept - lacking))
+    header = ("group", "runs of a known version", "samples", "wrong records", "other environment")
+    return table(header, rows)
+
+
 def report(root: Path, metric: Metric) -> list[str]:
     runs, reasons = clean_runs(root)
     held = versions_with(metric.commits, sorted({run.version for run in runs}))
@@ -817,6 +834,7 @@ def report(root: Path, metric: Metric) -> list[str]:
             elif run.environment not in environments:
                 reasons[run] = "no sample with the change in this environment"
         samples = [run for run in runs if run not in reasons]
+        lines += sample_table(groups, samples, wrong)
         if not samples:
             return [*lines, "No sample has the change.", "", *left_out(reasons)]
         keep_samples(con, samples)

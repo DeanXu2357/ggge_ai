@@ -7,13 +7,15 @@ It puts each run in one of two groups, the runs that contain the change and the
 runs without it, and compares the two groups. The output is Markdown, so you
 can paste it into the issue.
 
-Read the result in this order:
+Read the result in this order. The skill `change-confidence` in
+`.claude/skills/` has the steps, and tells what to do when one of them fails.
 
-1. The metric of the issue decides whether the change works.
-2. The base metrics show side effects. They do not prove that the change
+1. The table of the samples tells if the two groups can be compared.
+2. The metric of the issue decides whether the change works.
+3. The base metrics show side effects. They do not prove that the change
    works, because the runs also carry other commits. The table of the versions
    shows with which version a base metric moved.
-3. The content tells how far each run came and what it read. A run that
+4. The content tells how far each run came and what it read. A run that
    stopped shows the phase where it stopped.
 
 ## Read the confidence
@@ -120,8 +122,13 @@ that stopped before its result, and did not wait until then, has an empty
   definitions do this.
 - The query can read only the tables below. It cannot read a
   file.
-- When the log does not hold a fact that the metric needs, log the fact in the
-  same change.
+- When the log does not hold a fact that the metric needs, log the fact in its
+  own commit, before the change. Then do some runs of that version. Only these
+  runs can be the samples without the change, because no older run has the
+  record. When the change is already there, compare the old code and the new
+  code in a re-execution of a recorded run. Do not put a `?` after the name to
+  keep the older runs, because each of them can then count as a run without the
+  failure.
 
 | Table | One row for each | Columns |
 |---|---|---|
@@ -147,8 +154,18 @@ You do not select single runs. A run is a sample when it passes each step:
    occur in each run can be absent, when the code of the version writes it.
 3. A sample with the change has the same environment.
 
-`Runs left out` lists each other run with the reason, and tells for step 2 if
-the run has the change. Read this list before you use the result:
+The first table of the report counts the runs of each group that pass step 1,
+and tells how many of them are samples:
+
+| Column | Tells |
+|---|---|
+| `samples` | the runs that pass all steps |
+| `wrong records` | the runs that fail step 2 |
+| `other environment` | the runs that fail step 3 |
+
+`Runs left out` lists each run that is not a sample, with the reason, and
+tells for step 2 if the run has the change. Read this list before you use the
+result:
 
 - A run that stopped before its first gesture has no `act` record, so it is
   left out also. When there are many such runs with the change, the change can
