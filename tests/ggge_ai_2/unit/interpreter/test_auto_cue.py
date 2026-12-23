@@ -113,6 +113,23 @@ def test_uneven_color_inside_the_pill_returns_none() -> None:
     assert auto_mode(tinted) is None
 
 
+def test_reads_manual_when_the_map_shows_through_the_pill() -> None:
+    clean = next(case for case in cases() if case.id == "map20261026-51")
+    over_map = load_image(clean).copy()
+    patch = crop(over_map, AUTO_RECT)
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+    left_bg = np.zeros(gray.shape, bool)
+    left_bg[:, : gray.shape[1] // 2] = gray[:, : gray.shape[1] // 2] < 140
+    # The green ground of the stage 'gundam-hard-1' (run 20261224-014501, frame 11321).
+    shifted = patch.astype(np.int16)
+    shifted[left_bg] += np.array((10, 78, 45), np.int16)
+    patch[:] = np.clip(shifted, 0, 255).astype(np.uint8)
+
+    assert auto_interior_iou(over_map) >= AUTO_INTERIOR_IOU
+    assert auto_bg_color_std(over_map) > AUTO_BG_STD_MAX
+    assert auto_mode(over_map) is AutoMode.MANUAL
+
+
 @pytest.mark.parametrize("case", cases(), ids=[case.id for case in cases()])
 def test_dataset_labels_auto_only_on_auto_screens(case: Case) -> None:
     if case.auto is not None:

@@ -18,6 +18,10 @@ AUTO_INTERIOR_IOU = 0.8
 AUTO_BG_STD_MAX = 35.0
 AUTO_THRESHOLD = 0.2
 AUTO_RED_THRESHOLD = 0.4
+# The pill of the manual mode is translucent, so a bright map makes its background uneven. On
+# the labeled frames, the manual mode has no blue and no red, a lit key has a share of at least
+# 0.26, and the blue tap effect of rec20261014-504 has 0.39.
+AUTO_NO_COLOR = 0.05
 # Pill interior inside AUTO_RECT (70x159), excluding the outer rim and corners.
 PILL_CENTER = (79.5, 36.0)
 PILL_HALF_STRAIGHT = 46.0
@@ -164,11 +168,14 @@ def detect_auto_key(image: np.ndarray) -> tuple[bool, AutoMode | None]:
     if score < AUTO_SHAPE_SCORE:
         return False, None
     iou, aligned = _align_interior(padded, loc)
-    if iou < AUTO_INTERIOR_IOU or _bg_color_std(aligned) > AUTO_BG_STD_MAX:
+    if iou < AUTO_INTERIOR_IOU:
         return True, None
-    if _blue_fraction(aligned) >= AUTO_THRESHOLD:
+    blue, red = _blue_fraction(aligned), _red_fraction(aligned)
+    if _bg_color_std(aligned) > AUTO_BG_STD_MAX and max(blue, red) > AUTO_NO_COLOR:
+        return True, None
+    if blue >= AUTO_THRESHOLD:
         return True, AutoMode.FULL
-    if _red_fraction(aligned) >= AUTO_RED_THRESHOLD:
+    if red >= AUTO_RED_THRESHOLD:
         return True, AutoMode.SEMI
     return True, AutoMode.MANUAL
 
