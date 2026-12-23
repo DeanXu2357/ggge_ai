@@ -73,21 +73,39 @@ does not write them again, and each base metric has one algorithm.
 |---|---|---|
 | `runs` | one row for each run | version, has the change, game version, path to the phone, ended |
 | `events` | one row for each log record | the epoch time and the monotonic time are two columns; the full record and the map reading are JSON |
+| `spans` | one row for each span | the name, the seconds and the attributes |
 | `completed` | base metric | the log has a `survey result` record |
 | `run_minutes` | base metric | the time from the first to the last record |
 | `steps` | base metric | the count of `act` records |
 | `swipes` | base metric | the count of `act` records with a swipe |
-| `llm_text_calls`, `llm_screen_calls` | base metrics | the counts of `text read` and of `llm answer` |
+| `llm_text_calls`, `llm_screen_calls` | base metrics | the counts of `llm` spans, for each caller |
+| `llm_unusable` | base metric | the `llm` spans without a `text read` or `llm answer` record |
+| `llm_minutes`, `llm_*_median_s`, `llm_*_p95_s` | base metrics | the time of the `llm` spans, in total and for one call of each caller |
+| `llm_input_tokens`, `llm_cached_tokens`, `llm_output_tokens` | base metrics | the usage on the spans of the Anthropic SDK |
 | `cycles`, `cycle_median_s`, `cycle_p95_s` | base metrics | the count of cycles, and the time from one cycle to the next |
 | `p_works` | macro | the method of #140, on the runs where the target triggered |
 
 The response time of a gesture has no definition until #136 gives the data.
 No record and no span has it today, so it is not in `inputs/`.
 
-Result of the check on the 90 runs that ended and have a commit without
+The user asked for LLM metrics from new log records or from the LLM spans. The
+spans have all of it, so the agent logs nothing new:
+
+- In each of the 68 runs with an `llm` span, the count of these spans is the
+  count of usable and unusable answers in the log.
+- Each of the 55,292 calls has one `llm` span with one span of the SDK in it.
+  No call failed in these runs. A unit test shows that a failed call has a
+  span.
+- Each call of the runs from 20261220 on is in a `cycle` span, and no two
+  calls overlap. So the loop waits for each call.
+- A count without DuckDB gives the same LLM metrics for each run.
+
+Result of the check on the 91 runs that ended and have a commit without
 uncommitted changes:
 
-- Each of them has the records of all base metrics.
+- Each of them has the records of all base metrics except the LLM metrics.
+- 22 of them have no `spans.jsonl`, because they are from before the tracing.
+  Their LLM metrics are unknown.
 - 20261218-002807 has no plan records, so a metric that reads them is unknown
   for this run. Before the check it counted as a run that did not trigger.
 - `camera_room` is only in the log of c2d1d8d. 3aafe0f calculates the room from

@@ -9,8 +9,8 @@ usage:
 need, and which runs have them. The metric is one SQL query. docs/how-to/run-statistics.md
 tells how to write it. The directory of a file is its category:
 
-  inputs/      the records and the fields that a run must have
-  sources/     the tables that hold the run logs
+  inputs/      the records, the spans and the fields that a run must have
+  sources/     the tables that hold the run logs and the spans
   metrics/     the base metrics, one row for each run
   confidence/  the probability that a change works
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import importlib.util
 import json
 import os
 import re
@@ -38,9 +39,11 @@ from ggge_ai_2.agent.runmeta import META_FILE
 DEFINITIONS = Path(__file__).resolve().parent
 UNKNOWN = "unknown"
 COMMITS = re.compile(r"^--\s*commits:\s*(.+)$", re.MULTILINE)
-NEEDS = re.compile(r"^--\s*needs:(.*(?:\n--(?!\s*\w+:).*)*)", re.MULTILINE)
+NEEDS = re.compile(r"^--\s*(needs|spans):(.*(?:\n--(?!\s*\w+:).*)*)", re.MULTILINE)
 NEED = re.compile(r"([a-z][a-z0-9 ]*)(?:\.([A-Za-z_]\w*(?:\[\])?(?:\.[A-Za-z_]\w*(?:\[\])?)*))?")
+SPAN = re.compile(r"([a-z][\w.]*)\[([a-z][\w.]*)\]")
 SQL_BLOCK = re.compile(r"^```sql\s*\n(.*?)^```", re.MULTILINE | re.DOTALL)
+SPAN_FILE = "spans.jsonl"
 PRIORS = (0.5, 0.2)
 METRIC_COLUMNS = ("triggered", "failed")
 MISSING = {
@@ -65,34 +68,43 @@ class MetricError(Exception):
 
 @dataclass(frozen=True)
 class Need:
-    """One record of 'run.log', or one field of the record, that a calculation reads."""
+    """What a calculation reads: a record of 'run.log', a field of it, or a span attribute."""
 
     record: str
     path: str | None
+    span: bool = False
 
     def __str__(self) -> str:
+        if self.span:
+            return f"{self.record}[{self.path}]"
         return self.record if self.path is None else f"{self.record}.{self.path}"
 
     @property
     def names(self) -> tuple[str, ...]:
+        if self.span:
+            return self.record, self.path or ""
         fields = () if self.path is None else self.path.replace("[]", "").split(".")
         return self.record, *fields
 
 
 @dataclass(frozen=True)
 class Inputs:
-    """The records that the statistics read, from 'inputs/run_log.yaml'."""
+    """What the statistics read, from 'inputs/run_log.yaml' and 'inputs/spans.yaml'."""
 
     records: Mapping[str, Mapping[str, Any]]
+    spans: Mapping[str, Mapping[str, Any]]
+
+    def entry(self, need: Need) -> Mapping[str, Any]:
+        return (self.spans if need.span else self.records).get(need.record, {})
 
     def always(self, record: str) -> bool:
         return record in self.records and self.records[record]["when"] == "always"
 
     def type_of(self, need: Need) -> str | None:
-        return self.records.get(need.record, {}).get("fields", {}).get(need.path)
+        return self.entry(need).get("fields", {}).get(need.path)
 
     def option(self, need: Need) -> str | None:
-        return self.records.get(need.record, {}).get("option")
+        return self.entry(need).get("option")
 
     def describe(self, need: Need) -> str:
         kind = self.type_of(need)
@@ -137,17 +149,17 @@ class Run:
 
 
 def parse_needs(text: str) -> tuple[Need, ...]:
-    found = NEEDS.search(text)
-    if found is None:
-        return ()
     needs: list[Need] = []
-    for item in found[1].replace("\n--", " ").split(","):
-        if not (name := item.strip()):
-            continue
-        need = NEED.fullmatch(name)
-        if need is None:
-            raise MetricError(f"'{name}' in '-- needs:' is not a record or a field")
-        needs.append(Need(need[1], need[2]))
+    for line in NEEDS.finditer(text):
+        span = line[1] == "spans"
+        for item in line[2].replace("\n--", " ").split(","):
+            if not (name := item.strip()):
+                continue
+            need = (SPAN if span else NEED).fullmatch(name)
+            if need is None:
+                wanted = "a span with an attribute" if span else "a record or a field"
+                raise MetricError(f"'{name}' in '-- {line[1]}:' is not {wanted}")
+            needs.append(Need(need[1], need[2], span))
     return tuple(needs)
 
 
@@ -240,7 +252,11 @@ def load_definitions(con: duckdb.DuckDBPyConnection, category: str) -> list[str]
 
 
 def load_inputs() -> Inputs:
-    return Inputs(yaml.safe_load((DEFINITIONS / "inputs" / "run_log.yaml").read_text("utf-8")))
+    records, spans = (
+        yaml.safe_load((DEFINITIONS / "inputs" / name).read_text("utf-8"))
+        for name in ("run_log.yaml", "spans.yaml")
+    )
+    return Inputs(records, spans)
 
 
 def git_grep(options: Sequence[str], pattern: str, tree: Sequence[str] = ()) -> bool:
@@ -262,16 +278,80 @@ def code_names(name: str, version: str | None) -> bool:
     )
 
 
+@functools.cache
+def package_names(package: str, name: str) -> bool:
+    """Tell if the installed package holds the name as a string."""
+    spec = importlib.util.find_spec(package)
+    if spec is None or not spec.submodule_search_locations:
+        return False
+    done = subprocess.run(
+        ["grep", "-rqF", "--include=*.py", f'"{name}"', *spec.submodule_search_locations]
+    )
+    return done.returncode == 0
+
+
 def not_in_code(need: Need, version: str | None) -> list[str]:
     # The name of a cycle record is not in its message.
     names = need.names[1:] if need.record == "cycle" else need.names
     return [name for name in names if not code_names(name, version)]
 
 
+def not_in_current_code(need: Need, inputs: Inputs) -> list[str]:
+    package = inputs.entry(need).get("package")
+    if package is None:
+        return not_in_code(need, None)
+    return [name for name in need.names if not package_names(package, name)]
+
+
+def span_file_gap(run: Run) -> str | None:
+    """Give the reason when the run has no whole span file."""
+    file = run.log.with_name(SPAN_FILE)
+    if not file.exists():
+        return f"no `{SPAN_FILE}`"
+    with file.open("rb") as spans:
+        size = spans.seek(0, os.SEEK_END)
+        spans.seek(max(size - 1, 0))
+        # The exporter ends each line, so a file without that was cut during a write.
+        return None if spans.read(1) == b"\n" else f"the last line of `{SPAN_FILE}` is cut"
+
+
+def find_span_gaps(
+    con: duckdb.DuckDBPyConnection, need: Need, inputs: Inputs, runs: Iterable[Run]
+) -> dict[str, str]:
+    """Give the reason for each run that did not record the span attribute."""
+    entry = inputs.entry(need)
+    outer = entry.get("inside", need.record)
+    value = "attributes[$path]"
+    if inputs.type_of(need) == "number":
+        value = f"try_cast({value} as double)"
+    found = {
+        run: counts
+        for run, *counts in con.execute(
+            "select run, count(*) filter (name = $outer), count(*) filter (name = $name),"
+            f" count(*) filter (name = $name and {value} is not null) from spans group by run",
+            {"outer": outer, "name": need.record, "path": need.path},
+        ).fetchall()
+    }
+    gaps: dict[str, str] = {}
+    for run in runs:
+        calls, spans, recorded = found.get(run.name, (0, 0, 0))
+        if reason := span_file_gap(run):
+            gaps[run.name] = reason
+        elif spans < calls:
+            gaps[run.name] = f"a span `{outer}` without a span `{need.record}`"
+        elif spans and not recorded:
+            gaps[run.name] = f"no attribute {inputs.describe(need)}"
+        elif not spans and "package" not in entry and (absent := not_in_code(need, run.version)):
+            gaps[run.name] = f"the code does not write `{absent[0]}`"
+    return gaps
+
+
 def find_gaps(
     con: duckdb.DuckDBPyConnection, need: Need, inputs: Inputs, runs: Iterable[Run]
 ) -> dict[str, str]:
     """Give the reason for each run that did not record the need."""
+    if need.span:
+        return find_span_gaps(con, need, inputs, runs)
     types = JSON_TYPES.get(inputs.type_of(need) or "")
     path = None if need.path is None else f"$.{need.path.replace('[]', '[*]')}"
     if path is None:
@@ -340,6 +420,8 @@ def not_recorded(gaps: Mapping[Output, Mapping[str, Sequence[str]]]) -> list[str
 def load_runs(con: duckdb.DuckDBPyConnection, runs: Mapping[Run, bool | None]) -> None:
     logs = [str(run.log) for run in runs] or [os.devnull]
     con.execute("set variable logs = ?", [logs])
+    spans = [str(run.log.with_name(SPAN_FILE)) for run in runs if span_file_gap(run) is None]
+    con.execute("set variable span_files = ?", [spans or [os.devnull]])
     load_definitions(con, "sources")
     con.execute(
         "create table runs (run varchar, version varchar, has_change boolean,"
@@ -431,7 +513,7 @@ def summaries(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
         elif kind == "DOUBLE":
             found[name] = f"format('{{:.2f}}', median({name}) filter (completed))"
         elif name != "run":
-            found[name] = f"format('{{:g}}', median({name}) filter (completed))"
+            found[name] = f"format('{{:.10g}}', median({name}) filter (completed))"
     return found | {
         "triggered": "count(*) filter (triggered)::varchar",
         "failed": "count(*) filter (failed)::varchar",
@@ -601,7 +683,9 @@ def check(root: Path, metric: Metric | None) -> tuple[list[str], bool]:
         for output in outputs
         if (
             absent := list(
-                dict.fromkeys(name for need in output.needs for name in not_in_code(need, None))
+                dict.fromkeys(
+                    name for need in output.needs for name in not_in_current_code(need, inputs)
+                )
             )
         )
     ]

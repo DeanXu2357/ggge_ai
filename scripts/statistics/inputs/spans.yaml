@@ -1,0 +1,26 @@
+# The spans of 'spans.jsonl' that the statistics read. A span has a name and attributes.
+#
+# A run without 'spans.jsonl', or with a cut last line, did not record its spans. In each
+# other run, no 'llm' span means that the run made no LLM call, and the count is then 0. This
+# holds only when the code of the version writes the span.
+#
+# package: The Python package that writes the span. Without it, the code of this repository
+#          writes the span. '--check' looks for the names in the installed package.
+# inside:  Each span of this name holds one such span. A run where one of them holds none did
+#          not record it.
+#
+# Each file in 'metrics/' names what it reads in a line '-- spans:'.
+
+llm:
+  meaning: One LLM call. The loop waits for the answer. A failed call has a span also.
+  fields:
+    llm.caller: string # 'text_reader' or 'interpreter'
+
+anthropic.messages.create:
+  package: anthropic
+  inside: llm
+  meaning: The request of the call to the Claude API. A local model has no such span.
+  fields:
+    gen_ai.usage.input_tokens: number # all input tokens, also those from the cache
+    gen_ai.usage.cache_read.input_tokens: number
+    gen_ai.usage.output_tokens: number

@@ -37,12 +37,15 @@ after the first run of a version, and read the row of this version.
 The needs are in `scripts/statistics/inputs/`:
 
 - `run_log.yaml` has the records of `run.log`, with the type of each field.
+- `spans.yaml` has the spans of `spans.jsonl`, with the type of each
+  attribute. The Anthropic SDK writes some of them, so the check looks for
+  these names in the installed package. Do the check after an SDK upgrade.
 - `identity.yaml` has the fields that tell the version and the environment of
   a run, and what occurs when a field is missing.
 
-No calculation reads `spans.jsonl`. The `trace_id` of a record links it to its
-spans, so you can find the place of a failure. A run from before
-20261218-160101 has no `trace_id`.
+The `trace_id` of a record links it to its spans, so you can find the place of
+a failure. A run from before 20261218-160101 has no `trace_id` and no spans, so
+it has no LLM metrics.
 
 An output that a run did not record shows as `-`, and is not a zero. Such a
 run is not in the counts of `triggered` and `failed`, and thus not in the
@@ -77,6 +80,8 @@ This example is for a change after which the map sync does not wait.
 - `-- needs:` names each record or field that the query reads from JSON, for
   example `act, plan input.newest.borders`. A name is a record, or a record
   and the path of a field. The needs of `base_metrics` need no line.
+- `-- spans:` names each span and attribute that the query reads, for example
+  `llm[llm.caller]`. A metric needs one of the two lines, or both.
 - Do not calculate a rate, a count or a confidence in the query. The shared
   definitions do this.
 - The query can read only the tables below. It cannot read a
@@ -90,8 +95,29 @@ This example is for a change after which the map sync does not wait.
 | `base_metrics` | run | `run` and each base metric |
 | `events` | log record | `run`, `event`, `logged_at`, `cycle_at`, `step`, `gesture`, `trace_id`, `record` |
 
+| `spans` | span | `run`, `name`, `trace_id`, `span_id`, `parent_id`, `seconds`, `attributes` |
+
 `record` is the full log record as JSON. A `plan input` record is there
-without `belief` and `readings`.
+without `belief` and `readings`. `attributes` is a map of text, so convert a
+number: `attributes['gen_ai.usage.input_tokens']::bigint`.
+
+## Read the LLM metrics
+
+The LLM metrics come from the spans. The log has a record only for a usable
+answer, and has no time for a call of the interpreter.
+
+| Metric | Tells |
+|---|---|
+| `llm_text_calls`, `llm_screen_calls` | the calls of the text reader and of the screen interpreter, also the failed calls |
+| `llm_unusable` | the calls that gave no usable answer: a failed call, or an answer that the code refused |
+| `llm_minutes` | the total time of the calls. The loop waits for each call, so this time is a part of `run_minutes` |
+| `llm_text_median_s`, `llm_text_p95_s`, `llm_screen_median_s`, `llm_screen_p95_s` | the time of one call. It includes the retries of the SDK |
+| `llm_input_tokens` | all input tokens, also those from the cache |
+| `llm_cached_tokens` | the part of `llm_input_tokens` that came from the cache |
+| `llm_output_tokens` | the output tokens |
+
+A run where a local model answered some calls has no tokens, because only the
+Anthropic SDK records them.
 
 ## Run the script
 
@@ -120,8 +146,8 @@ Each calculation is in one SQL file. The directory is its category:
 
 | Directory in `scripts/statistics/` | Holds |
 |---|---|
-| `inputs/` | the records and the fields that a run must have |
-| `sources/` | the tables that hold the run logs |
+| `inputs/` | the records, the spans and the fields that a run must have |
+| `sources/` | the tables that hold the run logs and the spans |
 | `metrics/` | the base metrics |
 | `confidence/` | the probability that a change works |
 
@@ -130,9 +156,10 @@ the name of the file, with the column `run` and one row for each run. The
 script then shows each other column: the share of the runs for a boolean, and
 the median of the complete runs for a number.
 
-The first line of the file is `-- needs:`, with each record or field that it
-reads. Add a new name to `inputs/run_log.yaml` also. A test fails when the
-needs and the inputs are different.
+The file starts with `-- needs:`, with each record or field that it reads, or
+with `-- spans:`, with each span and attribute. Add a new name to
+`inputs/run_log.yaml` or `inputs/spans.yaml` also. A test fails when the needs
+and the inputs are different.
 
 The line `statistics:` of the output is the commit of these files. Two results
 with a different commit can use different calculations.

@@ -11,7 +11,8 @@
 # Each file in 'metrics/' names what it reads in a line '-- needs:'.
 # 'run_stats.py --check' compares these needs with the runs and with the code.
 #
-# No calculation reads 'spans.jsonl'. 'trace_id' of a log record links it to its spans.
+# 'spans.yaml' has the spans that the statistics read. 'trace_id' of a log record links it to
+# its spans.
 
 stage:
   when: always
