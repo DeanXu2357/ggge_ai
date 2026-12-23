@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from ggge_ai_2.belief.contract import CellPlace, CellReading, MapReading
-from ggge_ai_2.planner.map_moves import (
+from ggge_ai_2.agent.map_swipe import (
     CELL_PIXELS,
     MIN_SWIPE_PIXELS,
     SWIPE_AREA,
     SWIPE_CENTRE,
+    camera_swipe,
     swipe_map,
 )
 
@@ -110,3 +111,17 @@ def test_empty_places_falls_back_to_centre_and_preserves_direction() -> None:
     assert swipe.start == SWIPE_CENTRE
     assert swipe.end[1] == SWIPE_AREA.top
     assert swipe.end[0] - swipe.start[0] == swipe.end[1] - swipe.start[1]
+
+
+def test_a_camera_move_drags_the_map_the_other_way_by_whole_cells() -> None:
+    # The camera moves one column right and one row up, so the finger moves left and down.
+    reading = reading_with(empty=(SWIPE_CENTRE,))
+
+    swipe = camera_swipe(reading, (1, -1))
+
+    assert swipe is not None
+    assert swipe.start == SWIPE_CENTRE
+    assert (swipe.end[0] - swipe.start[0], swipe.end[1] - swipe.start[1]) == (
+        -CELL_PIXELS,
+        CELL_PIXELS,
+    )

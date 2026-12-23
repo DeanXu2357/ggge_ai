@@ -9,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from random import Random
 
+from ggge_ai_2.agent.camera_room import ScreenCameraRoom
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPlan,
@@ -241,7 +242,13 @@ class StagePlanController:
             current = belief.current_still
             start = 0 if current is None else current.frame_seq
             sync = setup.map_sync(
-                setup.stage, start, setup.geometry, self.uisim, self.search, setup.rng
+                setup.stage,
+                start,
+                setup.geometry,
+                self.uisim,
+                self.search,
+                setup.rng,
+                ScreenCameraRoom(self.screen),
             )
             return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
         return entry, None

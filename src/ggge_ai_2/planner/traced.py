@@ -11,6 +11,7 @@ from ggge_ai_2.belief.contract import UnitPanel
 from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
+from ggge_ai_2.planner.map_moves import CameraRoom
 from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncFactory, MapSyncPhase
 from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
@@ -96,6 +97,7 @@ class TracedMapSyncFactory:
         uisim: UiSim,
         search: UiSearch,
         rng: Random,
+        camera_room: CameraRoom,
         /,
     ) -> MapSync:
-        return TracedMapSync(self.inner(stage, start, geometry, uisim, search, rng))
+        return TracedMapSync(self.inner(stage, start, geometry, uisim, search, rng, camera_room))

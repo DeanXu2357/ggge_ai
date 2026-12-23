@@ -28,6 +28,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from ggge_ai_2.agent.camera_room import ScreenCameraRoom
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
@@ -197,6 +198,7 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
             replay.uisim,
             BfsUiSearch(replay.uisim),
             Random(replay.seed),
+            ScreenCameraRoom(SCREEN),
         )
         replay.plan = MapSyncPlan(planner, replay.uisim, SCREEN)
     belief = Belief(

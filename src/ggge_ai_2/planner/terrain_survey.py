@@ -8,6 +8,7 @@ from typing import ClassVar
 
 from ggge_ai_2.belief.contract import (
     CellReading,
+    Edge,
     MapReading,
     Terrain,
     UnitDetailReading,
@@ -28,6 +29,12 @@ def unit_frames(details: Mapping[MapCell, Sequence[UnitDetailReading]]) -> dict[
             if panel is not None and panel.current is not None:
                 found[anchor] = panel.current
     return found
+
+
+def _within_room(room: Mapping[Edge, int], move: Move) -> bool:
+    x, y = move
+    toward = ((Edge.RIGHT, x), (Edge.LEFT, -x), (Edge.BOTTOM, y), (Edge.TOP, -y))
+    return all(cells <= room.get(edge, cells) for edge, cells in toward)
 
 
 @dataclass
@@ -128,10 +135,13 @@ class TerrainSurvey:
             and not self._approaches[target]
         )
 
-    def move_to_box_place(self, latest: MapReading, shift: Move, target: MapCell) -> Move | None:
+    def move_to_box_place(
+        self, latest: MapReading, shift: Move, target: MapCell, room: Mapping[Edge, int]
+    ) -> Move | None:
         """Return the camera move that puts 'target' on the nearest other view cell where this
         frame can show its box, or None when no view cell can. The move does not go back to a
-        camera place where a tap on the target failed.
+        camera place where a tap on the target failed, and does not go toward a border farther
+        than its 'room'.
 
         The HUD stays still on the screen when the camera moves, so a view cell that can show a
         box in this frame can show the box of the target after the move.
@@ -143,6 +153,7 @@ class TerrainSurvey:
             after = (shift[0] + move[0], shift[1] + move[1])
             if (
                 move != (0, 0)
+                and _within_room(room, move)
                 and self._tried_at.get(target) != after
                 and self._box_fits(latest, cell, after)
             ):

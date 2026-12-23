@@ -24,7 +24,7 @@ from ggge_ai_2.belief.contract import (
     UnitPanel,
     UnitReading,
 )
-from ggge_ai_2.planner.map_moves import SwipeMap
+from ggge_ai_2.planner.map_moves import MoveCamera
 from ggge_ai_2.planner.map_sync import MapSyncAction
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -111,7 +111,6 @@ def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> M
     return board(4, 3, units, frozenset(Edge), enemy_panel=enemy_panel)
 
 
-def swipe_of(action: MapSyncAction) -> tuple[int, int]:
-    assert isinstance(action, SwipeMap), action
-    (start_x, start_y), (end_x, end_y) = action.start, action.end
-    return end_x - start_x, end_y - start_y
+def move_of(action: MapSyncAction) -> tuple[float, float]:
+    assert isinstance(action, MoveCamera), action
+    return action.move

@@ -14,7 +14,7 @@ from ggge_ai_2.mapgeom.contract import (
     MapUnit,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapEmpty, TapEnemy, UiAction, Wait
+from ggge_ai_2.planner.map_moves import Move, MoveCamera, TapEmpty, TapEnemy, UiAction, Wait
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import Unreachable
@@ -29,7 +29,7 @@ from tests.ggge_ai_2.unit.planner.survey_scenes import (
     history,
     on,
     panel,
-    swipe_of,
+    move_of,
     unit,
 )
 
@@ -45,6 +45,7 @@ def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
         BATTLE_SIM,
         BfsUiSearch(BATTLE_SIM),
         rng or Random(0),
+        lambda latest: {},
     )
 
 
@@ -233,9 +234,9 @@ def test_after_the_tap_for_the_mark_the_planner_swipes_without_waiting_for_the_m
 
     action = run.see(board(10, 6, ANCHORS, SIDES))
 
-    drag_x, drag_y = swipe_of(action)
-    assert drag_x < 0
-    assert drag_y == 0
+    move_x, move_y = move_of(action)
+    assert move_x > 0
+    assert move_y == 0
 
 
 def test_with_a_live_mark_that_stays_in_view_the_planner_swipes_without_a_new_tap():
@@ -247,7 +248,7 @@ def test_with_a_live_mark_that_stays_in_view_the_planner_swipes_without_a_new_ta
 
     action = run.see(marked)
 
-    assert isinstance(action, SwipeMap)
+    assert isinstance(action, MoveCamera)
 
 
 def test_a_live_mark_that_one_more_cell_of_the_move_takes_out_of_view_gets_a_new_mark():
@@ -312,7 +313,7 @@ def to_the_candidate(run: Run) -> tuple[int, int]:
     in the new frame."""
     tap = run.see(sparse(0))
     assert isinstance(tap, TapEmpty)
-    assert isinstance(run.see(sparse(0, tap.cell)), SwipeMap)
+    assert isinstance(run.see(sparse(0, tap.cell)), MoveCamera)
     moved = (tap.cell[0] - 2, tap.cell[1])
     assert run.see(sparse(2, moved)) == TapEnemy((8, 4))
     return moved
@@ -334,7 +335,7 @@ def test_a_new_mark_of_a_camera_place_joins_the_frame_after_the_next_swipe():
     to_the_candidate(run)
     tap = run.see(sparse(2, locked=True))
     assert isinstance(tap, TapEmpty)
-    assert isinstance(run.see(sparse(2, tap.cell)), SwipeMap)
+    assert isinstance(run.see(sparse(2, tap.cell)), MoveCamera)
 
     run.see(sparse(4, (tap.cell[0] - 2, tap.cell[1])))
 
@@ -353,16 +354,16 @@ def test_after_three_exploration_actions_without_new_data_the_planner_moves_to_a
     run = Run(planner(rng=PickDown()))
     # The top and the bottom stay open; the camera does not move.
     stuck = board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.RIGHT}))
-    drags = [
-        swipe_of(action)
+    moves = [
+        move_of(action)
         for action in (run.see(stuck) for _ in range(8))
-        if isinstance(action, SwipeMap)
+        if isinstance(action, MoveCamera)
     ]
 
-    assert drags[0][1] > 0
-    assert any(drag_y < 0 for _, drag_y in drags)
+    assert moves[0][1] < 0
+    assert any(move_y > 0 for _, move_y in moves)
     # Only the move out of a stall uses the whole limit of the camera.
-    assert max(abs(drag_y) for _, drag_y in drags if drag_y < 0) > drags[0][1]
+    assert max(move_y for _, move_y in moves if move_y > 0) > -moves[0][1]
 
 
 def test_with_every_border_closed_and_every_unit_known_the_planner_starts_the_harvest():

@@ -10,6 +10,7 @@ import pytest
 
 from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
+from ggge_ai_2.agent.map_swipe import CELL_PIXELS, SWIPE_CENTRE
 from ggge_ai_2.agent.map_sync_plan import WAIT, MapSyncPlan
 from ggge_ai_2.belief.contract import (
     Belief,
@@ -31,7 +32,8 @@ from ggge_ai_2.belief.contract import (
     UnitReading,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_sync import MapSyncPlanner
+from ggge_ai_2.planner.map_moves import MoveCamera
+from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -108,7 +110,13 @@ def board(
 
 def sync_plan() -> MapSyncPlan:
     planner = MapSyncPlanner(
-        STAGE, 0, StitchMapGeometry(), BATTLE_SIM, BfsUiSearch(BATTLE_SIM), Random(0)
+        STAGE,
+        0,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        Random(0),
+        lambda latest: {},
     )
     return MapSyncPlan(planner, BATTLE_SIM, SCREEN)
 
@@ -173,6 +181,71 @@ def test_translates_empty_tap_and_swipe_into_steps():
     assert swipe.name == "map_sync_swipe"
     assert isinstance(swipe.gesture, Swipe)
     assert (swipe.deadline, swipe.expected) == (MapSyncPlan.SWIPE_DEADLINE, (second,))
+
+
+class MovesRight(MapSyncPlanner):
+    """A planner that moves the camera one column to the right."""
+
+    def decide(self, belief: Belief) -> MapSyncAction:
+        return MoveCamera((1, 0))
+
+
+def moves_right() -> MapSyncPlan:
+    planner = MovesRight(
+        STAGE,
+        0,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        Random(0),
+        lambda latest: {},
+    )
+    return MapSyncPlan(planner, BATTLE_SIM, SCREEN)
+
+
+def test_translates_a_camera_move_into_a_swipe_from_an_empty_cell():
+    start = board(6, 3, (unit((2, 1)),))
+    belief = given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=start),))
+
+    step = moves_right().next(belief)
+
+    assert step.name == "map_sync_swipe"
+    assert isinstance(step.gesture, Swipe)
+    empty = {place.center for cell, place in start.places.items() if cell != (2, 1)}
+    assert step.gesture.start in empty
+    # The camera moves right, so the finger moves left by one cell.
+    drag = (
+        step.gesture.end[0] - step.gesture.start[0],
+        step.gesture.end[1] - step.gesture.start[1],
+    )
+    assert drag == (-CELL_PIXELS, 0)
+    assert (step.deadline, step.expected) == (MapSyncPlan.SWIPE_DEADLINE, (belief,))
+
+
+def test_a_camera_move_without_a_safe_swipe_logs_and_sends_nothing(
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.map_sync_plan")
+    # The only cell holds a unit and covers the middle of the swipe area, so a swipe would start
+    # on the unit.
+    x, y = SWIPE_CENTRE
+    corners = ((x - 60, y - 60), (x + 60, y - 60), (x + 60, y + 60), (x - 60, y + 60))
+    unit_only = MapReading(
+        {(0, 0): CellReading.OCCUPIED},
+        frozenset(),
+        (unit((0, 0)),),
+        {},
+        {(0, 0): CellPlace(SWIPE_CENTRE, corners)},
+        None,
+        None,
+    )
+    belief = given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=unit_only),))
+
+    step = moves_right().next(belief)
+
+    assert step == Step("map_sync_swipe", None, (), 0.0, ())
+    [record] = [r for r in caplog.records if r.getMessage() == "no valid map swipe"]
+    assert record.__dict__["move"] == (1, 0)
 
 
 def test_translates_wait_and_survey_done_into_wait_step_and_marks_plan_invalid():
