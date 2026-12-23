@@ -3,7 +3,7 @@
 // gestures. The service connects to the phone only while a client holds it. Clients talk to it over gRPC on a Unix socket; the
 // contract is proto/ggge/device/v1/device.proto.
 //
-//	ggge-device --serial R5CRC37JBYJ --scrcpy-server device/third_party/scrcpy-server
+//	ggge-device --serial R5CRC37JBYJ --platform-kind phone --scrcpy-server device/third_party/scrcpy-server
 package main
 
 import (
@@ -52,6 +52,7 @@ func defaultSocket() string {
 func run() error {
 	fs := flag.CommandLine
 	serial := fs.String("serial", "", "adb serial of the phone (required)")
+	platformKind := fs.String("platform-kind", "", "phone or emulator (required, because an emulator can hide itself from the service)")
 	socket := fs.String("socket", defaultSocket(), "Unix socket path")
 	codec := fs.String("codec", "h264", "video codec: h264 or h265")
 	bitRate := fs.String("bit-rate", "32M", "video bit rate, for example 32M")
@@ -63,6 +64,9 @@ func run() error {
 	flag.Parse()
 	if *serial == "" {
 		return errors.New("--serial is required")
+	}
+	if *platformKind != "phone" && *platformKind != "emulator" {
+		return errors.New("--platform-kind is required: phone or emulator")
 	}
 	rate, err := parseRate(*bitRate)
 	if err != nil {
@@ -91,8 +95,9 @@ func run() error {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	c := clock.System{}
+	phoneAdb := adb.Runner{Path: *adbPath, Serial: *serial}
 	conn := scrcpy.NewConnector(scrcpy.Config{
-		Adb: adb.Runner{Path: *adbPath, Serial: *serial}, Clock: c, ServerPath: *server,
+		Adb: phoneAdb, Clock: c, ServerPath: *server,
 		Codec: *codec, BitRate: rate, MaxSize: *maxSize, AdbInput: *gesture == "adb", Log: log,
 	})
 	phone := phonesession.New(conn, phonesession.Config{
@@ -102,7 +107,10 @@ func run() error {
 	defer phone.Close()
 
 	gs := grpc.NewServer()
-	pb.RegisterDeviceServiceServer(gs, grpcserver.New(phone))
+	pb.RegisterDeviceServiceServer(gs, grpcserver.New(phone, adb.PhoneReader{Runner: phoneAdb},
+		grpcserver.Parameters{
+			PlatformKind: *platformKind, GesturePath: *gesture, ScrcpyServerVersion: scrcpy.ServerVersion,
+		}))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

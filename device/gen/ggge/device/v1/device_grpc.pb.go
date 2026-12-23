@@ -19,9 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DeviceService_GetStatus_FullMethodName    = "/ggge.device.v1.DeviceService/GetStatus"
-	DeviceService_ForceRelease_FullMethodName = "/ggge.device.v1.DeviceService/ForceRelease"
-	DeviceService_Control_FullMethodName      = "/ggge.device.v1.DeviceService/Control"
+	DeviceService_GetStatus_FullMethodName      = "/ggge.device.v1.DeviceService/GetStatus"
+	DeviceService_GetEnvironment_FullMethodName = "/ggge.device.v1.DeviceService/GetEnvironment"
+	DeviceService_ForceRelease_FullMethodName   = "/ggge.device.v1.DeviceService/ForceRelease"
+	DeviceService_Control_FullMethodName        = "/ggge.device.v1.DeviceService/Control"
 )
 
 // DeviceServiceClient is the client API for DeviceService service.
@@ -29,6 +30,13 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type DeviceServiceClient interface {
 	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*Status, error)
+	// The versions and the parameters of the environment of a run. The service
+	// asks the phone at each call, because it runs for days and the game can
+	// update in that time. The call fails with UNAVAILABLE when the phone does
+	// not answer, with NOT_FOUND when the phone does not have the game, and
+	// with FAILED_PRECONDITION when the phone says that it is an emulator and
+	// the service started with --platform-kind phone.
+	GetEnvironment(ctx context.Context, in *GetEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error)
 	// Administrator call: end the current control session now.
 	ForceRelease(ctx context.Context, in *ForceReleaseRequest, opts ...grpc.CallOption) (*ForceReleaseResponse, error)
 	// Control session: one client at a time reads the stream and sends
@@ -56,6 +64,16 @@ func (c *deviceServiceClient) GetStatus(ctx context.Context, in *GetStatusReques
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Status)
 	err := c.cc.Invoke(ctx, DeviceService_GetStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *deviceServiceClient) GetEnvironment(ctx context.Context, in *GetEnvironmentRequest, opts ...grpc.CallOption) (*Environment, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Environment)
+	err := c.cc.Invoke(ctx, DeviceService_GetEnvironment_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +108,13 @@ type DeviceService_ControlClient = grpc.BidiStreamingClient[ControlRequest, Cont
 // for forward compatibility.
 type DeviceServiceServer interface {
 	GetStatus(context.Context, *GetStatusRequest) (*Status, error)
+	// The versions and the parameters of the environment of a run. The service
+	// asks the phone at each call, because it runs for days and the game can
+	// update in that time. The call fails with UNAVAILABLE when the phone does
+	// not answer, with NOT_FOUND when the phone does not have the game, and
+	// with FAILED_PRECONDITION when the phone says that it is an emulator and
+	// the service started with --platform-kind phone.
+	GetEnvironment(context.Context, *GetEnvironmentRequest) (*Environment, error)
 	// Administrator call: end the current control session now.
 	ForceRelease(context.Context, *ForceReleaseRequest) (*ForceReleaseResponse, error)
 	// Control session: one client at a time reads the stream and sends
@@ -115,6 +140,9 @@ type UnimplementedDeviceServiceServer struct{}
 
 func (UnimplementedDeviceServiceServer) GetStatus(context.Context, *GetStatusRequest) (*Status, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStatus not implemented")
+}
+func (UnimplementedDeviceServiceServer) GetEnvironment(context.Context, *GetEnvironmentRequest) (*Environment, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetEnvironment not implemented")
 }
 func (UnimplementedDeviceServiceServer) ForceRelease(context.Context, *ForceReleaseRequest) (*ForceReleaseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ForceRelease not implemented")
@@ -161,6 +189,24 @@ func _DeviceService_GetStatus_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DeviceService_GetEnvironment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetEnvironmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DeviceServiceServer).GetEnvironment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DeviceService_GetEnvironment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DeviceServiceServer).GetEnvironment(ctx, req.(*GetEnvironmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DeviceService_ForceRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ForceReleaseRequest)
 	if err := dec(in); err != nil {
@@ -196,6 +242,10 @@ var DeviceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetStatus",
 			Handler:    _DeviceService_GetStatus_Handler,
+		},
+		{
+			MethodName: "GetEnvironment",
+			Handler:    _DeviceService_GetEnvironment_Handler,
 		},
 		{
 			MethodName: "ForceRelease",

@@ -20,10 +20,13 @@ class FakeService(device_pb2_grpc.DeviceServiceServicer):
         grant: bool = True,
         abort: grpc.StatusCode | None = None,
         status: device_pb2.Status | None = None,
+        environment: device_pb2.Environment | None = None,
     ) -> None:
         self.grant = grant
         self.abort = abort
         self.status = status or device_pb2.Status()
+        self.environment = environment
+        self.game_package: str | None = None
         self.requests: queue.Queue[device_pb2.ControlRequest] = queue.Queue()
         self.events: queue.Queue[device_pb2.ControlEvent | None] = queue.Queue()
 
@@ -35,6 +38,12 @@ class FakeService(device_pb2_grpc.DeviceServiceServicer):
 
     def GetStatus(self, request, context):  # noqa: N802
         return self.status
+
+    def GetEnvironment(self, request, context):  # noqa: N802
+        if self.environment is None:
+            context.abort(grpc.StatusCode.UNIMPLEMENTED, "Method not found!")
+        self.game_package = request.game_package
+        return self.environment
 
     def Control(self, request_iterator, context):  # noqa: N802
         if self.abort is not None:

@@ -20,7 +20,7 @@ func statusPB(st core.Status) *pb.Status {
 		PhoneState:      phoneStatePB(st.State),
 		ScreenWidth:     st.Width,
 		ScreenHeight:    st.Height,
-		Stream:          &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize},
+		Stream:          streamPB(st),
 		ContractVersion: ContractVersion,
 		ClockOffset:     offsetPB(st.Offset),
 		Build:           serviceBuild,
@@ -29,6 +29,64 @@ func statusPB(st core.Status) *pb.Status {
 		out.Holder = holderPB(*st.Holder)
 	}
 	return out
+}
+
+func streamPB(st core.Status) *pb.StreamConfig {
+	return &pb.StreamConfig{Codec: codecPB(st.Codec), BitRate: st.BitRate, MaxSize: st.MaxSize}
+}
+
+func environmentPB(st core.Status, phone core.Phone, p Parameters) *pb.Environment {
+	return &pb.Environment{
+		Service: &pb.ServiceVersion{
+			ContractVersion:     ContractVersion,
+			Build:               serviceBuild,
+			ScrcpyServerVersion: p.ScrcpyServerVersion,
+		},
+		Platform: &pb.PlatformVersion{
+			Serial:           st.Serial,
+			Kind:             platformKindPB(p.PlatformKind),
+			Manufacturer:     phone.Manufacturer,
+			Model:            phone.Model,
+			Hardware:         phone.Hardware,
+			AndroidVersion:   phone.AndroidVersion,
+			AndroidSdk:       phone.AndroidSDK,
+			BuildFingerprint: phone.BuildFingerprint,
+		},
+		Game: &pb.GameVersion{
+			Package:     phone.Game.Package,
+			VersionName: phone.Game.VersionName,
+			VersionCode: phone.Game.VersionCode,
+			UpdatedAt:   phone.Game.UpdatedAt,
+		},
+		Parameters: &pb.EnvironmentParameters{
+			DisplayWidth:   phone.Display.Width,
+			DisplayHeight:  phone.Display.Height,
+			DisplayDensity: phone.Display.Density,
+			Stream:         streamPB(st),
+			GesturePath:    gesturePathPB(p.GesturePath),
+			OffsetWindowNs: st.Offset.WindowNs,
+		},
+	}
+}
+
+func platformKindPB(kind string) pb.PlatformKind {
+	switch kind {
+	case "phone":
+		return pb.PlatformKind_PLATFORM_KIND_PHONE
+	case "emulator":
+		return pb.PlatformKind_PLATFORM_KIND_EMULATOR
+	}
+	return pb.PlatformKind_PLATFORM_KIND_UNSPECIFIED
+}
+
+func gesturePathPB(path string) pb.GesturePath {
+	switch path {
+	case "scrcpy":
+		return pb.GesturePath_GESTURE_PATH_SCRCPY
+	case "adb":
+		return pb.GesturePath_GESTURE_PATH_ADB
+	}
+	return pb.GesturePath_GESTURE_PATH_UNSPECIFIED
 }
 
 var serviceBuild = buildPB(debug.ReadBuildInfo())

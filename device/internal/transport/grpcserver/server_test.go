@@ -2,6 +2,8 @@ package grpcserver
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -16,9 +18,11 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1"
 	"github.com/DeanXu2357/ggge_ai/device/internal/clock"
+	"github.com/DeanXu2357/ggge_ai/device/internal/core"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link"
 	"github.com/DeanXu2357/ggge_ai/device/internal/link/linktest"
 	"github.com/DeanXu2357/ggge_ai/device/internal/phonesession"
@@ -28,10 +32,26 @@ type harness struct {
 	t      *testing.T
 	clock  *clock.Fake
 	conn   *linktest.Connector
+	reader *fakeReader
 	client pb.DeviceServiceClient
 }
 
-func newHarness(t *testing.T) *harness {
+// fakeReader gives one answer about the phone, and keeps the package that
+// the client named.
+type fakeReader struct {
+	phone core.Phone
+	err   error
+	asked string
+}
+
+func (r *fakeReader) ReadPhone(_ context.Context, gamePackage string) (core.Phone, error) {
+	r.asked = gamePackage
+	return r.phone, r.err
+}
+
+func newHarness(t *testing.T) *harness { return newHarnessOn(t, "phone") }
+
+func newHarnessOn(t *testing.T, platformKind string) *harness {
 	t.Helper()
 	c := clock.NewFake(1_000_000_000)
 	conn := linktest.NewConnector()
@@ -43,7 +63,10 @@ func newHarness(t *testing.T) *harness {
 
 	lis := bufconn.Listen(1 << 20)
 	gs := grpc.NewServer()
-	pb.RegisterDeviceServiceServer(gs, New(phone))
+	reader := &fakeReader{}
+	pb.RegisterDeviceServiceServer(gs, New(phone, reader, Parameters{
+		PlatformKind: platformKind, GesturePath: "scrcpy", ScrcpyServerVersion: "5.0.1",
+	}))
 	go func() { _ = gs.Serve(lis) }()
 	cc, err := grpc.NewClient("passthrough:///bufnet",
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
@@ -54,7 +77,7 @@ func newHarness(t *testing.T) *harness {
 		gs.Stop()
 		phone.Close()
 	})
-	return &harness{t: t, clock: c, conn: conn, client: pb.NewDeviceServiceClient(cc)}
+	return &harness{t: t, clock: c, conn: conn, reader: reader, client: pb.NewDeviceServiceClient(cc)}
 }
 
 func (h *harness) status() *pb.Status {
@@ -117,6 +140,81 @@ func TestStatusAndRefusals(t *testing.T) {
 	_, _, err := h.open(context.Background(), "x", pb.Codec_CODEC_H265)
 	require.Equal(t, codes.FailedPrecondition, status.Code(err), "codec not accepted")
 	require.Contains(t, status.Convert(err).Message(), "h264")
+}
+
+func TestEnvironmentGivesTheServiceThePhoneAndTheParameters(t *testing.T) {
+	h := newHarness(t)
+	h.reader.phone = core.Phone{
+		Manufacturer: "samsung", Model: "SM-G9900", Hardware: "qcom",
+		AndroidVersion: "12", AndroidSDK: 31, BuildFingerprint: "samsung/r9q",
+		Display: core.Display{Width: 1080, Height: 2340, Density: 480},
+		Game: core.Game{
+			Package: "com.example.game", VersionName: "2.9.0", VersionCode: 26120900,
+			UpdatedAt: "2026-12-17 12:46:08",
+		},
+	}
+
+	env, err := h.client.GetEnvironment(context.Background(), &pb.GetEnvironmentRequest{GamePackage: "com.example.game"})
+
+	require.NoError(t, err)
+	require.Equal(t, "com.example.game", h.reader.asked)
+	want := &pb.Environment{
+		Service: &pb.ServiceVersion{ContractVersion: ContractVersion, Build: serviceBuild, ScrcpyServerVersion: "5.0.1"},
+		Platform: &pb.PlatformVersion{
+			Serial: "TEST", Kind: pb.PlatformKind_PLATFORM_KIND_PHONE, Manufacturer: "samsung", Model: "SM-G9900",
+			Hardware: "qcom", AndroidVersion: "12", AndroidSdk: 31, BuildFingerprint: "samsung/r9q",
+		},
+		Game: &pb.GameVersion{
+			Package: "com.example.game", VersionName: "2.9.0", VersionCode: 26120900, UpdatedAt: "2026-12-17 12:46:08",
+		},
+		Parameters: &pb.EnvironmentParameters{
+			DisplayWidth: 1080, DisplayHeight: 2340, DisplayDensity: 480,
+			Stream:         &pb.StreamConfig{Codec: pb.Codec_CODEC_H264, BitRate: 8_000_000},
+			GesturePath:    pb.GesturePath_GESTURE_PATH_SCRCPY,
+			OffsetWindowNs: int64(time.Minute),
+		},
+	}
+	require.True(t, proto.Equal(want, env), "got %v", env)
+	require.Equal(t, pb.PhoneState_PHONE_STATE_IDLE, h.status().GetPhoneState(), "the call opens no phone session")
+}
+
+// An emulator can hide itself, so the kind comes from the start of the service.
+func TestEnvironmentGivesThePlatformKindOfTheStart(t *testing.T) {
+	for _, reported := range []bool{false, true} {
+		h := newHarnessOn(t, "emulator")
+		h.reader.phone = core.Phone{Emulator: reported}
+
+		env, err := h.client.GetEnvironment(context.Background(), &pb.GetEnvironmentRequest{GamePackage: "com.example.game"})
+
+		require.NoError(t, err)
+		require.Equal(t, pb.PlatformKind_PLATFORM_KIND_EMULATOR, env.GetPlatform().GetKind())
+	}
+}
+
+func TestEnvironmentRefusesAnEmulatorThatTheStartCallsAPhone(t *testing.T) {
+	h := newHarnessOn(t, "phone")
+	h.reader.phone = core.Phone{Emulator: true}
+
+	_, err := h.client.GetEnvironment(context.Background(), &pb.GetEnvironmentRequest{GamePackage: "com.example.game"})
+
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	require.Contains(t, status.Convert(err).Message(), "--platform-kind")
+}
+
+func TestEnvironmentErrors(t *testing.T) {
+	h := newHarness(t)
+	for err, code := range map[error]codes.Code{
+		fmt.Errorf("%w: x", core.ErrBadPackage): codes.InvalidArgument,
+		fmt.Errorf("%w: x", core.ErrNoGame):     codes.NotFound,
+		errors.New("device offline"):            codes.Unavailable,
+	} {
+		h.reader.err = err
+
+		_, got := h.client.GetEnvironment(context.Background(), &pb.GetEnvironmentRequest{})
+
+		require.Equal(t, code, status.Code(got))
+		require.Contains(t, status.Convert(got).Message(), err.Error())
+	}
 }
 
 func TestControlStream(t *testing.T) {

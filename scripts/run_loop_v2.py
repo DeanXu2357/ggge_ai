@@ -32,6 +32,7 @@ from pathlib import Path
 from random import Random
 from threading import Event
 from types import FrameType
+from typing import Any
 
 import anthropic
 
@@ -48,7 +49,7 @@ from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.retention import prune_frames
 from ggge_ai_2.agent.runlog import RunLog
-from ggge_ai_2.agent.runmeta import RunMeta
+from ggge_ai_2.agent.runmeta import RunMeta, script_version
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
@@ -68,7 +69,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.device.session import DeviceSession
-from ggge_ai_2.device.status import service_info
+from ggge_ai_2.device.status import read_environment, service_info
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.service import ServiceStream
 from ggge_ai_2.textreader.config import load_text_reader
@@ -198,22 +199,6 @@ def app_version(serial: str) -> str:
     raise RuntimeError(f"dumpsys shows no versionName of {PACKAGE}")
 
 
-def code_version() -> str:
-    """Return the short commit hash, with '-dirty' when tracked files have changes."""
-    here = Path(__file__).resolve().parent
-    head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True, cwd=here
-    ).stdout.strip()[:8]
-    changes = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=no"],
-        capture_output=True,
-        text=True,
-        check=True,
-        cwd=here,
-    ).stdout.strip()
-    return f"{head}-dirty" if changes else head
-
-
 def on_terminal(record: logging.LogRecord) -> bool:
     if record.name == cycle_log.name:
         return True
@@ -288,10 +273,20 @@ def main() -> int:
         "fallback",
     )
 
-    versions = app_version(args.serial), code_version()
+    service, device_environment = None, None
+    if args.device == "service":
+        target = service_target(args.device_socket)
+        service, device_environment = service_info(target), read_environment(target, PACKAGE)
+        # The service can hold a different phone than '--serial' names.
+        game_version = device_environment["game"]["version_name"]
+    else:
+        game_version = app_version(args.serial)
+    script = script_version(Path(__file__).resolve().parent)
+    environment = {"script": script, "device_service": device_environment}
+    code_version = script["revision"][:8] + ("-dirty" if script["modified"] else "")
+    versions = game_version, code_version
     # The run log keeps the seed, so that a replay of the survey takes the same swipes.
     seed = Random().getrandbits(32)
-    service = service_info(service_target(args.device_socket)) if args.device == "service" else None
     meta = RunMeta(
         run_id=run_dir.name,
         started_at=started,
@@ -303,6 +298,7 @@ def main() -> int:
         device=args.device,
         serial=args.serial,
         service=service,
+        environment=environment,
     )
     meta.write(run_dir)
     exit_code: int | None = None
@@ -336,6 +332,7 @@ def main() -> int:
                 args.device,
                 args.device_socket,
                 args.otlp_endpoint,
+                environment,
             )
             return exit_code
     except BaseException as raised:
@@ -362,6 +359,7 @@ def play(
     device: str,
     device_socket: Path,
     otlp_endpoint: str | None,
+    environment: dict[str, Any],
 ) -> int:
     configure_logging(run_dir)
     if trace_plans:
@@ -380,6 +378,7 @@ def play(
             "device": device,
         },
     )
+    logging.getLogger(__name__).info("environment", extra=environment)
     first_delay, pair_gap = SPACING[device]
     with ExitStack() as stack:
         provider = start_tracing(

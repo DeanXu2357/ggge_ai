@@ -11,7 +11,7 @@ from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import TapEnemy
-from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction
+from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncPhase
 from ggge_ai_2.planner.traced import TracedMapSync, TracedMapSyncFactory
 from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
@@ -41,6 +41,7 @@ class FakeSync:
         default_factory=dict
     )
     done: bool = False
+    phase: MapSyncPhase = MapSyncPhase.EXPLORE
 
     def finished(self) -> bool:
         return self.done
@@ -49,13 +50,18 @@ class FakeSync:
         return ACTION
 
 
-def test_decide_is_one_span_with_the_action_type():
+def test_decide_is_one_span_with_the_action_type_and_the_progress():
     exporter = recorded_spans()
+    inner = FakeSync(phase=MapSyncPhase.HARVEST, terrain_boxes={CELL: frozenset()})
 
-    assert TracedMapSync(FakeSync()).decide(BELIEF) == ACTION
+    assert TracedMapSync(inner).decide(BELIEF) == ACTION
 
     [span] = named(exporter, "map_sync.decide")
-    assert dict(span.attributes or {}) == {"action": "TapEnemy"}
+    assert dict(span.attributes or {}) == {
+        "action": "TapEnemy",
+        "map_sync.phase": "harvest",
+        "map_sync.terrain_cells": 1,
+    }
 
 
 def test_the_survey_results_come_from_the_inner_map_sync():

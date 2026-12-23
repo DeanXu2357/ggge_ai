@@ -1,0 +1,100 @@
+# The records of 'run.log' that the statistics read. 'run.log' has one JSON object on each line,
+# and 'message' names the record.
+#
+# when: always  Each run has the record. A run without the record did not record it.
+# when: occurs  A run can have no such record, and the count is then 0. This holds only when
+#               the code of the version writes the record.
+#
+# option: The start option of 'run_loop_v2.py' that a run needs to have the record. Only the
+#         metric of an issue reads such a record, because a base metric is for each run.
+#
+# Each file in 'metrics/', 'content/' and 'breakdowns/' names what it reads in a line
+# '-- needs:'. A '?' after a name means that a run can lack the record or the field. The file
+# then handles that, and the run counts.
+# 'run_stats.py --check' compares these needs with the runs and with the code.
+#
+# 'spans.yaml' has the spans that the statistics read. 'trace_id' of a log record links it to
+# its spans.
+
+stage:
+  when: always
+  meaning: The first record of a run.
+  fields:
+    time: number # seconds of the epoch
+    level: string # each record has it, for example 'WARNING'
+    code_version: string
+    app_version: string
+    stage: string
+    device: string # the path to the phone, 'service' or 'adb'
+
+act:
+  when: always
+  meaning: One gesture that the agent sent to the phone.
+  fields:
+    gesture: string # starts with the kind, for example 'Swipe('
+    step: string # 'map_sync_' starts the name of each step on the map
+
+wait:
+  when: occurs
+  meaning: One step of the plan that sent no gesture.
+  fields:
+    step: string
+
+cycle:
+  when: always
+  meaning: One cycle of the loop. The logger 'ggge_ai_2.agent.loop.cycle' names it.
+  fields:
+    time: number # seconds of the monotonic clock of the host
+
+survey result:
+  when: occurs
+  meaning: The survey reached its end.
+  fields:
+    missing: number # the data that the survey did not read
+
+terrain survey:
+  when: occurs
+  meaning: The harvest is at its end. The text reader starts.
+  fields:
+    read: number # the cells with a terrain, also those under a unit
+
+weapon skill list:
+  when: occurs
+  meaning: One visit of a unit read the tab with its weapons and skills.
+  fields:
+    anchor: array # the map cell that tells the unit
+    weapons: number
+    pilot_skills: number
+    mech_skills: number
+
+ability list:
+  when: occurs
+  meaning: One visit of a unit read the tab with its abilities.
+  fields:
+    anchor: array
+    pilot_abilities: number
+    mech_abilities: number
+
+text read:
+  when: occurs
+  meaning: One usable answer of the text reader. A failed call has a different record.
+  fields: {}
+
+llm answer:
+  when: occurs
+  meaning: One usable answer of the LLM interpreter. A failed call has a different record.
+  fields: {}
+
+plan input:
+  when: always
+  option: --trace-plans
+  meaning: What the planner got for one step.
+  fields:
+    newest: object # the map reading before the step
+
+plan output:
+  when: always
+  option: --trace-plans
+  meaning: The step that the planner gave.
+  fields:
+    step: string

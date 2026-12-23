@@ -18,6 +18,14 @@ service DeviceService {
 
   rpc GetStatus(GetStatusRequest) returns (Status);
 
+  // The versions and the parameters of the environment of a run. The service
+  // asks the phone at each call, because it runs for days and the game can
+  // update in that time. The call fails with UNAVAILABLE when the phone does
+  // not answer, with NOT_FOUND when the phone does not have the game, and
+  // with FAILED_PRECONDITION when the phone says that it is an emulator and
+  // the service started with --platform-kind phone.
+  rpc GetEnvironment(GetEnvironmentRequest) returns (Environment);
+
   // Administrator call: end the current control session now.
   rpc ForceRelease(ForceReleaseRequest) returns (ForceReleaseResponse);
 
@@ -42,7 +50,7 @@ message GetStatusRequest {}
 
 message Status {
   string device_serial = 1;
-  uint32 screen_width = 2;
+  uint32 screen_width = 2;            // pixels of the video frame, not of the display
   uint32 screen_height = 3;
   StreamConfig stream = 4;
   Holder holder = 6;                  // unset when no control session is open
@@ -103,6 +111,64 @@ message ForceReleaseResponse {
   Holder previous = 2;
 }
 
+// ---------- Environment ----------
+
+message GetEnvironmentRequest {
+  string game_package = 1;            // the service knows no game, so the client names it
+}
+
+message Environment {
+  ServiceVersion service = 1;
+  PlatformVersion platform = 2;
+  GameVersion game = 3;
+  EnvironmentParameters parameters = 4;
+}
+
+message ServiceVersion {
+  string contract_version = 1;
+  Build build = 2;
+  string scrcpy_server_version = 3;
+}
+
+enum PlatformKind {
+  PLATFORM_KIND_UNSPECIFIED = 0;
+  PLATFORM_KIND_PHONE = 1;
+  PLATFORM_KIND_EMULATOR = 2;
+}
+
+message PlatformVersion {
+  string serial = 1;
+  PlatformKind kind = 2;              // the start option --platform-kind, because an emulator can hide itself
+  string manufacturer = 3;            // ro.product.manufacturer
+  string model = 4;                   // ro.product.model
+  string hardware = 5;                // ro.hardware
+  string android_version = 6;         // ro.build.version.release
+  uint32 android_sdk = 7;             // ro.build.version.sdk
+  string build_fingerprint = 8;       // ro.build.fingerprint
+}
+
+message GameVersion {
+  string package = 1;
+  string version_name = 2;            // versionName of dumpsys package
+  int64 version_code = 3;             // versionCode of dumpsys package
+  string updated_at = 4;              // lastUpdateTime of dumpsys package, in the local time of the phone
+}
+
+enum GesturePath {
+  GESTURE_PATH_UNSPECIFIED = 0;
+  GESTURE_PATH_SCRCPY = 1;            // the control socket of scrcpy
+  GESTURE_PATH_ADB = 2;               // adb shell input
+}
+
+message EnvironmentParameters {
+  uint32 display_width = 1;           // wm size, in the natural orientation of the phone
+  uint32 display_height = 2;
+  uint32 display_density = 3;         // wm density
+  StreamConfig stream = 4;
+  GesturePath gesture_path = 5;
+  int64 offset_window_ns = 6;         // the window of the ClockOffset estimate
+}
+
 // ---------- Frames ----------
 
 enum Codec {
@@ -156,7 +222,8 @@ message OpenControl {
 
 message Release {}
 
-// Screen pixels in the landscape frame (2340x1080).
+// Pixels of the video frame. They are the pixels of the landscape display
+// only when max_size is 0.
 message Point {
   int32 x = 1;
   int32 y = 2;
