@@ -366,6 +366,37 @@ def test_after_three_exploration_actions_without_new_data_the_planner_moves_to_a
     assert max(move_y for _, move_y in moves if move_y > 0) > -moves[0][1]
 
 
+def test_in_a_stall_the_planner_taps_a_candidate_that_no_frame_let_it_tap_before():
+    # Run 20261223-214943: the last enemy without its brief had an unreadable cell next to it
+    # while the actions without new data reached the stall, and the planner tapped no unit
+    # after that.
+    run = Run()
+    ally, every_side = unit((2, 0), True), frozenset(Edge)
+    run.see(board(4, 3, (unit((1, 1), cropped=True), ally), every_side))
+    beside_unread = board(4, 3, (unit((1, 1)), ally), every_side, unreadable=((1, 2),))
+    for _ in range(MapSyncPlanner.STALL_ACTIONS):
+        assert not isinstance(run.see(beside_unread), TapEnemy)
+
+    action = run.see(board(4, 3, (unit((1, 1)), ally), every_side))
+
+    assert action == TapEnemy((1, 1))
+
+
+def test_in_a_stall_the_planner_taps_a_candidate_again_only_after_a_camera_move():
+    # Run 20261220-225718: the tap locked the last enemy without its brief, but the frame cut
+    # the locked unit, so the tap gave no new data.
+    run = Run()
+    candidate = full_map((unit((1, 1)), unit((2, 0), True)), None)
+    for _ in range(MapSyncPlanner.STALL_ACTIONS):
+        assert run.see(candidate) == TapEnemy((1, 1))
+
+    after = [run.see(candidate) for _ in range(3)]
+
+    moved = next(i for i, action in enumerate(after) if isinstance(action, MoveCamera))
+    assert not any(isinstance(action, TapEnemy) for action in after[:moved])
+    assert after[moved + 1] == TapEnemy((1, 1))
+
+
 def test_with_every_border_closed_and_every_unit_known_the_planner_starts_the_harvest():
     done = full_map((unit((1, 1), enemy_selected=True), unit((2, 0), True)), panel(5))
 
