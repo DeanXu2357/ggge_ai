@@ -34,7 +34,7 @@ is `proto/ggge/device/v1/device.proto`, and
 ## Run in the foreground
 
 ```
-ADB_LIBUSB=1 device/ggge-device --serial R5CRC37JBYJ
+ADB_LIBUSB=1 device/ggge-device --serial R5CRC37JBYJ --platform-kind phone
 ```
 
 The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
@@ -42,6 +42,7 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 | Option | Default | Meaning |
 |---|---|---|
 | `--serial` | (required) | adb serial of the phone |
+| `--platform-kind` | (required) | `phone` or `emulator`; the service cannot always see it, because an emulator can hide itself |
 | `--socket` | `$XDG_RUNTIME_DIR/ggge-device.sock` | Unix socket path |
 | `--codec` | `h264` | `h264` or `h265` |
 | `--bit-rate` | `32M` | video bit rate |
@@ -49,6 +50,17 @@ The default socket is `$XDG_RUNTIME_DIR/ggge-device.sock`. The options:
 | `--gesture` | `scrcpy` | `scrcpy` (control socket) or `adb` (`adb shell input`) |
 | `--scrcpy-server` | `device/third_party/scrcpy-server` | the scrcpy-server file |
 | `--offset-window` | `60s` | window of the clock offset estimate |
+
+## Update the service
+
+`scripts/run_loop_v2.py` stops at the start when the service has no
+`GetEnvironment` call. After a change of the service, do these steps when no
+client holds it:
+
+1. Build the binary again (see "Build").
+2. Stop the service and start it again with the options above. For the
+   system service, compare the unit with the template, then run
+   `sudo systemctl restart ggge-device`.
 
 ## Check the service
 
@@ -68,8 +80,8 @@ up to 30 s.
 
 1. Build the binary and download scrcpy-server (see "Build").
 2. Copy the template and replace each `<...>` value: the user and the
-   group that own the adb keys, the repository root, and the adb
-   serial.
+   group that own the adb keys, the repository root, the adb serial, and
+   the platform kind.
 
    ```
    sudo cp device/deploy/ggge-device.service.example /etc/systemd/system/ggge-device.service

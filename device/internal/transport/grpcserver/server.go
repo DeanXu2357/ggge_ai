@@ -19,13 +19,40 @@ const ContractVersion = "2"
 
 type Server struct {
 	pb.UnimplementedDeviceServiceServer
-	phone core.PhoneSession
+	phone      core.PhoneSession
+	reader     core.PhoneReader
+	parameters Parameters
 }
 
-func New(phone core.PhoneSession) *Server { return &Server{phone: phone} }
+// Parameters are the settings of the service that PhoneSession does not know.
+type Parameters struct {
+	PlatformKind        string // "phone" or "emulator"
+	GesturePath         string // "scrcpy" or "adb"
+	ScrcpyServerVersion string
+}
+
+func New(phone core.PhoneSession, reader core.PhoneReader, parameters Parameters) *Server {
+	return &Server{phone: phone, reader: reader, parameters: parameters}
+}
 
 func (s *Server) GetStatus(context.Context, *pb.GetStatusRequest) (*pb.Status, error) {
 	return statusPB(s.phone.Status()), nil
+}
+
+func (s *Server) GetEnvironment(ctx context.Context, req *pb.GetEnvironmentRequest) (*pb.Environment, error) {
+	phone, err := s.reader.ReadPhone(ctx, req.GetGamePackage())
+	switch {
+	case errors.Is(err, core.ErrBadPackage):
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, core.ErrNoGame):
+		return nil, status.Error(codes.NotFound, err.Error())
+	case err != nil:
+		return nil, status.Error(codes.Unavailable, err.Error())
+	case phone.Emulator && s.parameters.PlatformKind != "emulator":
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"the service started with --platform-kind %s, but the phone says that it is an emulator", s.parameters.PlatformKind)
+	}
+	return environmentPB(s.phone.Status(), phone, s.parameters), nil
 }
 
 func (s *Server) ForceRelease(_ context.Context, req *pb.ForceReleaseRequest) (*pb.ForceReleaseResponse, error) {

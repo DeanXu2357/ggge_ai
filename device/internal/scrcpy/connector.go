@@ -95,7 +95,7 @@ func (s *session) start(ctx context.Context, scid string) error {
 		"video_bit_rate=" + strconv.Itoa(s.cfg.BitRate),
 		"max_size=" + strconv.Itoa(s.cfg.MaxSize),
 	}
-	cmd, _ := s.cfg.Adb.Start(args...)
+	cmd := s.cfg.Adb.Command(args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

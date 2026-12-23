@@ -3,8 +3,10 @@
 # missing: left out  No statistics can use a run without the field.
 # missing: unknown   The run counts, and the report shows the value as unknown.
 # missing: ended     A run from before 'run.json' existed counts as ended.
+# missing: phone     The run counts as a run on a phone. The runs from before the field used
+#                    the one phone of the project, so they can still be the baseline.
 #
-# 'run.log' gives the fields of its first record. No run records its platform yet.
+# 'run.log' gives the fields of its first record.
 
 version:
   file: run.log
@@ -29,6 +31,21 @@ path:
 service_version:
   file: run.json
   field: service.build_revision
+  missing: unknown
+
+platform:
+  file: run.json
+  field: environment.device_service.platform.kind
+  missing: phone
+
+model:
+  file: run.json
+  field: environment.device_service.platform.model
+  missing: unknown
+
+android_version:
+  file: run.json
+  field: environment.device_service.platform.android_version
   missing: unknown
 
 ended_at:

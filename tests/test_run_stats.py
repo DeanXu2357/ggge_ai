@@ -42,6 +42,12 @@ WRITES = (
     "ended_at",
     "service",
     "build_revision",
+    "environment",
+    "device_service",
+    "platform",
+    "kind",
+    "model",
+    "android_version",
 )
 CYCLE = "ggge_ai_2.agent.loop.cycle"
 START = 1_800_000_000.0
@@ -77,6 +83,7 @@ def write_run(
     completed: bool = True,
     ended: bool = True,
     traced: bool = True,
+    platform: dict[str, str] | None = None,
 ) -> Path:
     run_dir = root / name
     run_dir.mkdir(parents=True)
@@ -92,6 +99,8 @@ def write_run(
         "ended_at": "2026-12-23T10:00:00+08:00" if ended else None,
         "service": {"build_revision": "a978c3ab022acdb9"},
     }
+    if platform is not None:
+        meta["environment"] = {"script": {}, "device_service": {"platform": platform}}
     (run_dir / "run.json").write_text(json.dumps(meta), "utf-8")
     return run_dir
 
@@ -271,12 +280,36 @@ def test_runs_of_different_game_versions_are_not_one_rate(
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
     assert [line for line in lines if line.startswith("## game")] == [
-        "## game 2.8.1, service, s1",
-        "## game 2.9.0, service, s1",
+        "## game 2.8.1, service, s1, phone",
+        "## game 2.9.0, service, s1, phone",
     ]
     assert lines.count("| runs | 1 | 1 |") == 2
     assert lines.count("- device service: a978c3ab") == 2
-    assert lines.count("- platform: unknown") == 2
+    assert lines.count("- platform: unknown (Android unknown)") == 2
+
+
+PHONE = {"kind": "PLATFORM_KIND_PHONE", "model": "SM-G9900", "android_version": "12"}
+EMULATOR = {"kind": "PLATFORM_KIND_EMULATOR", "model": "sdk_gphone64", "android_version": "15"}
+
+
+def test_a_run_on_an_emulator_is_not_in_the_rate_of_the_phone(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    write_run(tmp_path / "runs", "20261201-000000", old)
+    write_run(tmp_path / "runs", "20261202-000000", new, platform=PHONE)
+    write_run(tmp_path / "runs", "20261202-010000", new, platform=EMULATOR)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert [line for line in lines if line.startswith("## game")] == [
+        "## game 2.9.0, service, s1, emulator",
+        "## game 2.9.0, service, s1, phone",
+    ]
+    assert "- platform: sdk_gphone64 (Android 15)" in lines
+    # A run from before the field counts as a run on the phone, and its model stays unknown.
+    assert "- platform: SM-G9900 (Android 12), unknown (Android unknown)" in lines
+    assert "| runs | 1 | 1 |" in lines
 
 
 def test_the_custom_metric_gives_the_trigger_the_failures_and_the_confidence(

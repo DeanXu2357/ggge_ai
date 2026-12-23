@@ -44,8 +44,8 @@ func (r Runner) Run(ctx context.Context, timeout time.Duration, args ...string) 
 	return stdout.Bytes(), nil
 }
 
-// Start starts a long-running adb command. The caller waits for it.
-func (r Runner) Start(args ...string) (*exec.Cmd, error) {
-	cmd := r.command(context.Background(), args...)
-	return cmd, nil
+// Command builds an adb command with no timeout. The caller starts it and
+// waits for it.
+func (r Runner) Command(args ...string) *exec.Cmd {
+	return r.command(context.Background(), args...)
 }

@@ -15,6 +15,18 @@ class PhoneState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PHONE_STATE_CONNECTED: _ClassVar[PhoneState]
     PHONE_STATE_RETRYING: _ClassVar[PhoneState]
 
+class PlatformKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    PLATFORM_KIND_UNSPECIFIED: _ClassVar[PlatformKind]
+    PLATFORM_KIND_PHONE: _ClassVar[PlatformKind]
+    PLATFORM_KIND_EMULATOR: _ClassVar[PlatformKind]
+
+class GesturePath(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    GESTURE_PATH_UNSPECIFIED: _ClassVar[GesturePath]
+    GESTURE_PATH_SCRCPY: _ClassVar[GesturePath]
+    GESTURE_PATH_ADB: _ClassVar[GesturePath]
+
 class Codec(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CODEC_UNSPECIFIED: _ClassVar[Codec]
@@ -39,6 +51,12 @@ PHONE_STATE_IDLE: PhoneState
 PHONE_STATE_CONNECTING: PhoneState
 PHONE_STATE_CONNECTED: PhoneState
 PHONE_STATE_RETRYING: PhoneState
+PLATFORM_KIND_UNSPECIFIED: PlatformKind
+PLATFORM_KIND_PHONE: PlatformKind
+PLATFORM_KIND_EMULATOR: PlatformKind
+GESTURE_PATH_UNSPECIFIED: GesturePath
+GESTURE_PATH_SCRCPY: GesturePath
+GESTURE_PATH_ADB: GesturePath
 CODEC_UNSPECIFIED: Codec
 CODEC_H264: Codec
 CODEC_H265: Codec
@@ -130,6 +148,82 @@ class ForceReleaseResponse(_message.Message):
     released: bool
     previous: Holder
     def __init__(self, released: _Optional[bool] = ..., previous: _Optional[_Union[Holder, _Mapping]] = ...) -> None: ...
+
+class GetEnvironmentRequest(_message.Message):
+    __slots__ = ("game_package",)
+    GAME_PACKAGE_FIELD_NUMBER: _ClassVar[int]
+    game_package: str
+    def __init__(self, game_package: _Optional[str] = ...) -> None: ...
+
+class Environment(_message.Message):
+    __slots__ = ("service", "platform", "game", "parameters")
+    SERVICE_FIELD_NUMBER: _ClassVar[int]
+    PLATFORM_FIELD_NUMBER: _ClassVar[int]
+    GAME_FIELD_NUMBER: _ClassVar[int]
+    PARAMETERS_FIELD_NUMBER: _ClassVar[int]
+    service: ServiceVersion
+    platform: PlatformVersion
+    game: GameVersion
+    parameters: EnvironmentParameters
+    def __init__(self, service: _Optional[_Union[ServiceVersion, _Mapping]] = ..., platform: _Optional[_Union[PlatformVersion, _Mapping]] = ..., game: _Optional[_Union[GameVersion, _Mapping]] = ..., parameters: _Optional[_Union[EnvironmentParameters, _Mapping]] = ...) -> None: ...
+
+class ServiceVersion(_message.Message):
+    __slots__ = ("contract_version", "build", "scrcpy_server_version")
+    CONTRACT_VERSION_FIELD_NUMBER: _ClassVar[int]
+    BUILD_FIELD_NUMBER: _ClassVar[int]
+    SCRCPY_SERVER_VERSION_FIELD_NUMBER: _ClassVar[int]
+    contract_version: str
+    build: Build
+    scrcpy_server_version: str
+    def __init__(self, contract_version: _Optional[str] = ..., build: _Optional[_Union[Build, _Mapping]] = ..., scrcpy_server_version: _Optional[str] = ...) -> None: ...
+
+class PlatformVersion(_message.Message):
+    __slots__ = ("serial", "kind", "manufacturer", "model", "hardware", "android_version", "android_sdk", "build_fingerprint")
+    SERIAL_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    MANUFACTURER_FIELD_NUMBER: _ClassVar[int]
+    MODEL_FIELD_NUMBER: _ClassVar[int]
+    HARDWARE_FIELD_NUMBER: _ClassVar[int]
+    ANDROID_VERSION_FIELD_NUMBER: _ClassVar[int]
+    ANDROID_SDK_FIELD_NUMBER: _ClassVar[int]
+    BUILD_FINGERPRINT_FIELD_NUMBER: _ClassVar[int]
+    serial: str
+    kind: PlatformKind
+    manufacturer: str
+    model: str
+    hardware: str
+    android_version: str
+    android_sdk: int
+    build_fingerprint: str
+    def __init__(self, serial: _Optional[str] = ..., kind: _Optional[_Union[PlatformKind, str]] = ..., manufacturer: _Optional[str] = ..., model: _Optional[str] = ..., hardware: _Optional[str] = ..., android_version: _Optional[str] = ..., android_sdk: _Optional[int] = ..., build_fingerprint: _Optional[str] = ...) -> None: ...
+
+class GameVersion(_message.Message):
+    __slots__ = ("package", "version_name", "version_code", "updated_at")
+    PACKAGE_FIELD_NUMBER: _ClassVar[int]
+    VERSION_NAME_FIELD_NUMBER: _ClassVar[int]
+    VERSION_CODE_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
+    package: str
+    version_name: str
+    version_code: int
+    updated_at: str
+    def __init__(self, package: _Optional[str] = ..., version_name: _Optional[str] = ..., version_code: _Optional[int] = ..., updated_at: _Optional[str] = ...) -> None: ...
+
+class EnvironmentParameters(_message.Message):
+    __slots__ = ("display_width", "display_height", "display_density", "stream", "gesture_path", "offset_window_ns")
+    DISPLAY_WIDTH_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_HEIGHT_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_DENSITY_FIELD_NUMBER: _ClassVar[int]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    GESTURE_PATH_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_WINDOW_NS_FIELD_NUMBER: _ClassVar[int]
+    display_width: int
+    display_height: int
+    display_density: int
+    stream: StreamConfig
+    gesture_path: GesturePath
+    offset_window_ns: int
+    def __init__(self, display_width: _Optional[int] = ..., display_height: _Optional[int] = ..., display_density: _Optional[int] = ..., stream: _Optional[_Union[StreamConfig, _Mapping]] = ..., gesture_path: _Optional[_Union[GesturePath, str]] = ..., offset_window_ns: _Optional[int] = ...) -> None: ...
 
 class Frame(_message.Message):
     __slots__ = ("n", "codec", "pixel_format", "width", "height", "device_capture_ns", "host_capture_ns", "host_receive_ns", "keyframe", "config", "payload")

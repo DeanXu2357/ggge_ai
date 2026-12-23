@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ggge_ai_2.agent.runmeta import RunMeta
+from ggge_ai_2.agent.runmeta import RunMeta, script_version
 from ggge_ai_2.device.status import ServiceInfo
 
 TAIPEI = timezone(timedelta(hours=8))
@@ -29,6 +30,7 @@ META = RunMeta(
     device="service",
     serial="R5CRC37JBYJ",
     service=SERVICE,
+    environment={"script": {"revision": "b59f811a"}, "device_service": {"game": {}}},
 )
 
 
@@ -62,7 +64,29 @@ def test_a_started_run_has_no_end(tmp_path: Path) -> None:
             "bit_rate": 32_000_000,
             "max_size": 0,
         },
+        "environment": {"script": {"revision": "b59f811a"}, "device_service": {"game": {}}},
     }
+
+
+def test_the_script_version_is_the_full_commit_and_if_files_changed(tmp_path: Path) -> None:
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        done = subprocess.run(
+            ["git", *identity, *args], cwd=tmp_path, capture_output=True, text=True, check=True
+        )
+        return done.stdout.strip()
+
+    git("init", "-q")
+    (tmp_path / "a.py").write_text("1", encoding="utf-8")
+    git("add", "a.py")
+    git("commit", "-q", "--no-verify", "-m", "a")
+    revision, time = git("show", "-s", "--format=%H %cI").split()
+
+    assert script_version(tmp_path) == {"revision": revision, "time": time, "modified": False}
+    (tmp_path / "new.py").write_text("1", encoding="utf-8")
+    assert script_version(tmp_path)["modified"] is False
+    (tmp_path / "a.py").write_text("2", encoding="utf-8")
+    assert script_version(tmp_path)["modified"] is True
 
 
 def test_an_ended_run_gives_its_end_time_duration_and_exit_code(tmp_path: Path) -> None:

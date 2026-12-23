@@ -47,6 +47,7 @@ MISSING = {
     "left out": "the run is left out",
     "unknown": "shown as unknown",
     "ended": "counts as ended if there is no `run.json`",
+    "phone": "counts as a phone",
 }
 # The code that writes 'run.log', from the root of the repository.
 WRITERS = (":/src", ":/scripts/run_loop_v2.py")
@@ -125,12 +126,14 @@ class Run:
     path: str
     stage: str
     service_version: str
+    platform: str
+    model: str
     ended: bool
     missing: tuple[str, ...] = ()
 
     @property
-    def environment(self) -> tuple[str, str, str]:
-        return self.game_version, self.path, self.stage
+    def environment(self) -> tuple[str, ...]:
+        return self.game_version, self.path, self.stage, self.platform
 
 
 def parse_needs(text: str) -> tuple[Need, ...]:
@@ -205,6 +208,8 @@ def read_run(log: Path, identity: Mapping[str, Mapping[str, str]]) -> Run:
         path=found.get("path", UNKNOWN),
         stage=found.get("stage", UNKNOWN),
         service_version=found.get("service_version", UNKNOWN)[:8],
+        platform=found.get("platform", "phone").removeprefix("PLATFORM_KIND_").lower(),
+        model=f"{found.get('model', UNKNOWN)} (Android {found.get('android_version', UNKNOWN)})",
         ended=meta is None or "ended_at" in found,
         missing=tuple(name for name in identity if name not in found),
     )
@@ -338,12 +343,13 @@ def load_runs(con: duckdb.DuckDBPyConnection, runs: Mapping[Run, bool | None]) -
     load_definitions(con, "sources")
     con.execute(
         "create table runs (run varchar, version varchar, has_change boolean,"
-        " game_version varchar, path varchar, stage varchar, service_version varchar)"
+        " game_version varchar, path varchar, stage varchar, platform varchar,"
+        " service_version varchar, model varchar)"
     )
     for r, has in runs.items():
         con.execute(
-            "insert into runs values (?, ?, ?, ?, ?, ?, ?)",
-            [r.name, r.version, has, r.game_version, r.path, r.stage, r.service_version],
+            "insert into runs values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [r.name, r.version, has, *r.environment, r.service_version, r.model],
         )
     metrics = load_definitions(con, "metrics")
     joins = " ".join(f"join {name} using (run)" for name in metrics)
@@ -461,11 +467,12 @@ def confidence(con: duckdb.DuckDBPyConnection, where: str, environment: Sequence
 
 
 def environment_report(con: duckdb.DuckDBPyConnection, environment: Sequence[str]) -> list[str]:
-    game_version, path, stage = environment
-    where = "game_version = ? and path = ? and stage = ?"
-    services = con.execute(
-        f"select distinct service_version from results where {where} order by 1", environment
-    ).fetchall()
+    where = "game_version = ? and path = ? and stage = ? and platform = ?"
+
+    def distinct(column: str) -> str:
+        query = f"select distinct {column} from results where {where} order by 1"
+        return ", ".join(row[0] for row in con.execute(query, environment).fetchall())
+
     parts = summaries(con)
     groups = {
         has: values
@@ -487,10 +494,10 @@ def environment_report(con: duckdb.DuckDBPyConnection, environment: Sequence[str
         environment,
     ).fetchall()
     return [
-        f"## game {game_version}, {path}, {stage}",
+        f"## game {', '.join(environment)}",
         "",
-        f"- device service: {', '.join(row[0] for row in services)}",
-        f"- platform: {UNKNOWN}",
+        f"- device service: {distinct('service_version')}",
+        f"- platform: {distinct('model')}",
         f"- confidence that the change works: {confidence(con, where, environment)}",
         "",
         *table(

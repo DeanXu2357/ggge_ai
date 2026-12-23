@@ -51,6 +51,7 @@ the `.proto` file cannot show.
 | Call | Kind | Control session needed |
 |---|---|---|
 | `GetStatus` | unary | no |
+| `GetEnvironment` | unary | no |
 | `ForceRelease` | unary | no |
 | `Control` | two-way stream | the stream is the control session |
 
@@ -66,14 +67,43 @@ the service and the phone:
 | `CONNECTED` | The phone session runs. |
 | `RETRYING` | A connect failed or the phone session ended. The service connects again after the delay. |
 
-`screen_width` and `screen_height` are 0 when the phone session does
-not run.
+`screen_width` and `screen_height` are pixels of the video frame. They
+are 0 when the phone session does not run.
 
 `GetStatus` also gives `build`, the source of the service binary. The
 service reads it from the Go build information. `revision` is the git
 commit, `time` is the commit time in RFC 3339, and `modified` is true
 when the checkout had uncommitted changes. The fields are empty when the
 binary was built outside a git checkout.
+
+## Environment
+
+`GetEnvironment` gives the versions and the parameters around a run. The
+client names the Android package of the game in `game_package`.
+
+- The service asks the phone at each call with `adb shell`: `getprop`,
+  `wm size`, `wm density` and `dumpsys package`. It keeps no answer,
+  because the game can update while the service runs.
+- The call needs no control session and opens no phone session.
+- `platform.kind` is the start option `--platform-kind`. All other values
+  come from the phone or from the service itself. An emulator can hide
+  itself, so the service cannot always see the kind.
+- `ro.kernel.qemu` or `ro.boot.qemu` with the value 1 shows an emulator.
+  Then the call refuses the option `--platform-kind phone`.
+- An empty property is an error. The answer never has an empty value of the
+  phone.
+- `display_width`, `display_height` and `display_density` are the values
+  in use. An override on the phone replaces the physical value.
+
+| Error | Cause |
+|---|---|
+| `INVALID_ARGUMENT` | `game_package` is not an Android package name. |
+| `NOT_FOUND` | The phone does not have the package. |
+| `FAILED_PRECONDITION` | The phone says that it is an emulator, and the service started with `--platform-kind phone`. |
+| `UNAVAILABLE` | adb failed, or the service cannot read an answer of the phone. |
+
+A service from before this call answers with `UNIMPLEMENTED`. The
+contract version stays 2, because the call changes no other call.
 
 ## Control session
 

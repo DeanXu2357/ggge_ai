@@ -10,8 +10,8 @@ meet the goal.
 
 **Branch:** `change-success-rate`, from `dev` at 10b0e31.
 
-**Status:** the shared calculations are built in `scripts/statistics/`. The
-`GetEnvironment` call of requirement 9 is not built.
+**Status:** the shared calculations are built in `scripts/statistics/`, and
+the device service gives the environment of a run (requirement 9).
 
 ## Requirements from the user
 
@@ -31,7 +31,9 @@ meet the goal.
    version, the platform (phone or emulator), and the game version.
 9. The device service has an API that tells its running version, the versions
    of the environment, and the parameters of the environment. When a script
-   connects to the service, it logs all of them and its own version.
+   connects to the service, it logs all of them and its own version. When the
+   service cannot get a fact from the connection, the user gives it as an
+   option at the start of the service.
 10. Keep it simple, and do not narrow the goal to the tracking of versions.
 
 Direction from the user: an aggregation store. ClickHouse was the first idea,
@@ -109,7 +111,8 @@ Source: the 97 runs from 20261206-025452 to 20261223-084230 in `data/runs`.
 - The game version is 2.8.1 in 15 runs and 2.9.0 in 82 runs. The game can
   also load new data with the same version (#146). No way to read the version
   of that data is known.
-- No run records the platform. One adb call gives it.
+- No run of these records the platform. Each of the 67 runs with a serial used
+  R5CRC37JBYJ.
 
 ### Result of a run
 
@@ -170,85 +173,23 @@ The medians are of the complete runs.
   19 runs of 8f49db1 and c48e169 with a stop reason, 1 stopped on a stall. The
   cause is not known.
 
-## Contract draft for requirement 9
+## Environment of a run, requirement 9 (built)
 
-Each fact that the service tells is one field, and the comment gives its
-source. The script logs the message as it is, so the log has the same 25
-fields. The version of the script is not in the message, because the script
-reads it from git itself. The log record is
-`{"script": {revision, time, modified}, "device_service": <Environment>}`.
-
-```proto
-service DeviceService {
-  // The versions and the parameters of the environment. The service asks the
-  // phone at each call, so the values are never older than the call. When the
-  // phone does not answer, the call fails with UNAVAILABLE.
-  rpc GetEnvironment(GetEnvironmentRequest) returns (Environment);
-}
-
-message GetEnvironmentRequest {
-  string game_package = 1;            // the service knows no game, so the client names it
-}
-
-message Environment {
-  ServiceVersion service = 1;
-  PlatformVersion platform = 2;
-  GameVersion game = 3;
-  EnvironmentParameters parameters = 4;
-}
-
-message ServiceVersion {
-  string contract_version = 1;
-  Build build = 2;                    // revision, time, modified
-  string scrcpy_server_version = 3;
-}
-
-enum PlatformKind {
-  PLATFORM_KIND_UNSPECIFIED = 0;
-  PLATFORM_KIND_PHONE = 1;
-  PLATFORM_KIND_EMULATOR = 2;
-}
-
-message PlatformVersion {
-  string serial = 1;
-  PlatformKind kind = 2;              // ro.kernel.qemu and ro.boot.qemu
-  string manufacturer = 3;            // ro.product.manufacturer
-  string model = 4;                   // ro.product.model
-  string hardware = 5;                // ro.hardware
-  string android_version = 6;         // ro.build.version.release
-  uint32 android_sdk = 7;             // ro.build.version.sdk
-  string build_fingerprint = 8;       // ro.build.fingerprint
-}
-
-message GameVersion {
-  string package = 1;
-  string version_name = 2;            // versionName of dumpsys package
-  int64 version_code = 3;             // versionCode of dumpsys package
-  string updated_at = 4;              // lastUpdateTime of dumpsys package, in phone local time
-}
-
-enum GesturePath {
-  GESTURE_PATH_UNSPECIFIED = 0;
-  GESTURE_PATH_SCRCPY = 1;
-  GESTURE_PATH_ADB = 2;
-}
-
-message EnvironmentParameters {
-  uint32 display_width = 1;           // wm size, in the natural orientation of the phone
-  uint32 display_height = 2;
-  uint32 display_density = 3;         // wm density
-  StreamConfig stream = 4;            // codec, bit_rate, max_size
-  GesturePath gesture_path = 5;       // --gesture
-  int64 offset_window_ns = 6;         // --offset-window
-}
-
-// Already in the contract:
-// Build { revision, time, modified }
-// StreamConfig { codec, bit_rate, max_size }
-```
-
-`kind` can be wrong on an emulator that hides itself. `model`, `hardware` and
-`build_fingerprint` let the user see that later.
+- The device service has the call `GetEnvironment`. Its answer has 25 fields:
+  the version of the service, the platform, the game version, and the
+  parameters. The contract is `proto/ggge/device/v1/device.proto`, and
+  `docs/spec/device-service-protocol.md` has the rules.
+- Only the platform kind cannot come from the connection, because an emulator
+  can hide itself. The service has the required option `--platform-kind`.
+- `run_loop_v2.py` writes the answer as it is, and the version of the script,
+  to `run.log` and to `environment` in `run.json`. It does not start when the
+  service has no such call.
+- `run_stats.py` reads the platform from there and keeps a phone and an
+  emulator apart.
+- Checked on the phone on 2026-12-23, through a second service on a separate
+  socket: 25 fields in 0.36 s, with no phone session. A full device run with
+  the new service is not done. The service that runs now must be built again
+  and restarted first.
 
 ## Proposals, not confirmed
 
@@ -267,11 +208,3 @@ message EnvironmentParameters {
 1. How much confidence is enough to apply a change?
 2. Which runs are the baseline of a change: only the runs of the version just
    before it, or all runs without it?
-
-## Mismatches found in the device service
-
-- `device/internal/adb/adb.go:47`: the comment says that `Start` starts the
-  command. It only builds the command, and `connector.go:104` starts it.
-- `device.proto:45` and `:159`: `screen_width`, `screen_height` and `Point` say
-  screen pixels. The values are pixels of the video, which are the same only
-  with `--max-size 0`.

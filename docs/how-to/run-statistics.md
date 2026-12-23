@@ -86,7 +86,7 @@ This example is for a change after which the map sync does not wait.
 
 | Table | One row for each | Columns |
 |---|---|---|
-| `runs` | run | `run`, `version`, `has_change`, `game_version`, `path`, `stage`, `service_version` |
+| `runs` | run | `run`, `version`, `has_change`, `game_version`, `path`, `stage`, `platform`, `service_version`, `model` |
 | `base_metrics` | run | `run` and each base metric |
 | `events` | log record | `run`, `event`, `logged_at`, `cycle_at`, `step`, `gesture`, `trace_id`, `record` |
 
@@ -107,10 +107,12 @@ uv run python scripts/statistics/run_stats.py --metric metric.sql
 
 In a worktree, add `--runs` with the path of `data/runs` in the main checkout.
 
-The script does not mix runs of different game versions, paths to the phone or
-stages. It leaves out a run with uncommitted changes and a run that did not
-end, and it names each of them. No run records its platform yet, so the
-platform shows as unknown.
+The script does not mix runs of different game versions, paths to the phone,
+stages or kinds of platform, phone or emulator. It leaves out a run with
+uncommitted changes and a run that did not end, and it names each of them.
+
+The device service gives the platform, and a run from before that has none.
+Such a run counts as a run on a phone, and its model shows as unknown.
 
 ## Change or add a calculation
 

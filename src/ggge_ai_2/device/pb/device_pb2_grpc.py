@@ -49,6 +49,11 @@ class DeviceServiceStub:
                 request_serializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.GetStatusRequest.SerializeToString,
                 response_deserializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.Status.FromString,
                 _registered_method=True)
+        self.GetEnvironment = channel.unary_unary(
+                '/ggge.device.v1.DeviceService/GetEnvironment',
+                request_serializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.GetEnvironmentRequest.SerializeToString,
+                response_deserializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.Environment.FromString,
+                _registered_method=True)
         self.ForceRelease = channel.unary_unary(
                 '/ggge.device.v1.DeviceService/ForceRelease',
                 request_serializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.ForceReleaseRequest.SerializeToString,
@@ -76,6 +81,18 @@ class DeviceServiceServicer:
 
     def GetStatus(self, request, context):
         """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetEnvironment(self, request, context):
+        """The versions and the parameters of the environment of a run. The service
+        asks the phone at each call, because it runs for days and the game can
+        update in that time. The call fails with UNAVAILABLE when the phone does
+        not answer, with NOT_FOUND when the phone does not have the game, and
+        with FAILED_PRECONDITION when the phone says that it is an emulator and
+        the service started with --platform-kind phone.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -112,6 +129,11 @@ def add_DeviceServiceServicer_to_server(servicer, server):
                     servicer.GetStatus,
                     request_deserializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.GetStatusRequest.FromString,
                     response_serializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.Status.SerializeToString,
+            ),
+            'GetEnvironment': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetEnvironment,
+                    request_deserializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.GetEnvironmentRequest.FromString,
+                    response_serializer=ggge__ai__2_dot_device_dot_pb_dot_device__pb2.Environment.SerializeToString,
             ),
             'ForceRelease': grpc.unary_unary_rpc_method_handler(
                     servicer.ForceRelease,
@@ -161,6 +183,33 @@ class DeviceService:
             '/ggge.device.v1.DeviceService/GetStatus',
             ggge__ai__2_dot_device_dot_pb_dot_device__pb2.GetStatusRequest.SerializeToString,
             ggge__ai__2_dot_device_dot_pb_dot_device__pb2.Status.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetEnvironment(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/ggge.device.v1.DeviceService/GetEnvironment',
+            ggge__ai__2_dot_device_dot_pb_dot_device__pb2.GetEnvironmentRequest.SerializeToString,
+            ggge__ai__2_dot_device_dot_pb_dot_device__pb2.Environment.FromString,
             options,
             channel_credentials,
             insecure,

@@ -16,6 +16,7 @@ RuntimeDirectory=ggge-device
 RuntimeDirectoryMode=0750
 ExecStart=<repository root>/device/ggge-device \
   --serial <adb serial> \
+  --platform-kind <phone or emulator> \
   --socket /run/ggge-device/ggge-device.sock \
   --scrcpy-server <repository root>/device/third_party/scrcpy-server
 Restart=always
