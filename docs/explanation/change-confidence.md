@@ -8,8 +8,8 @@ two versions have the same sections. Change both in one commit.
 > **Status note (2026-12-23):** `scripts/statistics/run_stats.py` calculates
 > steps 2 to 7. The issue of the change defines step 1. For step 8,
 > the report has only the table of the versions, and a re-execution is separate
-> work. Two values for step 9 are open: the level of confidence, and the
-> failure rate that is acceptable in a closed issue.
+> work. The level of confidence for step 9 has a starting choice, [N12](#n12).
+> The failure rate that is acceptable in a closed issue is open.
 
 The text has no values. A mark such as [N3](#n3) points to the last section,
 which gives the value for one example and tells how to calculate it.
@@ -190,6 +190,12 @@ High confidence in "fixed" is not sufficient to close the issue. When the old
 rate is high, few runs give it, and the upper limit is then still high,
 [N12](#n12).
 
+The level of confidence is not a result of the calculation. It is a choice
+between two costs: accepting a change that does not work, and doing more runs
+for a change that already works, [N12](#n12). When there are enough closed
+issues, the share of them where the failure returned tells if the level must be
+higher or can be lower.
+
 Without step 8, say only that the failure rate is lower in the versions with
 the change. Do not say that the change is the reason.
 
@@ -360,9 +366,27 @@ failure, it is:
 
 ### N12
 
-The level 0.95 is a proposal. The table gives the smallest `m` without a
-failure where N7 is 0.95 or more. The last column is N11 for the larger
-number of runs. Only the counts 8 of 21 are from real runs.
+The level 0.95 is a starting choice, not a rule from math. It accepts a wrong
+decision in at most one of 20 cases: the cost of accepting a change that does
+not work is treated as 19 times the cost of doing more runs. This does not
+include a change that helps only in part, so step 9 also needs N11 to close an
+issue.
+
+One complete run takes about one hour. The table gives the smallest `m` without
+a failure for three levels, with the priors 0.5 and 0.2:
+
+| Level | 12 of 20 | 8 of 21 | 3 of 20 |
+|---|---|---|---|
+| 0.90 | 3 / 5 | 5 / 9 | 15 / 29 |
+| 0.95 | 4 / 6 | 7 / 11 | 22 / 38 |
+| 0.99 | 7 / 9 | 12 / 17 | 42 / 68 |
+
+From 0.90 to 0.95 cuts the allowed error rate in half for 2 more runs on 8 of
+21. From 0.95 to 0.99 adds many more hours, while a returned failure in this
+project only reopens the issue.
+
+For the level 0.95, the table below also gives N11 for the larger number of
+runs. Only the counts 8 of 21 are from real runs.
 
 | Failures without the change | Runs, prior 0.5 | Runs, prior 0.2 | Upper limit then |
 |---|---|---|---|

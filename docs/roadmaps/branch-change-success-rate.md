@@ -269,5 +269,7 @@ The medians are of the complete runs.
 
 ## Open questions
 
-1. How much confidence is enough to apply a change?
+1. Is 0.95 the correct level of confidence? The user set it on 2026-12-23 as a
+   starting choice. The share of closed issues where the failure returned tells
+   if it must change.
 2. Which failure rate is acceptable in a closed issue?

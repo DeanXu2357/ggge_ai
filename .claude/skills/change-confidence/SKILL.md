@@ -111,5 +111,9 @@ Give each of these parts, also when a part is empty:
    different metric or a re-execution.
 5. **Recommendation**: apply or not, and close the issue or not, by the table
    in `docs/explanation/change-confidence.md`. The level of confidence and the
-   acceptable failure rate are decisions of the user. When they are not
-   settled, say so.
+   acceptable failure rate are decisions of the user, not numbers from math.
+   The level balances two costs: accepting a change that does not work, and
+   doing more runs. When they are not settled, say so, and offer the starting
+   choice in `N12` of `docs/explanation/change-confidence.md` (0.95: at most 1
+   wrong decision in 20, to adjust later from how often closed issues fail
+   again).
