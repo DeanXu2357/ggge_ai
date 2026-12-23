@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -267,3 +268,36 @@ def test_reads_two_digit_sp_cost_on_a_shifted_skill_icon() -> None:
 
     assert [card.sp for card in listing.skills] == [10]
     assert unmatched == []
+
+
+LOCKED_LIST = (
+    Path(__file__).resolve().parents[3] / "fixtures/decoded/skill_list_locked_x430_y210.png"
+)
+
+
+def test_reads_the_lock_of_a_skill_from_its_icon() -> None:
+    crop = cv2.imread(str(LOCKED_LIST))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[210 : 210 + crop.shape[0], 430 : 430 + crop.shape[1]] = crop
+    unmatched: list[str] = []
+
+    skills = [
+        item
+        for item in read_weapon_skill_list(image, unmatched, 2).items
+        if isinstance(item, SkillCard) and item.cut is None
+    ]
+
+    assert [(skill.level, skill.sp, skill.locked) for skill in skills] == [
+        (4, 5, False),
+        (4, None, True),
+    ]
+    assert unmatched == []
+
+
+@pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
+def test_reads_no_lock_on_the_skills_of_the_labeled_frames(case: Case) -> None:
+    listing, _ = _read(case)
+
+    skills = [skill for skill in listing.skills if skill.cut is None]
+    assert {skill.locked for skill in skills} <= {False}

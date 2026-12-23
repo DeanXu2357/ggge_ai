@@ -212,7 +212,7 @@ def _merged(
     """
     if type(known) is not type(seen):
         return None
-    names = ("range", "power", "en") if isinstance(known, WeaponCard) else ("level", "sp")
+    names = ("range", "power", "en") if isinstance(known, WeaponCard) else ("level", "sp", "locked")
     values: dict[str, object] = {}
     for name in names:
         first, second = getattr(known, name), getattr(seen, name)

@@ -332,6 +332,7 @@ def _skill(item: SurveyedSkill, texts: _ItemTexts) -> stage.StageSkill:
         sp=card.sp,
         description=texts.read("description", card.description, TextKind.TEXT),
         crops=texts.crops,
+        locked=card.locked,
     )
 
 
