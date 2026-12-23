@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import yaml
 from ggge_ai_2.telemetry.otlp_file import OtlpJsonFileExporter
 from ggge_ai_2.textreader.claude import ClaudeTextReader
 from ggge_ai_2.textreader.contract import TextKind
+from ggge_ai_2.textreader.traced import TracedTextReader
 from scripts.statistics.run_stats import (
     MetricError,
     load_definitions,
@@ -44,6 +46,11 @@ WRITES = (
     "llm answer",
     "llm",
     "llm.caller",
+    "llm.model",
+    "gen_ai.provider.name",
+    "text_read",
+    "text.op",
+    "text.kind",
     "plan input",
     "plan output",
     "newest",
@@ -60,6 +67,8 @@ WRITES = (
 )
 CYCLE = "ggge_ai_2.agent.loop.cycle"
 START = 1_800_000_000.0
+HAIKU = "claude-haiku-5-5"
+SPAN_IDS = itertools.count(1)
 
 PROBE = """-- commits: {commits}
 -- needs: plan output.step
@@ -86,6 +95,7 @@ def probe(at: float, failed: bool) -> list[dict[str, Any]]:
 def span(name: str, seconds: float, **attributes: str | int) -> dict[str, Any]:
     return {
         "name": name,
+        "spanId": f"{next(SPAN_IDS):016x}",
         "startTimeUnixNano": "1800000000000000000",
         "endTimeUnixNano": str(1_800_000_000_000_000_000 + round(seconds * 1e9)),
         "attributes": [
@@ -100,16 +110,40 @@ def span(name: str, seconds: float, **attributes: str | int) -> dict[str, Any]:
     }
 
 
+def inside(*spans: dict[str, Any]) -> list[dict[str, Any]]:
+    """Put each span in the span before it."""
+    for outer, inner in itertools.pairwise(spans):
+        inner["parentSpanId"] = outer["spanId"]
+    return list(spans)
+
+
 def call(
-    caller: str, seconds: float, tokens: tuple[int, int, int] = (0, 0, 0)
+    seconds: float, tokens: tuple[int, int, int] = (0, 0, 0), kind: str | None = "name"
 ) -> list[dict[str, Any]]:
-    """Give the two spans of one LLM call: the span of the agent and the span of the SDK."""
+    """Give the spans of one call to the Claude API. Without a kind, the interpreter calls."""
     names = ("input_tokens", "cache_read.input_tokens", "output_tokens")
     usage = {f"gen_ai.usage.{name}": count for name, count in zip(names, tokens, strict=True)}
-    return [
-        span("llm", seconds, **{"llm.caller": caller}),
-        span("anthropic.messages.create", seconds, **usage),
-    ]
+    caller, outer = "interpreter", span("interpret", seconds)
+    if kind is not None:
+        caller = "text_reader"
+        outer = span("text_read", seconds, **{"text.op": "read", "text.kind": kind})
+    return inside(
+        outer,
+        span("llm", seconds, **{"llm.caller": caller, "llm.model": HAIKU}),
+        span(
+            "anthropic.messages.create", seconds, **{"gen_ai.provider.name": "anthropic"}, **usage
+        ),
+    )
+
+
+def local_call(seconds: float) -> list[dict[str, Any]]:
+    attributes = {
+        "llm.caller": "text_reader",
+        "llm.model": "gemma4:31b",
+        "gen_ai.provider.name": "ollama",
+    }
+    outer = span("text_read", seconds, **{"text.op": "read", "text.kind": "name"})
+    return inside(outer, span("llm", seconds, **attributes))
 
 
 def write_spans(run_dir: Path, spans: Sequence[dict[str, Any]]) -> None:
@@ -227,27 +261,71 @@ def test_the_llm_metrics_of_a_run(
     old, new = commit(repo, "old"), commit(repo, "fix")
     answers = [record("text read", 4.0), record("llm answer", 5.0), record("text read", 6.0)]
     calls = [
-        *call("text_reader", 1.0, (400, 0, 20)),
-        *call("text_reader", 2.0, (400, 0, 20)),
-        *call("text_reader", 6.0, (400, 0, 20)),
-        *call("interpreter", 3.0, (1_234_567, 6000, 100)),
+        *call(1.0, (400, 0, 20)),
+        *call(2.0, (400, 0, 20)),
+        *call(6.0, (400, 0, 20)),
+        *call(3.0, (1_234_567, 6000, 100), kind=None),
     ]
     write_run(tmp_path / "runs", "20261201-000000", old)
     write_run(tmp_path / "runs", "20261202-000000", new, answers, spans=calls)
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| llm_text_calls | 0 | 3 |" in lines
-    assert "| llm_screen_calls | 0 | 1 |" in lines
+    assert "| llm_calls | 0 | 4 |" in lines
     assert "| llm_unusable | 0 | 1 |" in lines
     assert "| llm_minutes | 0.00 | 0.20 |" in lines
-    assert "| llm_text_median_s | - | 2.00 |" in lines
-    assert "| llm_text_p95_s | - | 5.60 |" in lines
-    assert "| llm_screen_median_s | - | 3.00 |" in lines
-    assert "| llm_screen_p95_s | - | 3.00 |" in lines
     assert "| llm_input_tokens | 0 | 1235767 |" in lines
     assert "| llm_cached_tokens | 0 | 6000 |" in lines
     assert "| llm_output_tokens | 0 | 160 |" in lines
+
+
+def test_the_calls_are_apart_by_purpose_provider_and_model(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    names = [*call(1.0, (400, 0, 20)), *call(2.0, (400, 0, 20)), *call(6.0, (400, 0, 20))]
+    screen = [*call(3.0, (7000, 6000, 100), kind=None), *call(3.0, (7000, 6000, 100), kind=None)]
+    logo = call(4.0, (440, 0, 300), kind="logo")
+    chinese = call(5.0, (300, 0, 10))
+    chinese[0]["attributes"] = span("", 0, **{"text.op": "to_chinese"})["attributes"]
+    runs = tmp_path / "runs"
+    write_run(runs, "20261201-000000", old, spans=[*names, *screen])
+    write_run(runs, "20261201-010000", old, spans=names)
+    write_run(runs, "20261202-000000", new, spans=[*names, *logo, *chinese, *local_call(9.0)])
+    write_run(runs, "20261202-010000", new, spans=names * 5, completed=False)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    head = lines.index(
+        "| purpose | provider | model | change | runs | calls | minutes | median_s | p95_s"
+        " | input_tokens | cached_tokens | output_tokens |"
+    )
+    assert lines[head - 2 : head] == ["### llm_requests", ""]
+    haiku = f"anthropic | {HAIKU}"
+    assert lines[head + 2 : head + 9] == [
+        f"| interpreter | {haiku} | no | 1 of 2 | 2 | 0.10 | 3.00 | 3.00 | 14000 | 12000 | 200 |",
+        f"| read logo | {haiku} | yes | 1 of 1 | 1 | 0.07 | 4.00 | 4.00 | 440 | 0 | 300 |",
+        f"| read name | {haiku} | no | 2 of 2 | 3 | 0.15 | 2.00 | 5.60 | 1200 | 0 | 60 |",
+        f"| read name | {haiku} | yes | 1 of 1 | 3 | 0.15 | 2.00 | 5.60 | 1200 | 0 | 60 |",
+        "| read name | ollama | gemma4:31b | yes | 1 of 1 | 1 | 0.15 | 9.00 | 9.00 | - | - | - |",
+        f"| to_chinese | {haiku} | yes | 1 of 1 | 1 | 0.08 | 5.00 | 5.00 | 300 | 0 | 10 |",
+        "",
+    ]
+
+
+def test_a_call_that_does_not_tell_its_provider_has_an_unknown_provider(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = commit(repo, "fix")
+    bare = span("llm", 1.0, **{"llm.caller": "text_reader", "llm.model": "gemma4:31b"})
+    write_run(tmp_path / "runs", "20261202-000000", new, spans=[bare])
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    row = (
+        "| text_reader | unknown | gemma4:31b | yes | 1 of 1 | 1 | 0.02 | 1.00 | 1.00 | - | - | - |"
+    )
+    assert row in lines
 
 
 def test_the_spans_of_the_sdk_give_the_llm_metrics(
@@ -272,7 +350,8 @@ def test_the_spans_of_the_sdk_give_the_llm_metrics(
     transport = httpx2.MockTransport(lambda request: httpx2.Response(200, json=message))
     client = anthropic.Anthropic(api_key="test", http_client=httpx2.Client(transport=transport))
     image = np.full((40, 200, 3), 220, np.uint8)
-    assert ClaudeTextReader(client, "claude-haiku-5-5").read(image, TextKind.NAME) == ("光之翼",)
+    reader = TracedTextReader(ClaudeTextReader(client, HAIKU))
+    assert reader.read(image, TextKind.NAME) == ("光之翼",)
     new = commit(repo, "fix")
     run_dir = write_run(tmp_path / "runs", "20261202-000000", new, [record("text read", 1.0)])
     (run_dir / "spans.jsonl").unlink()
@@ -280,19 +359,22 @@ def test_the_spans_of_the_sdk_give_the_llm_metrics(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| llm_text_calls | - | 1 |" in lines
+    assert "| llm_calls | - | 1 |" in lines
     assert "| llm_unusable | - | 0 |" in lines
     assert "| llm_input_tokens | - | 7099 |" in lines
     assert "| llm_cached_tokens | - | 6136 |" in lines
     assert "| llm_output_tokens | - | 22 |" in lines
     assert not [line for line in lines if line.startswith("- llm_")]
+    [row] = [line for line in lines if line.startswith("| read name |")]
+    assert row.startswith(f"| read name | anthropic | {HAIKU} | yes | 1 of 1 | 1 |")
+    assert row.endswith("| 7099 | 6136 | 22 |")
 
 
 def test_a_run_without_whole_spans_has_no_llm_metrics(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, new = commit(repo, "old"), commit(repo, "fix")
-    calls = call("text_reader", 1.0)
+    calls = call(1.0)
     absent = write_run(tmp_path / "runs", "20261201-000000", old, spans=calls)
     (absent / "spans.jsonl").unlink()
     cut = write_run(tmp_path / "runs", "20261202-000000", new, spans=calls)
@@ -301,7 +383,9 @@ def test_a_run_without_whole_spans_has_no_llm_metrics(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| llm_text_calls | - | - |" in lines
+    assert "| llm_calls | - | - |" in lines
+    assert not [line for line in lines if line.startswith("| read name |")]
+    assert "- llm_requests: no `spans.jsonl` in 20261201-000000" in lines
     assert "| completed | 1 (100%) | 1 (100%) |" in lines
     assert (
         "- llm_input_tokens, llm_cached_tokens, llm_output_tokens: no `spans.jsonl` in 20261201-000000"
@@ -317,15 +401,14 @@ def test_a_call_without_a_span_of_the_sdk_has_no_tokens(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, new = commit(repo, "old"), commit(repo, "fix")
-    local = span("llm", 1.0, **{"llm.caller": "text_reader"})
-    write_run(tmp_path / "runs", "20261201-000000", old, spans=call("text_reader", 1.0, (9, 0, 1)))
+    write_run(tmp_path / "runs", "20261201-000000", old, spans=call(1.0, (9, 0, 1)))
     # The interpreter used the API and the text reader used a local model.
-    mixed = [local, *call("interpreter", 1.0, (9, 0, 1))]
+    mixed = [*local_call(1.0), *call(1.0, (9, 0, 1), kind=None)]
     write_run(tmp_path / "runs", "20261202-000000", new, spans=mixed)
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| llm_text_calls | 1 | 1 |" in lines
+    assert "| llm_calls | 1 | 2 |" in lines
     assert "| llm_input_tokens | 9 | - |" in lines
     assert (
         "- llm_input_tokens, llm_cached_tokens, llm_output_tokens: a span `llm` without a span"
@@ -337,8 +420,8 @@ def test_a_metric_can_read_the_spans(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, new = commit(repo, "old"), commit(repo, "fix")
-    write_run(tmp_path / "runs", "20261201-000000", old, spans=call("interpreter", 9.0))
-    write_run(tmp_path / "runs", "20261202-000000", new, spans=call("interpreter", 1.0))
+    write_run(tmp_path / "runs", "20261201-000000", old, spans=call(9.0, kind=None))
+    write_run(tmp_path / "runs", "20261202-000000", new, spans=call(1.0, kind=None))
     metric = (
         f"-- commits: {new}\n-- spans: llm[llm.caller]\n"
         "select run, true as triggered, bool_or(seconds > 5) as failed from spans"
@@ -387,7 +470,7 @@ def test_each_version_has_its_own_metrics(
 ) -> None:
     old, fix = commit(repo, "old"), commit(repo, "fix")
     later = commit(repo, "fewer calls")
-    calls = call("interpreter", 1.0) * 5
+    calls = call(1.0, kind=None) * 5
     write_run(tmp_path / "runs", "20261201-000000", old, spans=calls)
     write_run(tmp_path / "runs", "20261202-000000", fix, spans=calls)
     write_run(tmp_path / "runs", "20261203-000000", later)
@@ -404,7 +487,7 @@ def test_each_version_has_its_own_metrics(
         and len(cells) == len(names)
     }
     assert [rows[v]["change"] for v in (old, fix, later)] == ["no", "yes", "yes"]
-    assert [rows[v]["llm_screen_calls"] for v in (old, fix, later)] == ["5", "5", "0"]
+    assert [rows[v]["llm_calls"] for v in (old, fix, later)] == ["5", "5", "0"]
 
 
 def test_the_report_tells_when_no_run_has_the_change(
@@ -641,11 +724,10 @@ def test_no_record_is_zero_only_when_the_code_of_the_version_writes_the_record(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| llm_screen_calls | - | 0 |" in lines
+    assert "| llm_calls | - | 0 |" in lines
     assert (
-        "- llm_text_calls, llm_screen_calls, llm_unusable, llm_minutes, llm_text_median_s,"
-        " llm_text_p95_s, llm_screen_median_s, llm_screen_p95_s: the code does not write"
-        " `llm answer` in 20261201-000000" in lines
+        "- llm_calls, llm_unusable, llm_minutes: the code does not write `llm answer` in"
+        " 20261201-000000" in lines
     )
 
 
@@ -663,11 +745,20 @@ def test_a_field_of_a_different_type_is_not_recorded(
     assert "- steps, swipes: no field `act.gesture` (string) in 20261202-000000" in lines
 
 
+def test_a_need_can_be_a_whole_span_or_an_attribute_that_can_be_missing() -> None:
+    needs = parse_needs("-- spans: llm, text_read[text.kind]?\nselect 1")
+
+    assert [(str(need), need.optional) for need in needs] == [
+        ("llm", False),
+        ("text_read[text.kind]", True),
+    ]
+
+
 def test_a_metric_that_reads_the_base_metrics_has_their_needs() -> None:
     metric = parse_metric("-- commits: 1a2b3c4\nselect run from base_metrics")
 
     needs = {str(need) for need in metric.needs}
-    assert {"act.gesture", "cycle.time", "survey result", "llm[llm.caller]"} <= needs
+    assert {"act.gesture", "cycle.time", "survey result", "llm"} <= needs
 
 
 def test_an_empty_value_of_the_metric_is_not_a_run_without_a_failure(
@@ -716,10 +807,13 @@ def test_the_inputs_hold_exactly_what_the_calculations_read() -> None:
     declared |= {f"{name}[{field}]" for name, entry in spans.items() for field in entry["fields"]}
     source = (SCRIPTS / "statistics" / "sources" / "events.sql").read_text("utf-8")
     needed = {entry["field"] for entry in identity.values() if entry["file"] == "run.log"}
-    for file in (SCRIPTS / "statistics").glob("metrics/*.sql"):
+    files = [*(SCRIPTS / "statistics").glob("metrics/*.sql")]
+    for file in [*files, *(SCRIPTS / "statistics").glob("breakdowns/*.sql")]:
         sql = file.read_text("utf-8")
         needs = parse_needs(sql)
-        needed |= {str(need) for need in needs}
+        whole_spans = {need.record for need in needs if need.span and need.path is None}
+        assert whole_spans <= set(spans), file.name
+        needed |= {str(need) for need in needs} - whole_spans
         read = {
             name
             for part in re.findall(r"(?:event|name) (?:=|in) (\(.*?\)|'.*?')", sql)

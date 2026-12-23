@@ -60,7 +60,7 @@ does not write them again, and each base metric has one algorithm.
 
 - `scripts/statistics/` holds each definition one time, as DuckDB views and
   macros. The directory of a file is its category: `inputs/`, `sources/`,
-  `metrics/` and `confidence/`. `run_stats.py` finds the runs of a change and
+  `metrics/`, `breakdowns/` and `confidence/`. `run_stats.py` finds the runs of a change and
   prints the result. `docs/how-to/run-statistics.md` tells how to use it.
 - The records come before the calculations. `inputs/` declares each record and
   field that the statistics read, and each SQL file names its needs.
@@ -78,18 +78,21 @@ does not write them again, and each base metric has one algorithm.
 | `run_minutes` | base metric | the time from the first to the last record |
 | `steps` | base metric | the count of `act` records |
 | `swipes` | base metric | the count of `act` records with a swipe |
-| `llm_text_calls`, `llm_screen_calls` | base metrics | the counts of `llm` spans, for each caller |
+| `llm_calls` | base metric | the count of `llm` spans |
 | `llm_unusable` | base metric | the `llm` spans without a `text read` or `llm answer` record |
-| `llm_minutes`, `llm_*_median_s`, `llm_*_p95_s` | base metrics | the time of the `llm` spans, in total and for one call of each caller |
+| `llm_minutes` | base metric | the total time of the `llm` spans |
 | `llm_input_tokens`, `llm_cached_tokens`, `llm_output_tokens` | base metrics | the usage on the spans of the Anthropic SDK |
+| `llm_requests` | breakdown | the calls, the time and the tokens for each purpose, provider and model |
 | `cycles`, `cycle_median_s`, `cycle_p95_s` | base metrics | the count of cycles, and the time from one cycle to the next |
 | `p_works` | macro | the method of #140, on the runs where the target triggered |
 
 The response time of a gesture has no definition until #136 gives the data.
 No record and no span has it today, so it is not in `inputs/`.
 
-The user asked for LLM metrics from new log records or from the LLM spans. The
-spans have all of it, so the agent logs nothing new:
+The user asked for LLM metrics from new log records or from the LLM spans, and
+to tell apart the purpose, the model and the provider of a call. The spans have
+all of it, with one exception: a call to a local model did not tell its
+provider. The `llm` span of the Ollama reader now has `gen_ai.provider.name`.
 
 - In each of the 68 runs with an `llm` span, the count of these spans is the
   count of usable and unusable answers in the log.

@@ -80,7 +80,11 @@ class OllamaTextReader:
             }
         ).encode()
         start = time.monotonic()
-        attributes = {"llm.model": self.model, "llm.caller": "text_reader"}
+        attributes = {
+            "llm.model": self.model,
+            "llm.caller": "text_reader",
+            "gen_ai.provider.name": "ollama",
+        }
         try:
             with tracer.start_as_current_span("llm", attributes=attributes):
                 raw = self.post(f"{self.base_url}/api/chat", body, self.timeout)

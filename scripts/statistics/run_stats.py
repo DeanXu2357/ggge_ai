@@ -12,6 +12,7 @@ tells how to write it. The directory of a file is its category:
   inputs/      the records, the spans and the fields that a run must have
   sources/     the tables that hold the run logs and the spans
   metrics/     the base metrics, one row for each run
+  breakdowns/  the parts of a base metric, one row for each run and part
   confidence/  the probability that a change works
 """
 
@@ -41,7 +42,7 @@ UNKNOWN = "unknown"
 COMMITS = re.compile(r"^--\s*commits:\s*(.+)$", re.MULTILINE)
 NEEDS = re.compile(r"^--\s*(needs|spans):(.*(?:\n--(?!\s*\w+:).*)*)", re.MULTILINE)
 NEED = re.compile(r"([a-z][a-z0-9 ]*)(?:\.([A-Za-z_]\w*(?:\[\])?(?:\.[A-Za-z_]\w*(?:\[\])?)*))?")
-SPAN = re.compile(r"([a-z][\w.]*)\[([a-z][\w.]*)\]")
+SPAN = re.compile(r"([a-z][\w.]*)(?:\[([a-z][\w.]*)\])?(\?)?")
 SQL_BLOCK = re.compile(r"^```sql\s*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 SPAN_FILE = "spans.jsonl"
 PRIORS = (0.5, 0.2)
@@ -68,21 +69,24 @@ class MetricError(Exception):
 
 @dataclass(frozen=True)
 class Need:
-    """What a calculation reads: a record of 'run.log', a field of it, or a span attribute."""
+    """What a calculation reads: a record of 'run.log', a span, or a field of one of them.
+
+    The calculation handles an optional need that a run did not record."""
 
     record: str
     path: str | None
     span: bool = False
+    optional: bool = False
 
     def __str__(self) -> str:
-        if self.span:
-            return f"{self.record}[{self.path}]"
-        return self.record if self.path is None else f"{self.record}.{self.path}"
+        if self.path is None:
+            return self.record
+        return f"{self.record}[{self.path}]" if self.span else f"{self.record}.{self.path}"
 
     @property
     def names(self) -> tuple[str, ...]:
-        if self.span:
-            return self.record, self.path or ""
+        if self.span and self.path is not None:
+            return self.record, self.path
         fields = () if self.path is None else self.path.replace("[]", "").split(".")
         return self.record, *fields
 
@@ -107,8 +111,9 @@ class Inputs:
         return self.entry(need).get("option")
 
     def describe(self, need: Need) -> str:
-        kind = self.type_of(need)
-        return f"`{need}`" if kind is None else f"`{need}` ({kind})"
+        notes = [self.type_of(need), "can be missing" if need.optional else None]
+        found = ", ".join(note for note in notes if note)
+        return f"`{need}` ({found})" if found else f"`{need}`"
 
 
 @dataclass(frozen=True)
@@ -157,9 +162,9 @@ def parse_needs(text: str) -> tuple[Need, ...]:
                 continue
             need = (SPAN if span else NEED).fullmatch(name)
             if need is None:
-                wanted = "a span with an attribute" if span else "a record or a field"
+                wanted = "a span or an attribute" if span else "a record or a field"
                 raise MetricError(f"'{name}' in '-- {line[1]}:' is not {wanted}")
-            needs.append(Need(need[1], need[2], span))
+            needs.append(Need(need[1], need[2], span, span and need[3] is not None))
     return tuple(needs)
 
 
@@ -321,14 +326,15 @@ def find_span_gaps(
     """Give the reason for each run that did not record the span attribute."""
     entry = inputs.entry(need)
     outer = entry.get("inside", need.record)
-    value = "attributes[$path]"
+    value = "attributes[$path::varchar]"
     if inputs.type_of(need) == "number":
         value = f"try_cast({value} as double)"
+    has = f"($path::varchar is null or {value} is not null)"
     found = {
         run: counts
         for run, *counts in con.execute(
             "select run, count(*) filter (name = $outer), count(*) filter (name = $name),"
-            f" count(*) filter (name = $name and {value} is not null) from spans group by run",
+            f" count(*) filter (name = $name and {has}) from spans group by run",
             {"outer": outer, "name": need.record, "path": need.path},
         ).fetchall()
     }
@@ -388,6 +394,13 @@ def base_outputs(con: duckdb.DuckDBPyConnection) -> list[Output]:
     return outputs
 
 
+def breakdown_outputs() -> list[Output]:
+    return [
+        Output((file.stem,), parse_needs(file.read_text("utf-8")))
+        for file in definitions("breakdowns")
+    ]
+
+
 def output_gaps(
     con: duckdb.DuckDBPyConnection, outputs: Iterable[Output], runs: Iterable[Run]
 ) -> dict[Output, dict[str, list[str]]]:
@@ -396,7 +409,7 @@ def output_gaps(
     found: dict[Output, dict[str, list[str]]] = {}
     for output in outputs:
         reasons = found.setdefault(output, {})
-        for need in output.needs:
+        for need in (need for need in output.needs if not need.optional):
             for run, reason in find_gaps(con, need, inputs, runs).items():
                 names = reasons.setdefault(reason, [])
                 if run not in names:
@@ -436,6 +449,7 @@ def load_runs(con: duckdb.DuckDBPyConnection, runs: Mapping[Run, bool | None]) -
     metrics = load_definitions(con, "metrics")
     joins = " ".join(f"join {name} using (run)" for name in metrics)
     con.execute(f"create view base_metrics as select * from (select run from runs) {joins}")
+    load_definitions(con, "breakdowns")
     load_definitions(con, "confidence")
 
 
@@ -501,6 +515,11 @@ def table(header: Sequence[str], rows: Iterable[Sequence[Any]]) -> list[str]:
     ]
 
 
+def median_cell(column: str, kind: str, only: str = "") -> str:
+    pattern = "{:.2f}" if kind == "DOUBLE" else "{:.10g}"
+    return f"format('{pattern}', median({column}){only})"
+
+
 def summaries(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     """Give the SQL that puts the runs of a group into one cell, for each base metric."""
     found = {"runs": "count(*)::varchar"}
@@ -510,10 +529,8 @@ def summaries(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
             found[name] = (
                 f"format('{{}} ({{:.0f}}%)', count(*) filter ({name}), 100 * avg({name}::int))"
             )
-        elif kind == "DOUBLE":
-            found[name] = f"format('{{:.2f}}', median({name}) filter (completed))"
         elif name != "run":
-            found[name] = f"format('{{:.10g}}', median({name}) filter (completed))"
+            found[name] = median_cell(name, kind, " filter (completed)")
     return found | {
         "triggered": "count(*) filter (triggered)::varchar",
         "failed": "count(*) filter (failed)::varchar",
@@ -548,7 +565,39 @@ def confidence(con: duckdb.DuckDBPyConnection, where: str, environment: Sequence
     )
 
 
-def environment_report(con: duckdb.DuckDBPyConnection, environment: Sequence[str]) -> list[str]:
+def breakdown_table(
+    con: duckdb.DuckDBPyConnection,
+    name: str,
+    without: Sequence[str],
+    where: str,
+    environment: Sequence[str],
+) -> list[str]:
+    """Give the medians of the complete runs that have each part, without the runs in 'without'."""
+    columns = [
+        (column, kind)
+        for column, kind, *_ in con.execute(f"describe {name}").fetchall()
+        if column != "run"
+    ]
+    keys = [column for column, kind in columns if kind == "VARCHAR"]
+    values = {column: median_cell(column, kind) for column, kind in columns if column not in keys}
+    rows = con.execute(
+        "with complete as (select run, has_change, count(*) over (partition by has_change) as total"
+        f" from results where {where} and completed and not list_contains(?, run))"
+        f" select {', '.join(keys)}, has_change, format('{{}} of {{}}', count(*), any_value(total)),"
+        f" {', '.join(values.values())} from {name} join complete using (run)"
+        f" group by {', '.join(keys)}, has_change order by {', '.join(keys)}, has_change",
+        [*environment, without],
+    ).fetchall()
+    if not rows:
+        return []
+    return [f"### {name}", "", *table((*keys, "change", "runs", *values), rows)]
+
+
+def environment_report(
+    con: duckdb.DuckDBPyConnection,
+    environment: Sequence[str],
+    breakdowns: Mapping[str, Sequence[str]],
+) -> list[str]:
     where = "game_version = ? and path = ? and stage = ? and platform = ?"
 
     def distinct(column: str) -> str:
@@ -585,6 +634,11 @@ def environment_report(con: duckdb.DuckDBPyConnection, environment: Sequence[str
         *table(
             ("metric", "without the change", "with the change"),
             zip(parts, groups.get(False, empty), groups.get(True, empty), strict=True),
+        ),
+        *(
+            line
+            for name, without in breakdowns.items()
+            for line in breakdown_table(con, name, without, where, environment)
         ),
         *table(("version", "change", *parts), versions),
         *table(("run with the change", "version", "completed", "triggered", "failed"), runs),
@@ -657,9 +711,11 @@ def report(root: Path, metric: Metric) -> list[str]:
         if empty := [run for run in load_metric(con, metric) if run not in known]:
             gaps[outputs[-1]]["the metric gives an empty value"] = empty
         clear_unrecorded(con, gaps)
+        parts = output_gaps(con, breakdown_outputs(), kept)
+        breakdowns = {str(output): unrecorded(found) for output, found in parts.items()}
         for environment in environments:
-            lines += environment_report(con, environment)
-    return [*lines, *not_recorded(gaps), *left_out(reasons)]
+            lines += environment_report(con, environment, breakdowns)
+    return [*lines, *not_recorded(gaps | parts), *left_out(reasons)]
 
 
 def check(root: Path, metric: Metric | None) -> tuple[list[str], bool]:
@@ -668,7 +724,7 @@ def check(root: Path, metric: Metric | None) -> tuple[list[str], bool]:
     runs, reasons = clean_runs(root)
     with duckdb.connect() as con:
         load_runs(con, dict.fromkeys(runs))
-        outputs = base_outputs(con)
+        outputs = [*base_outputs(con), *breakdown_outputs()]
         if metric is not None:
             outputs.append(Output(METRIC_COLUMNS, metric.needs))
         gaps = output_gaps(con, outputs, runs)

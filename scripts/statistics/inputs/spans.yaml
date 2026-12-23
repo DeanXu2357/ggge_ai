@@ -9,18 +9,29 @@
 # inside:  Each span of this name holds one such span. A run where one of them holds none did
 #          not record it.
 #
-# Each file in 'metrics/' names what it reads in a line '-- spans:'.
+# Each file in 'metrics/' and 'breakdowns/' names what it reads in a line '-- spans:'. A '?'
+# after a name means that the attribute can be missing. The value then shows as unknown or as
+# '-', and the run counts.
 
 llm:
   meaning: One LLM call. The loop waits for the answer. A failed call has a span also.
   fields:
     llm.caller: string # 'text_reader' or 'interpreter'
+    llm.model: string # the model that the caller asked for
+    gen_ai.provider.name: string # only when no SDK span has it, for example 'ollama'
+
+text_read:
+  meaning: One question to the text reader. It holds the 'llm' span.
+  fields:
+    text.op: string # 'read' or 'to_chinese'
+    text.kind: string # what 'read' reads, for example 'name' or 'logo'
 
 anthropic.messages.create:
   package: anthropic
   inside: llm
   meaning: The request of the call to the Claude API. A local model has no such span.
   fields:
+    gen_ai.provider.name: string
     gen_ai.usage.input_tokens: number # all input tokens, also those from the cache
     gen_ai.usage.cache_read.input_tokens: number
     gen_ai.usage.output_tokens: number

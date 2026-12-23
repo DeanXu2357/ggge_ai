@@ -134,7 +134,7 @@ def test_the_chinese_form_of_a_logo_comes_from_its_text_without_an_image() -> No
     assert "機動戦士ガンダム\n0083" in message["content"]
 
 
-def test_each_request_is_one_llm_span_with_the_model() -> None:
+def test_each_request_is_one_llm_span_with_the_model_and_the_provider() -> None:
     exporter = recorded_spans()
 
     reader(FakePost({"lines": ["光之翼"]})).read(IMAGE, TextKind.NAME)
@@ -143,6 +143,7 @@ def test_each_request_is_one_llm_span_with_the_model() -> None:
     assert dict(span.attributes or {}) == {
         "llm.model": "gemma4:31b",
         "llm.caller": "text_reader",
+        "gen_ai.provider.name": "ollama",
     }
 
 

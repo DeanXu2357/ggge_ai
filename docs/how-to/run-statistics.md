@@ -81,7 +81,8 @@ This example is for a change after which the map sync does not wait.
   example `act, plan input.newest.borders`. A name is a record, or a record
   and the path of a field. The needs of `base_metrics` need no line.
 - `-- spans:` names each span and attribute that the query reads, for example
-  `llm[llm.caller]`. A metric needs one of the two lines, or both.
+  `llm[llm.caller]`. A metric needs one of the two lines, or both. A `?` after
+  an attribute tells that a run can have no value there, and still counts.
 - Do not calculate a rate, a count or a confidence in the query. The shared
   definitions do this.
 - The query can read only the tables below. It cannot read a
@@ -108,16 +109,31 @@ answer, and has no time for a call of the interpreter.
 
 | Metric | Tells |
 |---|---|
-| `llm_text_calls`, `llm_screen_calls` | the calls of the text reader and of the screen interpreter, also the failed calls |
+| `llm_calls` | all calls, also the failed calls |
 | `llm_unusable` | the calls that gave no usable answer: a failed call, or an answer that the code refused |
 | `llm_minutes` | the total time of the calls. The loop waits for each call, so this time is a part of `run_minutes` |
-| `llm_text_median_s`, `llm_text_p95_s`, `llm_screen_median_s`, `llm_screen_p95_s` | the time of one call. It includes the retries of the SDK |
 | `llm_input_tokens` | all input tokens, also those from the cache |
 | `llm_cached_tokens` | the part of `llm_input_tokens` that came from the cache |
 | `llm_output_tokens` | the output tokens |
 
 A run where a local model answered some calls has no tokens, because only the
 Anthropic SDK records them.
+
+The table `llm_requests` gives the parts of these metrics, with one row for
+each purpose, provider and model, without and with the change:
+
+| Column | Tells |
+|---|---|
+| `purpose` | `read` with the kind of text (`name`, `text`, `chip`, `logo`), `to_chinese` for the name of a series, or `interpreter` for the name of a screen |
+| `provider` | the service that got the call, for example `anthropic` or `ollama` |
+| `model` | the model that the call asked for |
+| `runs` | how many of the complete runs made such calls. The medians are of these runs only |
+| `median_s`, `p95_s` | the time of one call. It includes the retries of the SDK |
+
+Compare the time of a call in this table and not in total: a logo takes three
+times as long as a name, so a total moves when the mix of the purposes moves.
+`llm_unusable` has no parts, because the log does not tell the purpose of an
+answer.
 
 ## Run the script
 
@@ -149,12 +165,16 @@ Each calculation is in one SQL file. The directory is its category:
 | `inputs/` | the records, the spans and the fields that a run must have |
 | `sources/` | the tables that hold the run logs and the spans |
 | `metrics/` | the base metrics |
+| `breakdowns/` | the parts of a base metric |
 | `confidence/` | the probability that a change works |
 
 To add a base metric, add a file to `metrics/`. The file creates a view with
 the name of the file, with the column `run` and one row for each run. The
 script then shows each other column: the share of the runs for a boolean, and
 the median of the complete runs for a number.
+
+A file in `breakdowns/` creates a view with one row for each run and part. Each
+text column is a part of the name, and each number shows as a median.
 
 The file starts with `-- needs:`, with each record or field that it reads, or
 with `-- spans:`, with each span and attribute. Add a new name to
