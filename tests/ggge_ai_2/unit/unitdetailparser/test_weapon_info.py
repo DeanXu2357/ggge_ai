@@ -9,6 +9,7 @@ import pytest
 
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import (
+    DamageType,
     GridMark,
     ReadingBlock,
     WeaponCategory,
@@ -222,3 +223,23 @@ def test_finds_the_limit_header_on_a_decoded_frame() -> None:
     info = read_weapon_info(_decoded_card(), [], DECODED_DX)
 
     assert info.limit is not None
+
+
+# A crop of an emulator frame, run 20261224-022207, frame 76576. The page is one pixel off
+# the phone layout, so the EN cell holds the line to the next column.
+EDGE_CARD = DECODED_CARD.with_name("weapon_info_r022207_x290_y130.png")
+EDGE_DX = 19
+
+
+def test_reads_the_values_when_a_cell_holds_the_column_line() -> None:
+    crop = cv2.imread(str(EDGE_CARD))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[130 : 130 + crop.shape[0], 290 : 290 + crop.shape[1]] = crop
+    unmatched: list[str] = []
+
+    info = read_weapon_info(image, unmatched, EDGE_DX)
+
+    assert (info.range, info.power, info.en, info.hit, info.critical) == ("1-2", 3100, 21, 100, 5)
+    assert info.damage_types == frozenset({DamageType.BEAM})
+    assert unmatched == []

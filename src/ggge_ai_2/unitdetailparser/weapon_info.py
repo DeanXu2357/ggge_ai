@@ -73,6 +73,8 @@ TEXT_BOTTOM = 925
 WORD_SCORE = 0.8
 # Ink wider than this outside the brackets and the known words is an unknown damage type.
 UNKNOWN_WORD = 15
+# The best place of a known word can be this far off its ink.
+WORD_PAD = 2
 # A wider gap ends the damage text; other ink of the page can stand further right.
 TEXT_GAP = 40
 GRID = (1392, 187, 1985, 780)
@@ -250,7 +252,7 @@ def _damage_types(image: np.ndarray, dx: int, unmatched: list[str]) -> frozenset
     # of the glyph boxes.
     covered = np.zeros(mask.shape[1], bool)
     for _, left, right in hits:
-        covered[left:right] = True
+        covered[max(0, left - WORD_PAD) : right + WORD_PAD] = True
     inner = [glyph for glyph in text[1:-1] if not covered[glyph[0] : glyph[2]].all()]
     if not hits or sum(glyph[2] - glyph[0] for glyph in inner) > UNKNOWN_WORD:
         unmatched.append("weapon_info.damage_types")
