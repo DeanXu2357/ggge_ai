@@ -60,8 +60,8 @@ does not write them again, and each base metric has one algorithm.
 
 - `scripts/statistics/` holds each definition one time, as DuckDB views and
   macros. The directory of a file is its category: `inputs/`, `sources/`,
-  `metrics/`, `breakdowns/` and `confidence/`. `run_stats.py` finds the runs of a change and
-  prints the result. `docs/how-to/run-statistics.md` tells how to use it.
+  `metrics/`, `content/`, `breakdowns/` and `confidence/`. `run_stats.py` finds
+  the runs of a change and prints the result. `docs/how-to/run-statistics.md` tells how to use it.
 - The records come before the calculations. `inputs/` declares each record and
   field that the statistics read, and each SQL file names its needs.
   `run_stats.py --check` compares them with the current code and with each
@@ -85,6 +85,29 @@ does not write them again, and each base metric has one algorithm.
 | `llm_requests` | breakdown | the calls, the time and the tokens for each purpose, provider and model |
 | `cycles`, `cycle_median_s`, `cycle_p95_s` | base metrics | the count of cycles, and the time from one cycle to the next |
 | `p_works` | macro | the method of #140, on the runs where the target triggered |
+
+### Content of a run
+
+The user asked for metrics that show the phase of a run and the result of each
+phase: the map sync is complete, the units of each side, the cells of each
+terrain, the skills and weapons of the units, and the errors and warnings of
+the run. The user also asked to tell apart the phases in the map sync, and to
+use spans for this and not log records, because each step needs the phase.
+
+- The planner has clear phases, but did not record them. Each span
+  `map_sync.decide` now has the attributes `map_sync.phase` and
+  `map_sync.terrain_cells`.
+- The phase is on the span of each step, and no span holds a full phase. A
+  span is written when it ends, so a run that stops would lose the span of the
+  phase where it stopped. In 14 of the 15 stopped runs with spans, also the
+  last step has its span.
+- `docs/how-to/run-statistics.md` has the phases and the metrics.
+- A count without DuckDB gives the same content for each of the 92 runs.
+- A replay of 20261220-225718, the run of #147, gives `explore` and then
+  `confirm units` from decision 153 to the end. A replay of 20261222-010353
+  goes from `explore` to `harvest` with decision 229.
+- The old runs have no such attributes. So they have no time for the phases in
+  the map sync, and the first full device run with this code must show them.
 
 The response time of a gesture has no definition until #136 gives the data.
 No record and no span has it today, so it is not in `inputs/`.

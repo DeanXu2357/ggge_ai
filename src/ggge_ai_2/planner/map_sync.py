@@ -4,6 +4,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
+from enum import StrEnum
 from random import Random
 from typing import ClassVar, Protocol
 
@@ -41,11 +42,20 @@ MapSyncAction = (
 )
 
 
+class MapSyncPhase(StrEnum):
+    EXPLORE = "explore"
+    # All four borders and each cell are known, but not each unit.
+    CONFIRM_UNITS = "confirm units"
+    HARVEST = "harvest"
+
+
 class MapSync(Protocol):
     # The mappings of the units are by the anchor cell of each unit on the finished map. None
     # is a part that the survey did not read.
     @property
     def judgment(self) -> MapJudgment | None: ...
+    @property
+    def phase(self) -> MapSyncPhase: ...
     @property
     def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]: ...
     @property
@@ -184,6 +194,14 @@ class MapSyncPlanner:
     @property
     def views(self) -> tuple[View, ...]:
         return tuple(self._views)
+
+    @property
+    def phase(self) -> MapSyncPhase:
+        if self._terrain is not None:
+            return MapSyncPhase.HARVEST
+        if self._judgment is not None and self._judgment.complete():
+            return MapSyncPhase.CONFIRM_UNITS
+        return MapSyncPhase.EXPLORE
 
     @property
     def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:

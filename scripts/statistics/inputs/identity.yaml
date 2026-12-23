@@ -5,6 +5,8 @@
 # missing: ended     A run from before 'run.json' existed counts as ended.
 # missing: phone     The run counts as a run on a phone. The runs from before the field used
 #                    the one phone of the project, so they can still be the baseline.
+# missing: no crash  The run did not crash. A run from before 'run.json' existed also has no
+#                    such field, so a crash of it is not known.
 #
 # 'run.log' gives the fields of its first record.
 
@@ -52,3 +54,8 @@ ended_at:
   file: run.json
   field: ended_at
   missing: ended
+
+crash:
+  file: run.json
+  field: error
+  missing: no crash

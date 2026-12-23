@@ -51,7 +51,8 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import TapAlly, TapEmpty, TapEnemy, UiAction, Wait
-from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncPlanner, SurveyDone
+from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncPhase
+from ggge_ai_2.planner.map_sync import MapSyncPlanner, SurveyDone
 from ggge_ai_2.planner.unit_gaps import Part
 from ggge_ai_2.planner.unit_survey import UnitSurvey
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -176,6 +177,17 @@ def test_on_a_finished_map_the_planner_presses_the_panel_of_the_locked_enemy(pla
     assert isinstance(action, UiAction)
     assert action.operation.name == "player_phase_overview__enemy_panel_tap"
     assert {outcome.then.screen for outcome in action.operation.outcomes} >= {SUMMARY, TAB}
+
+
+def test_the_planner_tells_the_phase_of_the_map_sync(planner: Factory):
+    plan = planner()
+    assert plan.phase is MapSyncPhase.EXPLORE
+
+    # The enemy has no brief yet, so the map is complete and not finished.
+    plan.decide(given(on(OVERVIEW, 1.0), history((1.0, UNLOCKED))))
+    assert plan.phase is MapSyncPhase.CONFIRM_UNITS
+    plan.decide(given(on(OVERVIEW, 2.0), history((1.0, UNLOCKED), (2.0, LOCKED))))
+    assert plan.phase is MapSyncPhase.HARVEST
 
 
 def test_on_a_finished_map_the_planner_locks_a_unit_without_its_detail(planner: Factory):

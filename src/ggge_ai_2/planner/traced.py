@@ -11,7 +11,7 @@ from ggge_ai_2.belief.contract import UnitPanel
 from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
-from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncFactory
+from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncFactory, MapSyncPhase
 from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList
 from ggge_ai_2.uisearch.contract import UiSearch
@@ -31,6 +31,10 @@ class TracedMapSync:
     @property
     def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
         return self.inner.details
+
+    @property
+    def phase(self) -> MapSyncPhase:
+        return self.inner.phase
 
     @property
     def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
@@ -75,6 +79,8 @@ class TracedMapSync:
         with tracer.start_as_current_span("map_sync.decide") as span:
             action = self.inner.decide(belief)
             span.set_attribute("action", type(action).__name__)
+            span.set_attribute("map_sync.phase", self.inner.phase.value)
+            span.set_attribute("map_sync.terrain_cells", len(self.inner.terrain_boxes))
             return action
 
 

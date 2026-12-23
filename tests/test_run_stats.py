@@ -51,6 +51,24 @@ WRITES = (
     "text_read",
     "text.op",
     "text.kind",
+    "wait",
+    "map_sync.decide",
+    "map_sync.phase",
+    "map_sync.terrain_cells",
+    "terrain survey",
+    "read",
+    "weapon skill list",
+    "ability list",
+    "anchor",
+    "weapons",
+    "mech_skills",
+    "pilot_skills",
+    "mech_abilities",
+    "pilot_abilities",
+    "missing",
+    "level",
+    "terrain",
+    "error",
     "plan input",
     "plan output",
     "newest",
@@ -162,6 +180,10 @@ def write_run(
     traced: bool = True,
     platform: dict[str, str] | None = None,
     spans: Sequence[dict[str, Any]] = (),
+    end: float = 60.0,
+    missing: int = 0,
+    terrain: Sequence[Sequence[str]] = (),
+    error: str | None = None,
 ) -> Path:
     run_dir = root / name
     run_dir.mkdir(parents=True)
@@ -170,13 +192,18 @@ def write_run(
     )
     if traced:
         records = [*records, record("plan output", 50.0, step="other")]
-    last = [record("survey result", 60.0)] if completed else [record("sense", 60.0)]
+    last = [record("survey result", end, missing=missing) if completed else record("sense", end)]
     lines = [first, *records, *last]
     (run_dir / "run.log").write_text("".join(json.dumps(line) + "\n" for line in lines), "utf-8")
     meta = {
         "ended_at": "2026-12-23T10:00:00+08:00" if ended else None,
         "service": {"build_revision": "a978c3ab022acdb9"},
+        "error": error,
     }
+    if completed:
+        cells = [[[x, 0], {"terrains": kinds, "source": "box"}] for x, kinds in enumerate(terrain)]
+        result = json.dumps({"stage": {"terrain": cells}})
+        (run_dir / "survey_result.json").write_text(result, "utf-8")
     if platform is not None:
         meta["environment"] = {"script": {}, "device_service": {"platform": platform}}
     (run_dir / "run.json").write_text(json.dumps(meta), "utf-8")
@@ -426,6 +453,256 @@ def test_a_metric_can_read_the_spans(
         f"-- commits: {new}\n-- spans: llm[llm.caller]\n"
         "select run, true as triggered, bool_or(seconds > 5) as failed from spans"
         " where name = 'llm' and attributes['llm.caller'] = 'interpreter' group by run"
+    )
+
+    lines = report(tmp_path, capsys, metric)
+
+    assert "| failed | 1 | 0 |" in lines
+
+
+ENEMY_VISIT = "player_phase_overview__enemy_panel_tap"
+OUR_VISIT = "select_action_in_battle__ally_panel_tap"
+
+
+def visit(at: float, step: str, anchor: tuple[int, int], weapons: int = 3) -> list[dict[str, Any]]:
+    lists = {"weapons": weapons, "mech_skills": 0, "pilot_skills": 2}
+    abilities = {"mech_abilities": 4, "pilot_abilities": 1}
+    return [
+        record("act", at, step=step, gesture="Tap()"),
+        record("weapon skill list", at + 1, anchor=anchor, **lists),
+        record("ability list", at + 1, anchor=anchor, **abilities),
+    ]
+
+
+def survey() -> list[dict[str, Any]]:
+    """Give the records of a survey that visits three units and reads two cells."""
+    return [
+        record("act", 6.0, step="map_sync_swipe", gesture="Swipe()"),
+        record("act", 66.0, step="map_sync_tap_enemy", gesture="Tap()"),
+        record("act", 126.0, step="map_sync_tap_empty", gesture="Tap()"),
+        *visit(180.0, ENEMY_VISIT, (1, 2)),
+        *visit(240.0, ENEMY_VISIT, (3, 4)),
+        *visit(300.0, OUR_VISIT, (5, 6)),
+        # The second visit of a unit replaces the first one.
+        record("act", 354.0, step="map_sync_tap_enemy", gesture="Tap()"),
+        *visit(360.0, ENEMY_VISIT, (1, 2), weapons=5),
+        record("act", 420.0, step="map_sync_tap_empty", gesture="Tap()"),
+        record("act", 450.0, step="map_sync_swipe", gesture="Swipe()"),
+    ]
+
+
+def decisions(
+    records: Sequence[dict[str, Any]], confirm: float = 66.0, harvest: float = 126.0
+) -> list[dict[str, Any]]:
+    """Give the span of the planner for each step, and link the record of the step to it.
+
+    The exploration read the terrain of one cell, and each tap on an empty cell reads one more.
+    """
+    spans: list[dict[str, Any]] = []
+    cells = 0
+    for step in (line for line in records if line["message"] in ("act", "wait")):
+        at = step["time"] - START
+        phase = "harvest" if at >= harvest else "confirm units" if at >= confirm else "explore"
+        cells = max(cells, int(phase == "harvest"))
+        progress = {"map_sync.phase": phase, "map_sync.terrain_cells": cells}
+        step["trace_id"] = f"{len(spans):032x}"
+        spans.append(span("map_sync.decide", 0.001, **progress) | {"traceId": step["trace_id"]})
+        cells += step["step"] == "map_sync_tap_empty"
+    return spans
+
+
+def content_of(lines: Sequence[str]) -> dict[str, dict[str, str]]:
+    """Give the content of each run with the change, by the name of the run."""
+    start = next(i for i, line in enumerate(lines) if line.startswith("| content of the run |"))
+    names, _, *rows = itertools.takewhile(bool, lines[start:])
+    cells = [[cell.strip() for cell in row.strip("|").split("|")] for row in (names, *rows)]
+    return {row[0]: dict(zip(cells[0], row, strict=True)) for row in cells[1:]}
+
+
+def test_the_content_tells_the_phase_and_the_result_of_each_phase(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    end = record("terrain survey", 606.0, cells=5, read=4)
+    problem = {"level": "WARNING"}
+    warnings = [record("terrain tap failed", 400.0, **problem)] * 2
+    records = [*survey(), *warnings, end]
+    write_run(tmp_path / "runs", "20261201-000000", old, completed=False)
+    write_run(
+        tmp_path / "runs",
+        "20261202-000000",
+        new,
+        records,
+        end=1206.0,
+        missing=1,
+        spans=decisions(records),
+    )
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert "| map_finished | 0 (0%) | 1 (100%) |" in lines
+    assert "| harvested | 0 (0%) | 1 (100%) |" in lines
+    assert "| explore_minutes | - | 1.00 |" in lines
+    assert "| enemy_units | - | 2 |" in lines
+    assert content_of(lines)["20261202-000000"] == {
+        "content of the run": "20261202-000000",
+        "phase": "result",
+        "explore_minutes": "1.00",
+        "confirm_minutes": "1.00",
+        "terrain_minutes": "1.40",
+        "harvest_move_minutes": "2.60",
+        "unit_detail_minutes": "4.00",
+        "text_minutes": "10.00",
+        "errors": "0",
+        "warnings": "2",
+        "terrain_cells": "4",
+        "missing": "1",
+        "enemy_units": "2",
+        "our_units": "1",
+        "npc_allies": "0",
+        "weapons": "11",
+        "pilot_skills": "6",
+        "mech_skills": "0",
+        "pilot_abilities": "3",
+        "mech_abilities": "12",
+    }
+
+
+def test_the_content_tells_where_a_run_stopped(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = commit(repo, "fix")
+    swipe = record("act", 6.0, step="map_sync_swipe", gesture="Swipe()")
+    lock = record("act", 36.0, step="map_sync_tap_enemy", gesture="Tap()")
+    tap = record("act", 66.0, step="map_sync_tap_empty", gesture="Tap()")
+    terrain = record("terrain survey", 96.0, cells=5, read=5)
+    stopped = {
+        "20261202-000000": ([], "entry"),
+        "20261202-010000": ([record("wait", 1.0, step="map_sync_wait")], "map sync: explore"),
+        "20261202-020000": ([swipe, lock], "map sync: confirm units"),
+        "20261202-030000": ([swipe, lock, tap], "map sync: harvest"),
+        "20261202-050000": ([swipe, lock, tap, terrain], "text"),
+    }
+    for name, (records, _) in stopped.items():
+        spans = decisions(records, confirm=36.0, harvest=66.0)
+        write_run(tmp_path / "runs", name, new, records, completed=False, spans=spans, end=486.0)
+    stopped["20261202-040000"] = (records := survey(), "map sync: harvest")
+    # The process stopped before it wrote the span of its last step.
+    spans = decisions(records)[:-1]
+    write_run(
+        tmp_path / "runs", "20261202-040000", new, records, completed=False, spans=spans, end=486.0
+    )
+
+    content = content_of(report(tmp_path, capsys, PROBE.format(commits=new)))
+
+    assert {name: row["phase"] for name, row in content.items()} == {
+        name: phase for name, (_, phase) in stopped.items()
+    }
+    # A run that stopped tells how far it came, and has no value for what it did not reach.
+    row = content["20261202-040000"]
+    assert [row[name] for name in ("enemy_units", "our_units", "weapons")] == ["2", "1", "11"]
+    assert [row[name] for name in ("terrain_cells", "text_minutes", "missing")] == ["2", "-", "-"]
+    assert row["harvest_move_minutes"] == "0.60"
+    # The time of the phase where a run stopped goes on until the last record.
+    row = content["20261202-020000"]
+    minutes = ("explore_minutes", "confirm_minutes", "terrain_minutes", "unit_detail_minutes")
+    assert [row[name] for name in minutes] == ["0.50", "7.50", "-", "-"]
+
+
+def test_a_run_from_before_the_phase_of_the_map_sync_has_no_time_for_it(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    progress = ("map_sync.phase", "map_sync.terrain_cells")
+    write_code(repo, [name for name in WRITES if name not in progress])
+    new = commit(repo, "fix")
+    records = [*survey(), record("terrain survey", 606.0, cells=5, read=5)]
+    old = [span("map_sync.decide", 0.001, action="TapEmpty")]
+    write_run(tmp_path / "runs", "20261202-000000", new, records, end=1206.0, spans=old)
+    write_run(tmp_path / "runs", "20261202-010000", new, survey(), completed=False, spans=old)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    whole, stopped = content_of(lines).values()
+    assert "| map_finished | - | 2 (100%) |" in lines
+    assert [whole["phase"], stopped["phase"]] == ["result", "map sync: harvest"]
+    assert [whole[name] for name in ("unit_detail_minutes", "text_minutes")] == ["4.00", "10.00"]
+    for name in ("explore_minutes", "confirm_minutes", "terrain_minutes", "harvest_move_minutes"):
+        assert whole[name] == stopped[name] == "-"
+    assert [whole["terrain_cells"], stopped["terrain_cells"]] == ["5", "-"]
+
+
+def test_the_terrain_shows_the_cells_of_each_kind(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = commit(repo, "fix")
+    terrain = [["space"], ["space"], ["ground", "atmospheric"], ["atmospheric", "ground"]]
+    write_run(tmp_path / "runs", "20261202-000000", new, terrain=[*terrain, ["ground"]])
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    head = lines.index("| terrain | change | runs | cells |")
+    assert lines[head + 2 : head + 6] == [
+        "| atmospheric + ground | yes | 1 of 1 | 2 |",
+        "| ground | yes | 1 of 1 | 1 |",
+        "| space | yes | 1 of 1 | 2 |",
+        "",
+    ]
+
+
+def test_a_result_without_its_file_is_not_a_result_without_terrain(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = commit(repo, "fix")
+    run_dir = write_run(tmp_path / "runs", "20261202-000000", new, terrain=[["space"]])
+    (run_dir / "survey_result.json").unlink()
+    write_run(tmp_path / "runs", "20261202-010000", new, completed=False)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert "- terrain_kinds: no `survey_result.json` in 20261202-000000" in lines
+
+
+def test_the_problems_are_the_warnings_the_errors_and_the_crash_of_each_run(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    glyphs = record("unmatched glyphs", 5.0, level="WARNING")
+    guard = record("guard on an unreadable screen", 6.0, level="ERROR")
+    runs = tmp_path / "runs"
+    write_run(runs, "20261201-000000", old, [glyphs] * 4)
+    # A run that stopped shows its problems also, because they can be the reason.
+    write_run(runs, "20261202-000000", new, [glyphs, guard], completed=False)
+    write_run(runs, "20261202-010000", new, [glyphs] * 3, completed=False, error="AdbError")
+    write_run(runs, "20261202-020000", new)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    head = lines.index("| level | problem | change | runs | count |")
+    assert lines[head + 2 : head + 7] == [
+        "| ERROR | crash: AdbError | yes | 1 of 3 | 1 |",
+        "| ERROR | guard on an unreadable screen | yes | 1 of 3 | 1 |",
+        "| WARNING | unmatched glyphs | no | 1 of 1 | 4 |",
+        "| WARNING | unmatched glyphs | yes | 2 of 3 | 2 |",
+        "",
+    ]
+    content = content_of(lines)
+    assert [(row["errors"], row["warnings"]) for row in content.values()] == [
+        ("1", "1"),
+        ("1", "3"),
+        ("0", "0"),
+    ]
+
+
+def test_a_metric_can_read_the_content(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    swipe = record("act", 6.0, step="map_sync_swipe", gesture="Swipe()")
+    write_run(tmp_path / "runs", "20261201-000000", old, [swipe], completed=False)
+    write_run(tmp_path / "runs", "20261202-000000", new, survey(), completed=False)
+    metric = (
+        f"-- commits: {new}\n"
+        "select run, true as triggered, phase = 'map sync: explore' as failed from run_content"
     )
 
     lines = report(tmp_path, capsys, metric)
@@ -805,15 +1082,22 @@ def test_the_inputs_hold_exactly_what_the_calculations_read() -> None:
     }
     spans = yaml.safe_load((inputs / "spans.yaml").read_text("utf-8"))
     declared |= {f"{name}[{field}]" for name, entry in spans.items() for field in entry["fields"]}
-    source = (SCRIPTS / "statistics" / "sources" / "events.sql").read_text("utf-8")
+    sources = (SCRIPTS / "statistics").glob("sources/*.sql")
+    source = "".join(file.read_text("utf-8") for file in sources)
     needed = {entry["field"] for entry in identity.values() if entry["file"] == "run.log"}
-    files = [*(SCRIPTS / "statistics").glob("metrics/*.sql")]
-    for file in [*files, *(SCRIPTS / "statistics").glob("breakdowns/*.sql")]:
+    declared |= set(yaml.safe_load((inputs / "survey_result.yaml").read_text("utf-8")))
+    for file in [
+        file
+        for category in ("metrics", "content", "breakdowns")
+        for file in (SCRIPTS / "statistics").glob(f"{category}/*.sql")
+    ]:
         sql = file.read_text("utf-8")
         needs = parse_needs(sql)
-        whole_spans = {need.record for need in needs if need.span and need.path is None}
-        assert whole_spans <= set(spans), file.name
-        needed |= {str(need) for need in needs} - whole_spans
+        whole = {need.record for need in needs if need.path is None}
+        assert whole <= {*spans, *records}, file.name
+        needed |= {str(need) for need in needs} - {
+            name for name in whole if {**spans, **records}[name]["fields"]
+        }
         read = {
             name
             for part in re.findall(r"(?:event|name) (?:=|in) (\(.*?\)|'.*?')", sql)

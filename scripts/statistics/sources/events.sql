@@ -5,6 +5,7 @@ select regexp_extract(filename, '([^/]+)/run\.log$', 1) as run,
        -- record has the epoch. Do not compare the two columns.
        if(is_cycle, null, (record->>'time')::double) as logged_at,
        if(is_cycle, (record->>'time')::double, null) as cycle_at,
+       record->>'level' as level,
        record->>'step' as step,
        record->>'gesture' as gesture,
        record->>'trace_id' as trace_id,

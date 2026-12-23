@@ -9,7 +9,7 @@
 # inside:  Each span of this name holds one such span. A run where one of them holds none did
 #          not record it.
 #
-# Each file in 'metrics/' and 'breakdowns/' names what it reads in a line '-- spans:'. A '?'
+# Each file in 'metrics/', 'content/' and 'breakdowns/' names what it reads in a line '-- spans:'. A '?'
 # after a name means that the attribute can be missing. The value then shows as unknown or as
 # '-', and the run counts.
 
@@ -35,3 +35,9 @@ anthropic.messages.create:
     gen_ai.usage.input_tokens: number # all input tokens, also those from the cache
     gen_ai.usage.cache_read.input_tokens: number
     gen_ai.usage.output_tokens: number
+
+map_sync.decide:
+  meaning: One decision of the map sync planner. Each step on the map or in a unit has one.
+  fields:
+    map_sync.phase: string # 'explore', 'confirm units' or 'harvest', after the decision
+    map_sync.terrain_cells: number # the cells whose terrain the harvest has at that time
