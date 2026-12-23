@@ -41,8 +41,7 @@ from ggge_ai_2.mapgeom.contract import (
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import (
-    CELL_PIXELS,
-    SwipeMap,
+    MoveCamera,
     TapEmpty,
     TapEnemy,
     UiAction,
@@ -223,7 +222,7 @@ def assert_only_a_mark_tap(
 
     action = plan.decide(belief(sensed(1, start), sensed(2, after)))
 
-    assert isinstance(action, SwipeMap)
+    assert isinstance(action, MoveCamera)
     assert "terrain tap failed" not in [record.getMessage() for record in caplog.records]
 
 
@@ -351,22 +350,21 @@ def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
     start = replace(start, hidden_boxes=frozenset(start.cells))
     plan = survey({(3, 2)})
     senses = [sensed(1, start)]
-    swipes: list[SwipeMap] = []
+    moves: list[MoveCamera] = []
     for at in range(2, 8):
         action = plan.decide(belief(*senses))
-        if isinstance(action, SwipeMap):
-            swipes.append(action)
+        if isinstance(action, MoveCamera):
+            moves.append(action)
         mark = box(action.cell) if isinstance(action, TapEmpty) else None
         senses.append(sensed(at, replace(start, tap_mark=mark)))
-        if len(swipes) == 2:
+        if len(moves) == 2:
             break
 
-    # The finger moves down one cell, so the camera moves up. The camera does not move in this
-    # test, so the second approach moves toward the target.
-    first, second = swipes
-    assert first.end[0] == first.start[0]
-    assert first.end[1] - first.start[1] == CELL_PIXELS
-    assert second.end[1] < second.start[1]
+    # The camera moves up one cell. The camera does not move in this test, so the second
+    # approach moves toward the target.
+    first, second = moves
+    assert first.move == (0, -1)
+    assert second.move[1] > 0
 
 
 # The enemy panel area takes the top left cells out of the region. The middle of the view, (2, 1),
@@ -374,30 +372,29 @@ def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
 PANEL_AREA = tuple((x, y) for x in range(4) for y in range(2))
 
 
-def swipes_until(
+def moves_until(
     plan: MapSyncPlanner, start: MapReading, count: int, *before: Sensed
-) -> list[SwipeMap]:
+) -> list[MoveCamera]:
     """Decide after 'before' on 'start' again and again, with the mark of each empty tap, until
-    'count' swipes. The camera does not move."""
+    'count' camera moves. The camera does not move."""
     senses = [*before] or [sensed(1, start)]
-    swipes: list[SwipeMap] = []
+    moves: list[MoveCamera] = []
     for at in range(len(senses) + 1, 20):
         action = plan.decide(belief(*senses))
-        if isinstance(action, SwipeMap):
-            swipes.append(action)
-        if len(swipes) == count or plan.finished():
+        if isinstance(action, MoveCamera):
+            moves.append(action)
+        if len(moves) == count or plan.finished():
             break
         mark = box(action.cell) if isinstance(action, TapEmpty) else None
         senses.append(sensed(at, replace(start, tap_mark=mark)))
-    return swipes
+    return moves
 
 
 def test_a_target_in_the_panel_area_moves_to_the_nearest_cell_that_shows_its_box() -> None:
-    (swipe,) = swipes_until(survey({(2, 1)}), without(reading(), *PANEL_AREA), 1)
+    (move,) = moves_until(survey({(2, 1)}), without(reading(), *PANEL_AREA), 1)
 
-    # The finger moves down two cells, so the camera moves up and the target shows at (2, 3).
-    assert swipe.end[0] == swipe.start[0]
-    assert swipe.end[1] - swipe.start[1] == 2 * CELL_PIXELS
+    # The camera moves up two cells, so the target shows at (2, 3).
+    assert move.move == (0, -2)
 
 
 def test_a_target_whose_box_does_not_fit_moves_to_the_nearest_cell_where_it_fits() -> None:
@@ -405,10 +402,9 @@ def test_a_target_whose_box_does_not_fit_moves_to_the_nearest_cell_where_it_fits
     # hidden, so its box does not fit. The box fits one cell right.
     start = without(reading(), (0, 0), (1, 0), (0, 1), (1, 1))
 
-    (swipe,) = swipes_until(survey({(2, 1)}), start, 1)
+    (move,) = moves_until(survey({(2, 1)}), start, 1)
 
-    assert swipe.end[0] - swipe.start[0] == CELL_PIXELS
-    assert swipe.end[1] == swipe.start[1]
+    assert move.move == (-1, 0)
 
 
 def test_a_readable_target_moves_to_where_its_box_fits_before_it_moves_toward_the_middle() -> None:
@@ -417,11 +413,10 @@ def test_a_readable_target_moves_to_where_its_box_fits_before_it_moves_toward_th
     # box fits one cell right, on (4, 2).
     start = without(reading(), (2, 1))
 
-    (swipe,) = swipes_until(survey({(3, 2)}), start, 1)
+    (move,) = moves_until(survey({(3, 2)}), start, 1)
 
-    # The finger moves right one cell, so the camera moves left and the target shows at (4, 2).
-    assert swipe.end[0] - swipe.start[0] == CELL_PIXELS
-    assert swipe.end[1] == swipe.start[1]
+    # The camera moves left one cell, so the target shows at (4, 2).
+    assert move.move == (-1, 0)
 
 
 def test_a_failed_target_in_the_middle_moves_one_cell_to_another_camera_place() -> None:
@@ -429,15 +424,15 @@ def test_a_failed_target_in_the_middle_moves_one_cell_to_another_camera_place() 
     assert first_tap(plan, reading()) == TapEmpty((2, 1))
     failed = [sensed(1, reading()), sensed(2, reading(mark=box((2, 1))))]
 
-    (swipe,) = swipes_until(plan, reading(), 1, *failed)
+    (move,) = moves_until(plan, reading(), 1, *failed)
 
-    assert abs(swipe.end[0] - swipe.start[0]) + abs(swipe.end[1] - swipe.start[1]) == CELL_PIXELS
+    assert abs(move.move[0]) + abs(move.move[1]) == 1
 
 
 def test_a_target_that_stays_in_the_panel_area_is_given_up() -> None:
     plan = survey({(2, 1)})
 
-    swipes_until(plan, without(reading(), *PANEL_AREA), 3)
+    moves_until(plan, without(reading(), *PANEL_AREA), 3)
 
     assert plan.terrain_unread.get((2, 1)) == "no camera place allows a tap"
 
@@ -460,7 +455,7 @@ def test_a_mark_tap_that_shows_a_box_records_it() -> None:
 def test_a_view_without_a_known_place_gets_no_tap() -> None:
     lost = replace(reading(borders=frozenset()), cells={(0, 0): CellReading.EMPTY})
 
-    assert isinstance(first_tap(survey({(3, 0)}), lost), SwipeMap)
+    assert isinstance(first_tap(survey({(3, 0)}), lost), MoveCamera)
 
 
 def test_swipes_without_a_new_terrain_keep_searching_for_remaining_cells() -> None:
@@ -471,7 +466,7 @@ def test_swipes_without_a_new_terrain_keep_searching_for_remaining_cells() -> No
     for at in range(1, 20):
         senses.append(sensed(at, view_right))
         action = plan.decide(belief(*senses))
-        if isinstance(action, SwipeMap):
+        if isinstance(action, MoveCamera):
             swipes += 1
         if swipes >= 6:
             break
@@ -507,7 +502,7 @@ def test_with_nothing_tappable_in_view_the_planner_swipes_toward_the_nearest_gap
     first = first_tap(plan, view_right)
     assert isinstance(first, TapEmpty)
     after = replace(view_right, tap_mark=box(first.cell))
-    swipe = plan.decide(belief(sensed(1, view_right), sensed(2, after)))
+    move = plan.decide(belief(sensed(1, view_right), sensed(2, after)))
 
-    assert isinstance(swipe, SwipeMap)
-    assert swipe.end[0] > swipe.start[0]
+    assert isinstance(move, MoveCamera)
+    assert move.move[0] < 0

@@ -5,8 +5,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import ClassVar
 
-from ggge_ai_2.actuator.contract import Swipe, Tap
+from ggge_ai_2.actuator.contract import Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
+from ggge_ai_2.agent.map_swipe import camera_swipe
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
 from ggge_ai_2.belief.contract import (
@@ -21,7 +22,7 @@ from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import (
-    SwipeMap,
+    MoveCamera,
     TapAlly,
     TapEmpty,
     TapEnemy,
@@ -115,10 +116,17 @@ class MapSyncPlan:
                 return self._map_tap("map_sync_tap_ally", cell, belief, _menu(belief))
             case TapEmpty(cell):
                 return self._map_tap("map_sync_tap_empty", cell, belief, belief)
-            case SwipeMap(start, end, duration):
-                band = danger_rects(self.uisim, belief, self.screen)
-                swipe = Swipe(start, end, duration)
-                return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
+            case MoveCamera(move):
+                return self._map_swipe(move, belief)
+
+    def _map_swipe(self, move: tuple[float, float], belief: Belief) -> Step:
+        reading = belief.history[-1].map if belief.history else None
+        swipe = None if reading is None else camera_swipe(reading, move)
+        if swipe is None:
+            log.warning("no valid map swipe", extra={"move": move})
+            return Step("map_sync_swipe", None, (), 0.0, ())
+        band = danger_rects(self.uisim, belief, self.screen)
+        return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
 
     def _map_tap(self, name: str, cell: ViewCell, belief: Belief, expected: Belief) -> Step:
         reading = belief.history[-1].map if belief.history else None

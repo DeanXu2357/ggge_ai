@@ -14,11 +14,11 @@ from ggge_ai_2.mapgeom.contract import CellContent, MapCell, MapGeometry, MapJud
 from ggge_ai_2.mapgeom.contract import TapMark, UnitBrief, UnitId, View
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
-from ggge_ai_2.planner.map_moves import CELL_PIXELS, DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
-from ggge_ai_2.planner.map_moves import Move, SwipeMap, TapAlly, TapEmpty
+from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
+from ggge_ai_2.planner.map_moves import Move, MoveCamera, TapAlly, TapEmpty
 from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
 from ggge_ai_2.planner.map_moves import in_view_range, is_readable, move_toward, open_detail
-from ggge_ai_2.planner.map_moves import shift_to_map, swipe_map, unit_anchors, view_centre
+from ggge_ai_2.planner.map_moves import shift_to_map, unit_anchors, view_centre
 from ggge_ai_2.planner.map_moves import way_back
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
@@ -37,7 +37,7 @@ class SurveyDone:
 
 
 MapSyncAction = (
-    UiAction | TapAlly | TapEnemy | TapEmpty | SwipeMap | Wait | SurveyDone | Unreachable
+    UiAction | TapAlly | TapEnemy | TapEmpty | MoveCamera | Wait | SurveyDone | Unreachable
 )
 
 
@@ -115,9 +115,9 @@ class MapSyncPlanner:
     """Survey the map in two steps. The exploration joins the whole map and confirms each unit.
     The harvest then reads the terrain of each empty cell and the detail of each unit."""
 
-    # The jitter moves a swipe back off the exact reverse of the last swipe. Then the
-    # next swipe starts from a new view and does not repeat a view that joins nothing.
-    SWIPE_JITTER: ClassVar[int] = 125
+    # The jitter, in cells, moves the camera back off the exact reverse of the last move. Then
+    # the next move starts from a new view and does not repeat a view that joins nothing.
+    MOVE_JITTER: ClassVar[float] = 1.0
     # The deadline of 'player_phase_overview__map_ally_unit' in 'stages.json'.
     ALLY_TAP_DEADLINE: ClassVar[float] = 4.6
     # The panel presses in the command menu before returning to the overview.
@@ -140,7 +140,7 @@ class MapSyncPlanner:
     rng: Random
     _judgment: MapJudgment | None = field(default=None, init=False)
     _last_frame: int | None = field(default=None, init=False)
-    _last_drag: tuple[int, int] | None = field(default=None, init=False)
+    _last_move: tuple[float, float] | None = field(default=None, init=False)
     # Each tap that can leave the mark has a number. Only the sense right after the tap shows
     # the effect of the tap alone, so that sense must show the mark on the tapped cell. Later
     # readings with a mark keep the number until the next tap or a sense off the overview.
@@ -348,11 +348,11 @@ class MapSyncPlanner:
             return Wait()
         latest, frame_seq = current.map, current.still.frame_seq
         if judgment.current is None:
-            if self._last_drag is None and self._terrain is None:
+            if self._last_move is None and self._terrain is None:
                 return Wait()
-            (x, y), jitter = self._last_drag or (0, 0), self.SWIPE_JITTER
-            back = (-x + self.rng.randint(-jitter, jitter), -y + self.rng.randint(-jitter, jitter))
-            return self._swipe(latest, back)
+            (x, y), jitter = self._last_move or (0, 0), self.MOVE_JITTER
+            back = (-x + self.rng.uniform(-jitter, jitter), -y + self.rng.uniform(-jitter, jitter))
+            return self._move(back)
         shift = shift_to_map(judgment.current, latest.cells)
         if self._terrain is not None:
             return self._harvest_step(judgment, latest, shift, belief, current)
@@ -392,7 +392,7 @@ class MapSyncPlanner:
             action = TapEnemy(candidate)
         elif self._mark_move is not None:
             (move, _), self._mark_move = self._mark_move, None
-            action = self._swipe(latest, self._drag(move))
+            action = self._move(move)
         else:
             move = None if stalled else self.exploration_move(judgment)
             if move is None:
@@ -547,7 +547,7 @@ class MapSyncPlanner:
 
     def _travel(
         self, latest: MapReading, move: Move, frame_seq: int, target: MapCell | None = None
-    ) -> TapEmpty | SwipeMap | Wait:
+    ) -> TapEmpty | MoveCamera | Wait:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one. The camera can move one cell more
         # than the swipe asks (run 20261204-235128, frame 219), so the mark must stay in view
@@ -561,7 +561,7 @@ class MapSyncPlanner:
             if cell is not None:
                 self._mark_move = (move, target)
                 return self._tap_empty(cell, frame_seq, False)
-        return self._swipe(latest, self._drag(move))
+        return self._move(move)
 
     def _harvest_step(
         self,
@@ -577,10 +577,10 @@ class MapSyncPlanner:
         assert belief.ui is not None and judgment.current is not None and terrain is not None
         if self._mark_move is not None:
             (move, target), self._mark_move = self._mark_move, None
-            swipe = self._swipe(latest, self._drag(move))
+            action = self._move(move)
             if target is not None and in_view_range(judgment.current, target):
                 terrain.approached(target)
-            return swipe
+            return action
         pending = self._pending_units(judgment)
         visible: list[tuple[UnitReading, MapCell, bool]] = []
         for unit in latest.units:
@@ -686,14 +686,13 @@ class MapSyncPlanner:
                     return False
         return True
 
-    def _swipe(self, latest: MapReading, drag: tuple[int, int]) -> SwipeMap | Wait:
-        swipe = swipe_map(latest, drag)
-        if swipe is None:
-            log.warning("no valid map swipe", extra={"drag": drag})
+    def _move(self, move: tuple[float, float]) -> MoveCamera | Wait:
+        if move == (0, 0):
+            log.warning("no valid map swipe", extra={"move": move})
             return Wait()
-        self._last_drag = (swipe.end[0] - swipe.start[0], swipe.end[1] - swipe.start[1])
+        self._last_move = move
         self._still = False
-        return swipe
+        return MoveCamera(move)
 
     def exploration_move(self, judgment: MapJudgment) -> Move | None:
         """Return the next move of the camera in the exploration, or None when nothing is left.
@@ -789,9 +788,6 @@ class MapSyncPlanner:
         shortest = max(1, -(-reach // 3))
         length = max(shortest, min(max(shortest, 2 * reach // 3), abs(distance)))
         return length if distance > 0 else -length
-
-    def _drag(self, move: Move) -> tuple[int, int]:
-        return (-move[0] * CELL_PIXELS, -move[1] * CELL_PIXELS)
 
     def _moved(self, cell: tuple[int, int], move: Move) -> tuple[int, int]:
         return cell[0] + move[0], cell[1] + move[1]
