@@ -7,18 +7,18 @@
     "recognition": 1.0
   },
   "move_range": {
-    "correct": 93,
+    "correct": 92,
     "extra": 2,
-    "false_read": 0.021052631578947368,
+    "false_read": 0.02127659574468085,
     "missed": 0,
     "recognition": 1.0
   },
   "occupied": {
-    "correct": 173,
-    "extra": 7,
-    "false_read": 0.03888888888888889,
+    "correct": 164,
+    "extra": 6,
+    "false_read": 0.03529411764705882,
     "missed": 7,
-    "recognition": 0.9611111111111111
+    "recognition": 0.9590643274853801
   },
   "threat": {
     "correct": 3,
@@ -28,11 +28,11 @@
     "recognition": 1.0
   },
   "units": {
-    "correct": 116,
+    "correct": 110,
     "extra": 0,
     "false_read": 0.0,
     "missed": 2,
-    "recognition": 0.9830508474576272
+    "recognition": 0.9821428571428571
   },
   "weapon_range": {
     "correct": 15,

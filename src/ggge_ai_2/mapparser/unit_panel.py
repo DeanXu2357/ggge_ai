@@ -14,6 +14,7 @@ from ggge_ai_2.mapparser.contract import (
     PanelIcon,
     PilotPanel,
     PilotState,
+    Rect,
     UnitPanel,
 )
 
@@ -103,6 +104,11 @@ ENEMY = PanelLayout(
     overlay_area=(130, 120, 985, 300),
     portrait_line=422,
 )
+# The enemy panel as the left, top, right and bottom parts of the frame width and height: the
+# box 'LEFT_PANEL_BOX' that the interpreter finds on a 2340x1080 frame. Warning: a display
+# cutout inset can move the panel to the left or to the right. This area is the panel with
+# no shift.
+ENEMY_PANEL_AREA = (0.0620, 0.1093, 0.4179, 0.2731)
 # A straight line is a sharp peak of the mean horizontal gradient. Map art, mech art and
 # menus have edges too, but the edges are not straight, so the gradient has no peak.
 LINE_PEAK_HALF = 3
@@ -242,6 +248,11 @@ def panel_shift(image: np.ndarray, layout: PanelLayout) -> int | None:
 
 def has_panel(image: np.ndarray, layout: PanelLayout) -> bool:
     return panel_shift(image, layout) is not None
+
+
+def enemy_panel_area(width: int, height: int) -> Rect:
+    left, top, right, bottom = ENEMY_PANEL_AREA
+    return round(left * width), round(top * height), round(right * width), round(bottom * height)
 
 
 def read_panel(image: np.ndarray, layout: PanelLayout) -> UnitPanel | None:

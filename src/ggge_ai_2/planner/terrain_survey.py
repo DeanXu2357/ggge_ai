@@ -14,7 +14,7 @@ from ggge_ai_2.belief.contract import (
     ViewCell,
 )
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
-from ggge_ai_2.planner.map_moves import Move, view_centre
+from ggge_ai_2.planner.map_moves import Move, in_view_range, view_centre
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ class TerrainSurvey:
 
     def approach_ready(self, cell: MapCell, current: frozenset[MapCell]) -> bool:
         """Return True when an empty cell can still be approached, or give it up."""
-        if cell not in current or self._approaches[cell] < self.MAX_TRIES:
+        if not in_view_range(current, cell) or self._approaches[cell] < self.MAX_TRIES:
             return True
         self.give_up((cell,), "no camera place allows a tap")
         return False
@@ -127,6 +127,27 @@ class TerrainSurvey:
             and above not in current
             and not self._approaches[target]
         )
+
+    def move_to_box_place(self, latest: MapReading, shift: Move, target: MapCell) -> Move | None:
+        """Return the camera move that puts 'target' on the nearest other view cell where this
+        frame can show its box, or None when no view cell can. The move does not go back to a
+        camera place where a tap on the target failed.
+
+        The HUD stays still on the screen when the camera moves, so a view cell that can show a
+        box in this frame can show the box of the target after the move.
+        """
+        x, y = target[0] - shift[0], target[1] - shift[1]
+        moves: list[Move] = []
+        for cell in latest.cells:
+            move = (x - cell[0], y - cell[1])
+            after = (shift[0] + move[0], shift[1] + move[1])
+            if (
+                move != (0, 0)
+                and self._tried_at.get(target) != after
+                and self._box_fits(latest, cell, after)
+            ):
+                moves.append(move)
+        return min(moves, key=lambda move: (abs(move[0]) + abs(move[1]), move), default=None)
 
     def approached(self, target: MapCell) -> None:
         self._approaches[target] += 1
