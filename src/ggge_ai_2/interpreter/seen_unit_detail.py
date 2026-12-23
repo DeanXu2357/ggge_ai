@@ -191,6 +191,7 @@ def _seen_item(
         _text(item.name),
         _text(item.description),
         cut,
+        item.locked,
     )
 
 

@@ -91,7 +91,7 @@ SURVEYED = SurveyedList(
         SurveyedWeapon(1100, WeaponCard(400, 625, "3-5", 4800, 28), None),
     ),
     mech_skills=(SurveyedSkill(1500, SkillCard(252, 600, None, None, crop(4), crop(5))),),
-    pilot_skills=(SurveyedSkill(1920, SkillCard(672, 890, 1, 5, crop(6), crop(7))),),
+    pilot_skills=(SurveyedSkill(1920, SkillCard(672, 890, 1, 5, crop(6), crop(7), locked=True)),),
 )
 TEXTS: dict[int, tuple[str, ...] | None] = {
     1: ("齊射 EX",),
@@ -127,6 +127,7 @@ def test_each_crop_gets_its_text_and_its_file(tmp_path: Path) -> None:
         saved = cv2.imread(str(tmp_path / path))
         assert saved is not None and saved.shape == (30, 120, 3)
     assert mech[0].name == ("單位技能【V2突擊暴風鋼彈 (EX)】",) and mech[0].description is None
+    assert pilot[0].locked is True
     assert (pilot[0].level, pilot[0].sp, pilot[0].description) == (
         1,
         5,

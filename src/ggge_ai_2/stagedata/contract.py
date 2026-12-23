@@ -207,6 +207,9 @@ class StageSkill:
     sp: int | None
     description: Text
     crops: Mapping[str, str]
+    # True for a skill that the level of the pilot does not reach. None is an unread icon, or
+    # stage data from before this field.
+    locked: bool | None = None
 
 
 class ChipKind(StrEnum):

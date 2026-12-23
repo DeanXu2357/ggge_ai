@@ -61,7 +61,9 @@ def test_the_weapon_skill_list_comes_back_whole_and_keeps_its_images() -> None:
         items=(
             parsed.WeaponCard(293, 518, "MAP", 4200, 54),
             parsed.ListHeader(parsed.ListSection.PILOT_SKILLS, 622),
-            parsed.SkillCard(672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text)),
+            parsed.SkillCard(
+                672, 890, 1, 5, parsed.TextImage(name), parsed.TextImage(text), locked=True
+            ),
         ),
         view=view,
     )
@@ -75,6 +77,7 @@ def test_the_weapon_skill_list_comes_back_whole_and_keeps_its_images() -> None:
     assert read.weapon_skill_list.weapons == (belief.WeaponCard(293, 518, "MAP", 4200, 54),)
     (skill,) = read.weapon_skill_list.skills
     assert (skill.top, skill.bottom, skill.level, skill.sp) == (672, 890, 1, 5)
+    assert skill.locked is True
     assert skill.name.image is name and skill.description.image is text
     assert read.weapon_skill_list.view is view
 

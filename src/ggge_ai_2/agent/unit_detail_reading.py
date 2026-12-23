@@ -187,6 +187,7 @@ def _list_item(
         _crop(seen.name),
         _crop(seen.description),
         cut,
+        seen.locked,
     )
 
 

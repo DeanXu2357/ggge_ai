@@ -118,7 +118,7 @@ CARD_ONLY = StageWeapon(
     {},
 )
 MECH_SKILL = StageSkill(("單位技能【V2突擊暴風鋼彈 (EX)】",), None, None, ("(每場戰鬥1次)",), {})
-PILOT_SKILL = StageSkill(("射程增幅",), 1, 5, None, {"name": "crops/u0-p0-name.png"})
+PILOT_SKILL = StageSkill(("射程增幅",), 1, 5, None, {"name": "crops/u0-p0-name.png"}, True)
 
 
 def lists(
