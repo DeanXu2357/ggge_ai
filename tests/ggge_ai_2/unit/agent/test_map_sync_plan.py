@@ -110,7 +110,13 @@ def board(
 
 def sync_plan() -> MapSyncPlan:
     planner = MapSyncPlanner(
-        STAGE, 0, StitchMapGeometry(), BATTLE_SIM, BfsUiSearch(BATTLE_SIM), Random(0)
+        STAGE,
+        0,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        Random(0),
+        lambda latest: {},
     )
     return MapSyncPlan(planner, BATTLE_SIM, SCREEN)
 
@@ -186,7 +192,13 @@ class MovesRight(MapSyncPlanner):
 
 def moves_right() -> MapSyncPlan:
     planner = MovesRight(
-        STAGE, 0, StitchMapGeometry(), BATTLE_SIM, BfsUiSearch(BATTLE_SIM), Random(0)
+        STAGE,
+        0,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        Random(0),
+        lambda latest: {},
     )
     return MapSyncPlan(planner, BATTLE_SIM, SCREEN)
 

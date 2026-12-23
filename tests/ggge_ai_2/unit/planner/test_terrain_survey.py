@@ -139,11 +139,21 @@ def survey(
     missing: set[MapCell],
     frames: dict[MapCell, Terrain] | None = None,
     unvisited: set[MapCell] = set(),
+    room: dict[Edge, int] | None = None,
 ) -> MapSyncPlanner:
     """A planner whose units are visited unless in 'unvisited'. Only the cells in 'missing'
-    have no terrain box. The first sense finishes the map."""
+    have no terrain box. The first sense finishes the map. The camera has the room 'room' in
+    each frame, and no limit toward a border without an entry."""
     frames = {ENEMY: AIR, ALLY: SPACE} if frames is None else frames
-    plan = MapSyncPlanner("stage", 0, FinishedGeometry(), SIM, BfsUiSearch(SIM), Random(0))
+    plan = MapSyncPlanner(
+        "stage",
+        0,
+        FinishedGeometry(),
+        SIM,
+        BfsUiSearch(SIM),
+        Random(0),
+        lambda latest: room or {},
+    )
     if ENEMY not in unvisited:
         plan._units[ENEMY] = visited_unit(ENEMY, False, frames.get(ENEMY), FactionLabel.ENEMY)
     if ALLY not in unvisited:
@@ -417,6 +427,21 @@ def test_a_readable_target_moves_to_where_its_box_fits_before_it_moves_toward_th
 
     # The camera moves left one cell, so the target shows at (4, 2).
     assert move.move == (-1, 0)
+
+
+# The target (2, 1) is in the middle of the view. The cell above left of it is hidden, so its box
+# does not fit. The box fits one cell right, on (3, 1), and one cell down, on (2, 2).
+@pytest.mark.parametrize(("room", "camera"), [(1, (-1, 0)), (0, (0, -1))], ids=["room", "stop"])
+def test_a_target_moves_to_a_box_place_that_the_camera_can_reach(
+    room: int, camera: tuple[int, int]
+) -> None:
+    start = without(reading(), (1, 0))
+
+    (move,) = moves_until(survey({(2, 1)}, room={Edge.LEFT: room}), start, 1)
+
+    # With room on the left, the camera moves left, so the target shows at (3, 1). With no room,
+    # the camera moves up, so the target shows at (2, 2).
+    assert move.move == camera
 
 
 def test_a_failed_target_in_the_middle_moves_one_cell_to_another_camera_place() -> None:

@@ -45,6 +45,7 @@ def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
         BATTLE_SIM,
         BfsUiSearch(BATTLE_SIM),
         rng or Random(0),
+        lambda latest: {},
     )
 
 

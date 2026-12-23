@@ -10,7 +10,7 @@ from ggge_ai_2.belief.contract import UiBasis, UiSource, UnitPanel
 from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
-from ggge_ai_2.planner.map_moves import TapEnemy
+from ggge_ai_2.planner.map_moves import CameraRoom, TapEnemy
 from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction
 from ggge_ai_2.planner.traced import TracedMapSync, TracedMapSyncFactory
 from ggge_ai_2.planner.unit_gaps import Gap
@@ -75,7 +75,7 @@ def test_the_factory_wraps_the_map_sync_that_the_inner_factory_makes():
         made.append(args)
         return inner
 
-    geometry, uisim, search = object(), object(), object()
+    geometry, uisim, search, room = object(), object(), object(), object()
     rng = Random(1)
     sync = TracedMapSyncFactory(factory)(
         "stage",
@@ -84,7 +84,8 @@ def test_the_factory_wraps_the_map_sync_that_the_inner_factory_makes():
         cast(UiSim, uisim),
         cast(UiSearch, search),
         rng,
+        cast(CameraRoom, room),
     )
 
     assert isinstance(sync, TracedMapSync) and sync.inner is inner
-    assert made == [("stage", 7, geometry, uisim, search, rng)]
+    assert made == [("stage", 7, geometry, uisim, search, rng, room)]

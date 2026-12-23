@@ -75,7 +75,13 @@ Factory = Callable[[], MapSync]
 @pytest.fixture
 def planner() -> Factory:
     return lambda: MapSyncPlanner(
-        STAGE, 0, StitchMapGeometry(), BATTLE_SIM, BfsUiSearch(BATTLE_SIM), Random()
+        STAGE,
+        0,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        Random(),
+        lambda latest: {},
     )
 
 

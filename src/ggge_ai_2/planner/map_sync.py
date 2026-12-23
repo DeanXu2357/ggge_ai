@@ -15,7 +15,7 @@ from ggge_ai_2.mapgeom.contract import TapMark, UnitBrief, UnitId, View
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
-from ggge_ai_2.planner.map_moves import Move, MoveCamera, TapAlly, TapEmpty
+from ggge_ai_2.planner.map_moves import CameraRoom, Move, MoveCamera, TapAlly, TapEmpty
 from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
 from ggge_ai_2.planner.map_moves import in_view_range, is_readable, move_toward, open_detail
 from ggge_ai_2.planner.map_moves import shift_to_map, unit_anchors, view_centre
@@ -79,6 +79,7 @@ class MapSyncFactory(Protocol):
         uisim: UiSim,
         search: UiSearch,
         rng: Random,
+        camera_room: CameraRoom,
         /,
     ) -> MapSync: ...
 
@@ -138,6 +139,7 @@ class MapSyncPlanner:
     uisim: UiSim
     search: UiSearch
     rng: Random
+    camera_room: CameraRoom
     _judgment: MapJudgment | None = field(default=None, init=False)
     _last_frame: int | None = field(default=None, init=False)
     _last_move: tuple[float, float] | None = field(default=None, init=False)
@@ -650,7 +652,11 @@ class MapSyncPlanner:
         # The HUD can hide a target in the view, or the cells that its box needs. A move toward
         # the target can leave it or its box under the HUD, and a move toward a target in the
         # middle is no move.
-        place = terrain.move_to_box_place(latest, shift, target) if in_view else None
+        place = (
+            terrain.move_to_box_place(latest, shift, target, self.camera_room(latest))
+            if in_view
+            else None
+        )
         if place is not None:
             move = place
         elif terrain.move_up_first(target, judgment.current):

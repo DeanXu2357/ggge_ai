@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
-from ggge_ai_2.belief.contract import CellReading, MapReading, ScreenPoint, ViewCell
+from ggge_ai_2.belief.contract import CellReading, Edge, MapReading, ScreenPoint, ViewCell
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment, UnitId
 from ggge_ai_2.uisearch.contract import Allowed
 from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen
@@ -63,6 +64,13 @@ class TapAlly:
 class MoveCamera:
     # The cells that the camera moves: x to the right, y down.
     move: tuple[float, float]
+
+
+class CameraRoom(Protocol):
+    def __call__(self, latest: MapReading, /) -> Mapping[Edge, int]:
+        """Return the whole cells that the camera can still move toward each border that
+        'latest' shows. A border that does not show has no entry."""
+        ...
 
 
 @dataclass(frozen=True)
