@@ -14,7 +14,7 @@ tells how to write it. The directory of a file is its category:
   metrics/     the base metrics, one row for each run
   content/     the phase that a run reached and what it read, one row for each run
   breakdowns/  the parts of a base metric, one row for each run and part
-  confidence/  the probability that a change works
+  confidence/  the probability that a failure is fixed or less frequent
 """
 
 from __future__ import annotations
@@ -585,32 +585,57 @@ def summaries(con: duckdb.DuckDBPyConnection, view: str) -> dict[str, str]:
     return found
 
 
-def confidence(con: duckdb.DuckDBPyConnection, where: str, environment: Sequence[str]) -> str:
-    counts = con.execute(
+def probability(value: float) -> str:
+    return ">0.999" if value > 0.9995 else f"{value:.3f}"
+
+
+def confidence(con: duckdb.DuckDBPyConnection, where: str, environment: Sequence[str]) -> list[str]:
+    """Give the lines that tell if the failure is fixed, and if it is less frequent."""
+    *counts, recorded_without, recorded_with, stopped_without, stopped_with = con.execute(
         "select count(*) filter (failed and not has_change),"
         " count(*) filter (triggered and not has_change),"
         " count(*) filter (failed and has_change), count(*) filter (triggered and has_change),"
-        " count(triggered) filter (not has_change), count(triggered) filter (has_change)"
+        " count(triggered) filter (not has_change), count(triggered) filter (has_change),"
+        " count(*) filter (triggered and not failed and not completed and not has_change),"
+        " count(*) filter (triggered and not failed and not completed and has_change)"
         f" from results where {where}",
         environment,
     ).fetchall()[0]
-    *counts, recorded_without, recorded_with = counts
+
+    def calculate(macro: str, *values: float) -> float:
+        marks = ", ".join("?" * len(values))
+        return con.execute(f"select {macro}({marks})", values).fetchall()[0][0]
+
+    unknown = None
     if recorded_with == 0:
-        return "unknown, no run with the change records the metric"
+        unknown = "unknown, no run with the change records the metric"
+    elif counts[3] == 0:
+        unknown = "unknown, the target never triggered"
+    limit = unknown or f"at most {calculate('rate_limit', *counts[2:]):.1%} (95% limit)"
     if recorded_without == 0:
-        return "unknown, no run without the change records the metric"
-    if counts[3] == 0:
-        return "unknown, the target never triggered"
-    if counts[1] == 0:
-        return "unknown, no run without the change triggered"
-    values = [
-        con.execute("select p_works(?, ?, ?, ?, ?)", [prior, *counts]).fetchall()[0][0]
-        for prior in PRIORS
-    ]
-    return ", ".join(
-        f"{'>0.999' if value > 0.9995 else f'{value:.3f}'} (prior {prior})"
-        for value, prior in zip(values, PRIORS, strict=True)
+        unknown = unknown or "unknown, no run without the change records the metric"
+    elif counts[1] == 0:
+        unknown = unknown or "unknown, no run without the change triggered"
+    elif counts[0] == 0:
+        unknown = unknown or "unknown, no run without the change failed"
+    lower = unknown or (
+        f"{probability(calculate('p_lower', *counts))}"
+        f" (prior {probability(calculate('p_lower', *counts[:2], 0, 0))})"
     )
+    fixed = unknown or ", ".join(
+        f"{probability(calculate('p_fixed', prior, *counts))} (prior {prior})" for prior in PRIORS
+    )
+    lines = [
+        f"- confidence that the failure is fixed: {fixed}",
+        f"- confidence that the failure rate is lower: {lower}",
+        f"- failure rate with the change: {limit}",
+    ]
+    if stopped_without or stopped_with:
+        lines.append(
+            "- stopped early, but counted as a run without the failure:"
+            f" {stopped_without} without the change, {stopped_with} with the change"
+        )
+    return lines
 
 
 def breakdown_table(
@@ -695,7 +720,7 @@ def environment_report(
         "",
         f"- device service: {distinct('service_version')}",
         f"- platform: {distinct('model')}",
-        f"- confidence that the change works: {confidence(con, where, environment)}",
+        *confidence(con, where, environment),
         "",
         *comparison(parts),
         "### content",

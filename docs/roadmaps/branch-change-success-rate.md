@@ -60,8 +60,9 @@ does not write them again, and each base metric has one algorithm.
 
 - `scripts/statistics/` holds each definition one time, as DuckDB views and
   macros. The directory of a file is its category: `inputs/`, `sources/`,
-  `metrics/`, `content/`, `breakdowns/` and `confidence/`. `run_stats.py` finds
-  the runs of a change and prints the result. `docs/how-to/run-statistics.md` tells how to use it.
+  `metrics/`, `content/`, `breakdowns/` and `confidence/`. `run_stats.py`
+  finds the runs of a change and prints the result.
+  `docs/how-to/run-statistics.md` tells how to use it.
 - The records come before the calculations. `inputs/` declares each record and
   field that the statistics read, and each SQL file names its needs.
   `run_stats.py --check` compares them with the current code and with each
@@ -84,7 +85,9 @@ does not write them again, and each base metric has one algorithm.
 | `llm_input_tokens`, `llm_cached_tokens`, `llm_output_tokens` | base metrics | the usage on the spans of the Anthropic SDK |
 | `llm_requests` | breakdown | the calls, the time and the tokens for each purpose, provider and model |
 | `cycles`, `cycle_median_s`, `cycle_p95_s` | base metrics | the count of cycles, and the time from one cycle to the next |
-| `p_works` | macro | the method of #140, on the runs where the target triggered |
+| `p_fixed` | macro | the probability that the failure is gone: the method of #140, on the runs where the target triggered |
+| `p_lower` | macro | the probability that the failure rate is lower than before |
+| `rate_limit` | macro | the 95% upper limit of the new failure rate |
 
 ### Content of a run
 
@@ -139,7 +142,7 @@ uncommitted changes:
   the log, so a metric of #142 must use `places` and `borders`.
 
 A trial of these definitions gives the same numbers as the first trial for
-5b62fcd. `p_works` gives 0.976 and 0.910 for the counts of #140. `run_minutes`
+5b62fcd. `p_fixed` gives 0.976 and 0.910 for the counts of #140. `run_minutes`
 differs from `seconds` in `run.json` by at most 0.02 min.
 
 ## Facts found
@@ -202,9 +205,20 @@ The medians are of the complete runs.
 
 ### Confidence
 
+- The user asked for the full reasoning, from the old failure rate to the
+  decision, in English and in Chinese. It is in
+  `docs/explanation/change-confidence.md` and `change-confidence.zh-TW.md`.
 - #140 has the method: Beta(9, 14) from 8 errors in 21 runs, then 0 errors in
   9 runs, a Bayes factor of 40.5 and P(fixed) 0.976 for a prior of 0.5. The
   numbers were computed again and agree.
+- A review by the user on 2026-12-23 gave these rules. The confidence is
+  unknown when no run without the change failed. A high P(fixed) alone does
+  not close an issue. A run that stopped early has no result, except when it
+  failed before.
+- The last rule matters for the real runs. In the two groups that git gives
+  for 5b62fcd, with `terrain tap failed` as the failure, 12 of the 22 old runs
+  without a failure stopped early, after 28 min in the median. A complete run
+  takes 62 min.
 - The method does not use the trigger. For c2d1d8d (#142) it gives P 0.92 with
   all 7 runs, and 0.83 with the 4 complete runs.
 - In these 4 runs the change never took effect. A replay called
@@ -252,3 +266,4 @@ The medians are of the complete runs.
 1. How much confidence is enough to apply a change?
 2. Which runs are the baseline of a change: only the runs of the version just
    before it, or all runs without it?
+3. Which failure rate is acceptable in a closed issue?

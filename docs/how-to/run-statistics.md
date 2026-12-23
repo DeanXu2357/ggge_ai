@@ -16,6 +16,22 @@ Read the result in this order:
 3. The content tells how far each run came and what it read. A run that
    stopped shows the phase where it stopped.
 
+## Read the confidence
+
+| Line of the report | Tells |
+|---|---|
+| `confidence that the failure is fixed` | the probability that the failure does not occur again, for two priors. One failure with the change makes it 0 |
+| `confidence that the failure rate is lower` | the probability that the failure is less frequent with the change, also when it still occurs. Compare it with the prior after it, which is the value without a run with the change |
+| `failure rate with the change` | the upper limit of the new failure rate, with a probability of 95% |
+| `stopped early, but counted as a run without the failure` | how many runs without the failure have no result. The line shows only when there are such runs. Examine if the metric must give an empty `failed` for them |
+
+The first two lines are `unknown` when no run without the change failed,
+because the runs do not show that the failure exists.
+
+`docs/explanation/change-confidence.md` has the reasoning, a table that tells
+what to do for each result, and the calculation of each number. A Chinese
+version is in `docs/explanation/change-confidence.zh-TW.md`.
+
 ## Check the records first
 
 The statistics can use a run only when the run recorded what they read. Before
@@ -61,16 +77,19 @@ Put one `sql` block in the body of the issue:
 
 ```sql
 -- commits: 1a2b3c4
--- needs: plan output.step
+-- needs: plan output.step, survey result
 select run,
        true as triggered,
-       bool_or(step = 'map_sync_wait') as failed
+       case when bool_or(step = 'map_sync_wait') then true
+            when bool_or(event = 'survey result') then false
+       end as failed
 from events
-where event = 'plan output'
 group by run
 ```
 
-This example is for a change after which the map sync does not wait.
+This example is for a change after which the map sync does not wait. A run
+that stopped before its result, and did not wait until then, has an empty
+`failed`.
 
 - Before you write the query, write in one sentence what the issue calls the
   failure. Then look in some runs if the query finds this failure, and not
@@ -81,6 +100,10 @@ This example is for a change after which the map sync does not wait.
 - The query gives one row for each run, with three columns. `triggered` is
   true when the situation that the change corrects occurred. `failed` is true
   when the failure occurred. A run without a row did not trigger.
+- Give an empty `failed` for a run that stopped before the situation was over,
+  and did not fail until then. The run is then not in the counts. If it counts
+  as a run without the failure, a change that makes runs stop looks good. When
+  the situation was over before the stop, `failed` is false.
 - `-- needs:` names each record or field that the query reads from JSON, for
   example `act, plan input.newest.borders`. A name is a record, or a record
   and the path of a field. The needs of `base_metrics` and `run_content` need
@@ -222,7 +245,7 @@ Each calculation is in one SQL file. The directory is its category:
 | `metrics/` | the base metrics |
 | `content/` | the phase that a run reached, and what it read |
 | `breakdowns/` | the parts of a metric |
-| `confidence/` | the probability that a change works |
+| `confidence/` | the probability that a failure is fixed or less frequent |
 
 To add a base metric, add a file to `metrics/`. The file creates a view with
 the name of the file, with the column `run` and one row for each run. The

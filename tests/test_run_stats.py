@@ -250,11 +250,11 @@ def report(
     return (out.out if code == 0 else out.err).splitlines()
 
 
-def p_works(prior: float, old: tuple[int, int], new: tuple[int, int]) -> float | None:
+def calculate(macro: str, *values: float) -> float | None:
     con = duckdb.connect()
     load_definitions(con, "confidence")
-    row = con.execute("select p_works(?, ?, ?, ?, ?)", [prior, *old, *new]).fetchall()
-    return row[0][0]
+    marks = ", ".join("?" * len(values))
+    return con.execute(f"select {macro}({marks})", values).fetchall()[0][0]
 
 
 def test_the_base_metrics_of_a_run(
@@ -856,9 +856,28 @@ def test_the_custom_metric_gives_the_trigger_the_failures_and_the_confidence(
     assert "| triggered | 3 | 3 |" in lines
     assert "| failed | 2 | 0 |" in lines
     # Beta(3, 2) against no failure in 3 runs: B(3, 2) / B(3, 5) = 8.75.
-    assert "- confidence that the change works: 0.897 (prior 0.5), 0.686 (prior 0.2)" in lines
+    assert "- confidence that the failure is fixed: 0.897 (prior 0.5), 0.686 (prior 0.2)" in lines
+    # The new rate is Beta(1, 4): 1 - 12 * B(3, 6) = 0.929, and 1 - 0.05 ** (1 / 4) = 0.527.
+    assert "- confidence that the failure rate is lower: 0.929 (prior 0.600)" in lines
+    assert "- failure rate with the change: at most 52.7% (95% limit)" in lines
     assert f"| 20261202-000000 | {new} | yes | yes | no |" in lines
     assert f"| 20261202-090000 | {new} | yes | no | no |" in lines
+
+
+def test_a_failure_with_the_change_can_still_be_an_improvement(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    for hour in range(3):
+        write_run(tmp_path / "runs", f"20261201-0{hour}0000", old, probe(5.0, hour < 2))
+        write_run(tmp_path / "runs", f"20261202-0{hour}0000", new, probe(5.0, hour < 1))
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert "- confidence that the failure is fixed: 0.000 (prior 0.5), 0.000 (prior 0.2)" in lines
+    # Beta(2, 3) below Beta(3, 2): 12 * (6 * B(5, 4) + 4 * B(6, 3) + B(7, 2)) = 0.757.
+    assert "- confidence that the failure rate is lower: 0.757 (prior 0.600)" in lines
+    assert "- failure rate with the change: at most 75.1% (95% limit)" in lines
 
 
 def test_a_change_that_never_triggered_has_no_confidence(
@@ -870,7 +889,10 @@ def test_a_change_that_never_triggered_has_no_confidence(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "- confidence that the change works: unknown, the target never triggered" in lines
+    reason = "unknown, the target never triggered"
+    assert f"- confidence that the failure is fixed: {reason}" in lines
+    assert f"- confidence that the failure rate is lower: {reason}" in lines
+    assert f"- failure rate with the change: {reason}" in lines
 
 
 def test_a_change_without_a_baseline_has_no_confidence(
@@ -883,17 +905,74 @@ def test_a_change_without_a_baseline_has_no_confidence(
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
     assert (
-        "- confidence that the change works: unknown, no run without the change triggered" in lines
+        "- confidence that the failure is fixed: unknown, no run without the change triggered"
+        in lines
     )
+    # The limit needs only the runs with the change: 1 - 0.05 ** (1 / 2) = 0.776.
+    assert "- failure rate with the change: at most 77.6% (95% limit)" in lines
 
 
-def test_the_confidence_has_the_values_of_issue_140() -> None:
-    assert p_works(0.5, (8, 21), (0, 9)) == pytest.approx(0.976, abs=0.0005)
-    assert p_works(0.2, (8, 21), (0, 9)) == pytest.approx(0.910, abs=0.0005)
+def test_runs_without_the_change_that_never_failed_give_no_confidence(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    write_run(tmp_path / "runs", "20261201-000000", old, probe(5.0, False))
+    for hour in range(3):
+        write_run(tmp_path / "runs", f"20261202-0{hour}0000", new, probe(5.0, False))
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    reason = "unknown, no run without the change failed"
+    assert f"- confidence that the failure is fixed: {reason}" in lines
+    assert f"- confidence that the failure rate is lower: {reason}" in lines
+    assert "- failure rate with the change: at most 52.7% (95% limit)" in lines
 
 
-def test_one_new_failure_shows_that_the_change_does_not_work() -> None:
-    assert p_works(0.5, (8, 21), (1, 9)) == 0
+def test_the_report_tells_how_many_runs_without_a_failure_stopped_early(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    runs = tmp_path / "runs"
+    write_run(runs, "20261201-000000", old, probe(5.0, True), completed=False)
+    write_run(runs, "20261201-010000", old, probe(5.0, False))
+    write_run(runs, "20261202-000000", new, probe(5.0, False), completed=False)
+    write_run(runs, "20261202-010000", new, probe(5.0, False), completed=False)
+    write_run(runs, "20261202-020000", new, completed=False)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    note = "- stopped early, but counted as a run without the failure: "
+    assert f"{note}0 without the change, 2 with the change" in lines
+
+
+def test_the_report_is_silent_when_each_run_without_a_failure_is_complete(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    write_run(tmp_path / "runs", "20261201-000000", old, probe(5.0, True), completed=False)
+    write_run(tmp_path / "runs", "20261202-000000", new, probe(5.0, False))
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert not [line for line in lines if "stopped early" in line]
+
+
+def test_the_confidence_has_the_values_of_the_example_in_the_explanation() -> None:
+    old, new = (8, 21), (0, 9)
+    assert calculate("p_fixed", 0.5, *old, *new) == pytest.approx(0.976, abs=0.0005)
+    assert calculate("p_fixed", 0.2, *old, *new) == pytest.approx(0.910, abs=0.0005)
+    assert calculate("p_lower", *old, *new) == pytest.approx(0.982, abs=0.0005)
+    assert calculate("rate_limit", *new) == pytest.approx(1 - 0.05 ** (1 / 10), abs=0.0001)
+
+
+def test_the_limit_of_the_failure_rate_has_a_value_for_each_count() -> None:
+    # Beta(1001, 1001) is almost normal, with the deviation 0.5 / sqrt(2003).
+    middle = 0.5 + 1.645 * 0.5 / 2003**0.5
+    assert calculate("rate_limit", 1000, 2000) == pytest.approx(middle, abs=0.0002)
+    # Beta(3, 1) is below p with the probability p ** 3.
+    assert calculate("rate_limit", 2, 2) == pytest.approx(0.95 ** (1 / 3), abs=0.0001)
+    # The limit is above the last step of 0.0001.
+    assert calculate("rate_limit", 2000, 2000) == 1
 
 
 @pytest.mark.parametrize(
@@ -981,7 +1060,7 @@ def test_a_metric_that_the_old_runs_did_not_record_has_no_confidence(
 
     assert "| triggered | 0 | 1 |" in lines
     assert (
-        "- confidence that the change works: unknown, no run without the change records the metric"
+        "- confidence that the failure is fixed: unknown, no run without the change records the metric"
         in lines
     )
     assert (
