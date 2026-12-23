@@ -1,3 +1,4 @@
+-- optional: a local model writes no tokens, and its run is still a sample
 -- spans: anthropic.messages.create[gen_ai.usage.input_tokens],
 --   anthropic.messages.create[gen_ai.usage.cache_read.input_tokens],
 --   anthropic.messages.create[gen_ai.usage.output_tokens]

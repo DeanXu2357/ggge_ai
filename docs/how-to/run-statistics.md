@@ -3,9 +3,9 @@
 > Type: how-to—must match the current workflow
 
 `scripts/statistics/run_stats.py` tells how a change did in the device runs.
-It finds each run that ran a version with the change, and compares these runs
-with the runs without the change. The output is Markdown, so you can paste it
-into the issue.
+It puts each run in one of two groups, the runs that contain the change and the
+runs without it, and compares the two groups. The output is Markdown, so you
+can paste it into the issue.
 
 Read the result in this order:
 
@@ -65,18 +65,18 @@ The needs are in `scripts/statistics/inputs/`:
 
 The `trace_id` of a record links it to its spans, so you can find the place of
 a failure. A run from before 20261218-160101 has no `trace_id` and no spans, so
-it has no LLM metrics.
+it is not a sample.
 
-An output that a run did not record shows as `-`, and is not a zero. Such a
-run is not in the counts of `triggered` and `failed`, and thus not in the
-confidence.
+An output that a sample did not record shows as `-`, and is not a zero. When
+the metric gives an empty value for a sample, the sample is not in the counts
+of `triggered` and `failed`, and thus not in the confidence.
 
 ## Write the metric in the issue
 
 Put one `sql` block in the body of the issue:
 
 ```sql
--- commits: 1a2b3c4
+-- contains: 1a2b3c4
 -- needs: plan output.step, survey result
 select run,
        true as triggered,
@@ -94,9 +94,11 @@ that stopped before its result, and did not wait until then, has an empty
 - Before you write the query, write in one sentence what the issue calls the
   failure. Then look in some runs if the query finds this failure, and not
   only an event that comes before it.
-- `-- commits:` lists each commit of the change, with a comma between them.
-  When you do the change again on a different branch, add the new commit. The
-  new commit does not contain the old one, so the script cannot find it.
+- `-- contains:` tells how to divide the runs. A run has the change when its
+  version contains the commit, and each other run is without the change.
+  - When the change has more than one commit, give the last one.
+  - When you do the change again on a different branch, add the new commit,
+    with a comma between them. One of them in the version is sufficient.
 - The query gives one row for each run, with three columns. `triggered` is
   true when the situation that the change corrects occurred. `failed` is true
   when the failure occurred. A run without a row did not trigger.
@@ -133,6 +135,35 @@ that stopped before its result, and did not wait until then, has an empty
 `record` is the full log record as JSON. A `plan input` record is there
 without `belief` and `readings`. `attributes` is a map of text, so convert a
 number: `attributes['gen_ai.usage.input_tokens']::bigint`.
+
+## Know which runs are samples
+
+You do not select single runs. A run is a sample when it passes each step:
+
+1. It has a version, a game version and a stage. It ended, had no uncommitted
+   changes, and git knows its commit.
+2. It has each record and each span that the metric of the issue and the base
+   metrics need, and each field has the correct type. A record that does not
+   occur in each run can be absent, when the code of the version writes it.
+3. A sample with the change has the same environment.
+
+`Runs left out` lists each other run with the reason, and tells for step 2 if
+the run has the change. Read this list before you use the result:
+
+- A run that stopped before its first gesture has no `act` record, so it is
+  left out also. When there are many such runs with the change, the change can
+  be the reason for the stop.
+- When a run lacks a record that the metric can work without, put a `?` after
+  the name in the metric.
+
+The content and the tokens of the LLM are not necessary for a sample, because
+older runs or a local model do not write them. They show as `-`.
+
+git cannot tell these facts, so look at the table of the versions:
+
+- A later commit removed the change. The version still contains the change.
+- A version without the change has a different change for the same failure.
+  The old failure rate is then too low.
 
 ## Read the content
 
@@ -228,8 +259,7 @@ uv run python scripts/statistics/run_stats.py --metric metric.sql
 In a worktree, add `--runs` with the path of `data/runs` in the main checkout.
 
 The script does not mix runs of different game versions, paths to the phone,
-stages or kinds of platform, phone or emulator. It leaves out a run with
-uncommitted changes and a run that did not end, and it names each of them.
+stages or kinds of platform, phone or emulator.
 
 The device service gives the platform, and a run from before that has none.
 Such a run counts as a run on a phone, and its model shows as unknown.

@@ -37,6 +37,28 @@ This is only the start. A result that is improbable by luck must also be
 probable for a different reason, and the answer depends on what you believed
 before the runs. The steps below add these parts.
 
+## Which runs are samples
+
+Nobody selects single runs. The issue gives the commit of the change and the
+records that its metric needs. Each run then goes through the same steps:
+
+1. The code of the run is known. The run ended, and had no uncommitted
+   changes.
+2. The run is in one of two groups. It has the change when its version
+   contains the commit. If not, it is without the change. There is no third
+   group.
+3. The log and the spans of the run have each record that the metric and the
+   base metrics need, in the correct format.
+4. A sample with the change has the same environment.
+
+Only a run that passes all steps is a sample. The report lists each other run
+with the reason.
+
+Step 2 uses only the history of git, so it does not look at the result of a
+run. For the same reason, it cannot tell that a later commit removed the
+change, or that a version without the change corrects the same failure in a
+different way. A person must look for this.
+
 ## The chain of reasoning
 
 Steps 1 to 7 calculate, and each uses the result of the step before it. Step 8
@@ -45,8 +67,8 @@ is separate evidence that no count can give. Step 9 needs both.
 ### Step 1: Define the failure and the trigger
 
 Write what counts as a failure, and which situation can cause it. A run
-triggers when this situation occurs in it. Count only the runs that triggered,
-and use the same definitions for the runs with and without the change.
+triggers when this situation occurs in it. Count only the samples that
+triggered, and use the same definitions for the two groups.
 
 Reasons:
 
@@ -196,7 +218,7 @@ Three errors are easy to make:
 - A rare failure needs very many runs, [N12](#n12). For such a failure, use a
   re-execution, or count the wrong decision that is the defect, also when no
   visible failure came after it. Do not count an event that also occurs in a
-  correct run, because the second premise below is then false.
+  correct run, because the metric then does not find the failure itself.
 
 ## Premises
 
@@ -204,12 +226,13 @@ The result is only as good as these premises:
 
 | Premise | If it is false | Check today |
 |---|---|---|
+| The change has an effect in each run whose version contains it, and in no other run | The two groups are mixed, and the difference looks smaller | A person looks at the versions in the report |
 | The metric finds the failure itself, and not only an event that also occurs in a correct run | All steps use wrong counts | A person looks at some runs |
 | The environment is the same with and without the change | The environment can be the reason | The report keeps game versions, stages, paths to the phone and platforms apart |
-| A run without the necessary records is not a run without a failure | The change looks too good | The report shows it as unknown |
+| A run without the necessary records is not a run without a failure | The change looks too good | Such a run is not a sample |
 | A run without the failure had the full time to fail | The change looks too good when more runs with it stop early | The metric gives no result for such a run. The report counts the runs that stopped early and have a result without the failure |
 | The change does not alter how frequently, or how strongly, the situation occurs | The two groups are not comparable | The caller compares `triggered` with `runs` in the report. Nothing shows how strong the situation was |
-| Nobody selected the runs because of their result | The old rate is too high, and the confidence also, [N13](#n13) | The report uses all runs without the change, and not only those after the first failure that you saw |
+| Nobody selected the runs because of their result | The old rate is too high, and the confidence also, [N13](#n13) | The steps above select the samples, and none of them looks at the result |
 | The runs are independent of each other | There is less evidence than the counts say | None |
 
 ## Example and calculation of each number

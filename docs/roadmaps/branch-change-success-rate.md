@@ -67,6 +67,12 @@ does not write them again, and each base metric has one algorithm.
   field that the statistics read, and each SQL file names its needs.
   `run_stats.py --check` compares them with the current code and with each
   run. An output that a run did not record is unknown, not 0.
+- One rule divides the runs: the version contains the commit of the change, or
+  it is without it. Then only a run whose log and spans have the needed format
+  is a sample. The user set this on 2026-12-23, and rejected a list of runs, a
+  list of rules, and a third group for versions on a parallel branch.
+- This is the baseline of a change: all samples without it, in the same
+  environment.
 - The issue of a fix holds only its commits and one `select` that gives `run`,
   `triggered` and `failed`. The shared part computes all other values.
 
@@ -264,6 +270,4 @@ The medians are of the complete runs.
 ## Open questions
 
 1. How much confidence is enough to apply a change?
-2. Which runs are the baseline of a change: only the runs of the version just
-   before it, or all runs without it?
-3. Which failure rate is acceptable in a closed issue?
+2. Which failure rate is acceptable in a closed issue?

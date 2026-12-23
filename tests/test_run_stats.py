@@ -88,7 +88,7 @@ START = 1_800_000_000.0
 HAIKU = "claude-haiku-5-5"
 SPAN_IDS = itertools.count(1)
 
-PROBE = """-- commits: {commits}
+PROBE = """-- contains: {commits}
 -- needs: plan output.step
 select run,
        bool_or(step like 'probe%') as triggered,
@@ -192,6 +192,11 @@ def write_run(
     )
     if traced:
         records = [*records, record("plan output", 50.0, step="other")]
+    # Each real run has these two records, and a run without them is not a sample.
+    if not any(line["logger"] == CYCLE for line in records):
+        records = [*records, cycle(0.0)]
+    if not any(line["message"] == "act" for line in records):
+        records = [*records, record("act", 0.5, step="open_stage", gesture="Tap()")]
     last = [record("survey result", end, missing=missing) if completed else record("sense", end)]
     lines = [first, *records, *last]
     (run_dir / "run.log").write_text("".join(json.dumps(line) + "\n" for line in lines), "utf-8")
@@ -397,31 +402,25 @@ def test_the_spans_of_the_sdk_give_the_llm_metrics(
     assert row.endswith("| 7099 | 6136 | 22 |")
 
 
-def test_a_run_without_whole_spans_has_no_llm_metrics(
+def test_a_run_without_whole_spans_is_not_a_sample(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, new = commit(repo, "old"), commit(repo, "fix")
-    calls = call(1.0)
-    absent = write_run(tmp_path / "runs", "20261201-000000", old, spans=calls)
-    (absent / "spans.jsonl").unlink()
-    cut = write_run(tmp_path / "runs", "20261202-000000", new, spans=calls)
+    runs = tmp_path / "runs"
+    write_run(runs, "20261201-000000", old, spans=call(1.0))
+    (write_run(runs, "20261201-010000", old, spans=call(1.0)) / "spans.jsonl").unlink()
+    write_run(runs, "20261202-000000", new, spans=call(1.0) * 2)
+    cut = write_run(runs, "20261202-010000", new, spans=call(1.0) * 9)
     with (cut / "spans.jsonl").open("a", encoding="utf-8") as file:
         file.write('{"resourceSpans": [')
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| llm_calls | - | - |" in lines
-    assert not [line for line in lines if line.startswith("| read name |")]
-    assert "- llm_requests: no `spans.jsonl` in 20261201-000000" in lines
-    assert "| completed | 1 (100%) | 1 (100%) |" in lines
-    assert (
-        "- llm_input_tokens, llm_cached_tokens, llm_output_tokens: no `spans.jsonl` in 20261201-000000"
-        in lines
-    )
-    assert (
-        "- llm_input_tokens, llm_cached_tokens, llm_output_tokens: the last line of `spans.jsonl` is cut in 20261202-000000"
-        in lines
-    )
+    assert "| runs | 1 | 1 |" in lines
+    assert "| llm_calls | 1 | 2 |" in lines
+    left_out = lines[lines.index("## Runs left out") :]
+    assert "- without the change, no `spans.jsonl`: 20261201-010000" in left_out
+    assert "- with the change, the last line of `spans.jsonl` is cut: 20261202-010000" in left_out
 
 
 def test_a_call_without_a_span_of_the_sdk_has_no_tokens(
@@ -450,7 +449,7 @@ def test_a_metric_can_read_the_spans(
     write_run(tmp_path / "runs", "20261201-000000", old, spans=call(9.0, kind=None))
     write_run(tmp_path / "runs", "20261202-000000", new, spans=call(1.0, kind=None))
     metric = (
-        f"-- commits: {new}\n-- spans: llm[llm.caller]\n"
+        f"-- contains: {new}\n-- spans: llm[llm.caller]\n"
         "select run, true as triggered, bool_or(seconds > 5) as failed from spans"
         " where name = 'llm' and attributes['llm.caller'] = 'interpreter' group by run"
     )
@@ -701,7 +700,7 @@ def test_a_metric_can_read_the_content(
     write_run(tmp_path / "runs", "20261201-000000", old, [swipe], completed=False)
     write_run(tmp_path / "runs", "20261202-000000", new, survey(), completed=False)
     metric = (
-        f"-- commits: {new}\n"
+        f"-- contains: {new}\n"
         "select run, true as triggered, phase = 'map sync: explore' as failed from run_content"
     )
 
@@ -742,6 +741,22 @@ def test_a_later_version_and_a_repeated_change_are_runs_with_the_change(
         assert f"| {name}-000000 | {version} | yes | no | no |" in lines
 
 
+def test_each_run_has_the_change_or_is_without_it(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = commit(repo, "old")
+    fix = commit(repo, "fix")
+    git(repo, "checkout", "-q", "-b", "other", old)
+    other = commit(repo, "a different change, next to the fix")
+    for day, version in enumerate([old, fix, other], start=1):
+        write_run(tmp_path / "runs", f"2026120{day}-000000", version)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=fix))
+
+    assert "| runs | 2 | 1 |" in lines
+    assert "## Runs left out" not in lines
+
+
 def test_each_version_has_its_own_metrics(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -775,7 +790,7 @@ def test_the_report_tells_when_no_run_has_the_change(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "No run has the change." in lines
+    assert "No sample has the change." in lines
 
 
 def test_the_report_names_each_run_that_it_leaves_out_with_the_reason(
@@ -796,7 +811,7 @@ def test_the_report_names_each_run_that_it_leaves_out_with_the_reason(
     assert "- uncommitted changes: 20261203-000000" in lines
     assert "- not ended: 20261204-000000" in lines
     assert "- unknown commit: 20261205-000000" in lines
-    assert "- no run with the change in this environment: 20261206-000000" in lines
+    assert "- no sample with the change in this environment: 20261206-000000" in lines
 
 
 def test_runs_of_different_game_versions_are_not_one_rate(
@@ -995,14 +1010,14 @@ def test_a_bad_metric_gives_the_reason(
     write_run(tmp_path / "runs", "20261202-000000", new)
 
     lines = report(
-        tmp_path, capsys, f"-- commits: {new}\n-- needs: plan output.step\n{select}", code=2
+        tmp_path, capsys, f"-- contains: {new}\n-- needs: plan output.step\n{select}", code=2
     )
 
     assert reason in "\n".join(lines)
 
 
 def test_a_metric_names_its_commits_and_its_needs() -> None:
-    head = "-- commits: 1a2b3c4, 5d6e7f8\n-- needs: act, plan input.newest.units[].size,\n"
+    head = "-- contains: 1a2b3c4, 5d6e7f8\n-- needs: act, plan input.newest.units[].size,\n"
     metric = parse_metric(f"{head}--        text read.seconds\nselect 1")
 
     assert metric.commits == ("1a2b3c4", "5d6e7f8")
@@ -1016,9 +1031,13 @@ def test_a_metric_names_its_commits_and_its_needs() -> None:
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
-        ("-- needs: act\nselect 1", "commits"),
-        ("-- commits: 1a2b3c4\nselect run from events", "needs"),
-        ("-- commits: 1a2b3c4\n-- needs: act.a'b\nselect 1", "act.a'b"),
+        ("-- needs: act\nselect 1", "one line '-- contains:"),
+        (
+            "-- contains: 1a2b3c4\n-- contains: 5d6e7f8\n-- needs: act\nselect 1",
+            "one line '-- contains:",
+        ),
+        ("-- contains: 1a2b3c4\nselect run from events", "needs"),
+        ("-- contains: 1a2b3c4\n-- needs: act.a'b\nselect 1", "act.a'b"),
     ],
 )
 def test_a_metric_without_its_head_gives_the_reason(text: str, reason: str) -> None:
@@ -1026,7 +1045,7 @@ def test_a_metric_without_its_head_gives_the_reason(text: str, reason: str) -> N
         parse_metric(text)
 
 
-def test_a_run_that_did_not_record_the_metric_is_not_a_run_without_a_trigger(
+def test_a_run_that_did_not_record_the_metric_is_not_a_sample(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, new = commit(repo, "old"), commit(repo, "fix")
@@ -1036,9 +1055,45 @@ def test_a_run_that_did_not_record_the_metric_is_not_a_run_without_a_trigger(
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
+    assert "| runs | 1 | 1 |" in lines
     assert "| triggered | 1 | 1 |" in lines
-    assert f"| 20261202-010000 | {new} | yes | - | - |" in lines
-    assert "- triggered, failed: no `plan output` record in 20261202-010000" in lines
+    assert "- with the change, no `plan output` record: 20261202-010000" in lines
+
+
+def test_the_metric_sees_only_the_samples(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    write_run(tmp_path / "runs", "20261201-000000", old, spans=call(1.0))
+    write_run(tmp_path / "runs", "20261202-000000", new, spans=call(1.0))
+    write_run(tmp_path / "runs", "20261202-010000", new, spans=call(1.0), traced=False)
+    write_run(tmp_path / "runs", "20261203-000000", old, spans=call(1.0), game="2.8.1")
+    tables = ("runs", "base_metrics", "run_content", "events", "spans", "survey_results")
+    most = ", ".join(f"(select count(distinct run) from {table})" for table in tables)
+    metric = (
+        f"-- contains: {new}\n-- needs: plan output.step\n"
+        f"select run, true as triggered, greatest({most}) > 2 as failed from runs"
+    )
+
+    lines = report(tmp_path, capsys, metric)
+
+    assert "| triggered | 1 | 1 |" in lines
+    assert "| failed | 0 | 0 |" in lines
+
+
+def test_an_environment_without_a_sample_of_the_change_has_no_report(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old, new = commit(repo, "old"), commit(repo, "fix")
+    write_run(tmp_path / "runs", "20261201-000000", old)
+    write_run(tmp_path / "runs", "20261202-000000", new, traced=False)
+
+    lines = report(tmp_path, capsys, PROBE.format(commits=new))
+
+    assert "No sample has the change." in lines
+    assert not [line for line in lines if line.startswith("## game")]
+    assert "- with the change, no `plan output` record: 20261202-000000" in lines
+    assert "- no sample with the change in this environment: 20261201-000000" in lines
 
 
 def test_a_metric_that_the_old_runs_did_not_record_has_no_confidence(
@@ -1052,19 +1107,19 @@ def test_a_metric_that_the_old_runs_did_not_record_has_no_confidence(
     room = record("plan input", 5.0, newest={"units": [], "camera_room": {"right": 0}})
     write_run(tmp_path / "runs", "20261202-000000", new, [room])
     metric = (
-        f"-- commits: {new}\n-- needs: plan input.newest.camera_room\n"
+        f"-- contains: {new}\n-- needs: plan input.newest.camera_room\n"
         "select run, true as triggered, false as failed from runs"
     )
 
     lines = report(tmp_path, capsys, metric)
 
-    assert "| triggered | 0 | 1 |" in lines
+    assert "| triggered | - | 1 |" in lines
     assert (
         "- confidence that the failure is fixed: unknown, no run without the change records the metric"
         in lines
     )
     assert (
-        "- triggered, failed: no field `plan input.newest.camera_room` in 20261201-000000" in lines
+        "- without the change, no field `plan input.newest.camera_room`: 20261201-000000" in lines
     )
 
 
@@ -1081,24 +1136,23 @@ def test_no_record_is_zero_only_when_the_code_of_the_version_writes_the_record(
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
     assert "| llm_calls | - | 0 |" in lines
-    assert (
-        "- llm_calls, llm_unusable, llm_minutes: the code does not write `llm answer` in"
-        " 20261201-000000" in lines
-    )
+    assert "- without the change, the code does not write `llm answer`: 20261201-000000" in lines
 
 
-def test_a_field_of_a_different_type_is_not_recorded(
+def test_a_run_with_a_field_of_a_different_type_is_not_a_sample(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     old, new = commit(repo, "old"), commit(repo, "fix")
     write_run(tmp_path / "runs", "20261201-000000", old, [record("act", 1.0, gesture="Tap()")])
     act = record("act", 1.0, gesture={"kind": "tap"})
-    write_run(tmp_path / "runs", "20261202-000000", new, [act])
+    write_run(tmp_path / "runs", "20261202-000000", new)
+    write_run(tmp_path / "runs", "20261203-000000", new, [act])
 
     lines = report(tmp_path, capsys, PROBE.format(commits=new))
 
-    assert "| steps | 1 | - |" in lines
-    assert "- steps, swipes: no field `act.gesture` (string) in 20261202-000000" in lines
+    assert "| runs | 1 | 1 |" in lines
+    assert "| steps | 1 | 1 |" in lines
+    assert "- with the change, no field `act.gesture` (string): 20261203-000000" in lines
 
 
 def test_a_need_can_be_a_whole_span_or_an_attribute_that_can_be_missing() -> None:
@@ -1111,7 +1165,7 @@ def test_a_need_can_be_a_whole_span_or_an_attribute_that_can_be_missing() -> Non
 
 
 def test_a_metric_that_reads_the_base_metrics_has_their_needs() -> None:
-    metric = parse_metric("-- commits: 1a2b3c4\nselect run from base_metrics")
+    metric = parse_metric("-- contains: 1a2b3c4\nselect run from base_metrics")
 
     needs = {str(need) for need in metric.needs}
     assert {"act.gesture", "cycle.time", "survey result", "llm"} <= needs
@@ -1124,7 +1178,7 @@ def test_an_empty_value_of_the_metric_is_not_a_run_without_a_failure(
     write_run(tmp_path / "runs", "20261201-000000", old)
     write_run(tmp_path / "runs", "20261202-000000", new)
     metric = (
-        f"-- commits: {new}\n-- needs: stage\n"
+        f"-- contains: {new}\n-- needs: stage\n"
         "select run, true as triggered, if(has_change, null, true) as failed from runs"
     )
 
@@ -1231,7 +1285,7 @@ def test_the_check_tells_before_a_run_that_the_current_code_does_not_write_a_nee
     old = commit(repo, "old")
     write_run(tmp_path / "runs", "20261201-000000", old, probe(5.0, True))
     new = commit(repo, "fix")
-    metric = f"-- commits: {new}\n-- needs: plan input.newest.camera_room\nselect 1"
+    metric = f"-- contains: {new}\n-- needs: plan input.newest.camera_room\nselect 1"
 
     code, lines = check(tmp_path, capsys, metric)
 
@@ -1246,7 +1300,7 @@ def test_the_check_tells_that_the_sdk_does_not_write_an_attribute(
     repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     metric = (
-        f"-- commits: {commit(repo, 'fix')}\n"
+        f"-- contains: {commit(repo, 'fix')}\n"
         "-- spans: anthropic.messages.create[gen_ai.usage.output_tokens],\n"
         "--   anthropic.messages.create[gen_ai.usage.old_name]\nselect 1"
     )

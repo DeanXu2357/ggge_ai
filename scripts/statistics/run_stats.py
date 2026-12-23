@@ -6,8 +6,8 @@ usage:
   uv run python scripts/statistics/run_stats.py --metric metric.sql [--runs data/runs]
 
 --check tells, before a device run, if the current code writes the records that the statistics
-need, and which runs have them. The metric is one SQL query. docs/how-to/run-statistics.md
-tells how to write it. The directory of a file is its category:
+need, and which runs have them. The metric is one SQL query, with a commit that divides the runs
+into two groups. docs/how-to/run-statistics.md tells how to write it. The directory of a file is its category:
 
   inputs/      the records, the spans and the fields that a run must have
   sources/     the tables that hold the run logs and the spans
@@ -40,7 +40,7 @@ from ggge_ai_2.agent.runmeta import META_FILE
 
 DEFINITIONS = Path(__file__).resolve().parent
 UNKNOWN = "unknown"
-COMMITS = re.compile(r"^--\s*commits:\s*(.+)$", re.MULTILINE)
+CONTAINS = re.compile(r"^--\s*contains:\s*(.+)$", re.MULTILINE)
 NEEDS = re.compile(r"^--\s*(needs|spans|result):(.*(?:\n--(?!\s*\w+:).*)*)", re.MULTILINE)
 # The record or the span, the field in it, and the mark of an optional need.
 NEED = {
@@ -50,6 +50,7 @@ NEED = {
     "spans": re.compile(r"([a-z][\w.]*)(?:\[([a-z][\w.]*)\])?(\?)?"),
     "result": re.compile(r"()([a-z_]\w*(?:\.[a-z_]\w*)*)(\?)?"),
 }
+OPTIONAL = re.compile(r"^--\s*optional:", re.MULTILINE)
 ALL_RUNS = re.compile(r"^--\s*runs:\s*all$", re.MULTILINE)
 SQL_BLOCK = re.compile(r"^```sql\s*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 SPAN_FILE = "spans.jsonl"
@@ -187,10 +188,10 @@ def parse_needs(text: str) -> tuple[Need, ...]:
 
 
 def parse_metric(text: str) -> Metric:
-    found = COMMITS.search(text)
-    if found is None:
-        raise MetricError("the metric has no line '-- commits: <commit>, <commit>'")
-    commits = tuple(commit.strip() for commit in found[1].split(",") if commit.strip())
+    found = CONTAINS.findall(text)
+    if len(found) != 1:
+        raise MetricError("the metric needs one line '-- contains: <commit>, <commit>'")
+    commits = tuple(commit.strip() for commit in found[0].split(",") if commit.strip())
     needs = [*parse_needs(text)]
     for view, category in {"base_metrics": "metrics", "run_content": "content"}.items():
         if re.search(rf"\b{view}\b", text):
@@ -210,9 +211,9 @@ def issue_metric(number: int) -> Metric:
     if done.returncode != 0:
         raise MetricError(f"cannot read issue {number}: {done.stderr.strip()}")
     for block in SQL_BLOCK.findall(done.stdout.replace("\r\n", "\n")):
-        if COMMITS.search(block):
+        if CONTAINS.search(block):
             return parse_metric(block)
-    raise MetricError(f"issue {number} has no sql block with a line '-- commits:'")
+    raise MetricError(f"issue {number} has no sql block with a line '-- contains:'")
 
 
 def definitions(category: str) -> list[Path]:
@@ -498,6 +499,19 @@ def load_runs(con: duckdb.DuckDBPyConnection, runs: Mapping[Run, bool | None]) -
         con.execute(f"create table {view} as select * from (select run from runs) {joins}")
     load_definitions(con, "breakdowns")
     load_definitions(con, "confidence")
+
+
+def sample_needs(metric: Metric) -> tuple[Need, ...]:
+    """Give the records that a run must have to be a sample."""
+    texts = [file.read_text("utf-8") for file in definitions("metrics")]
+    needs = [need for text in texts if not OPTIONAL.search(text) for need in parse_needs(text)]
+    return tuple(dict.fromkeys([*needs, *metric.needs]))
+
+
+def keep_samples(con: duckdb.DuckDBPyConnection, samples: Iterable[Run]) -> None:
+    names = [run.name for run in samples]
+    for name in ("runs", "base_metrics", "run_content", "events", "spans", "survey_results"):
+        con.execute(f"delete from {name} where not list_contains(?, run)", [names])
 
 
 def load_metric(con: duckdb.DuckDBPyConnection, metric: Metric) -> list[str]:
@@ -787,27 +801,32 @@ def clean_runs(root: Path) -> tuple[list[Run], dict[Run, str]]:
 def report(root: Path, metric: Metric) -> list[str]:
     runs, reasons = clean_runs(root)
     held = versions_with(metric.commits, sorted({run.version for run in runs}))
-    environments = sorted({run.environment for run in runs if held[run.version]})
-    kept = {run: held[run.version] for run in runs if run.environment in environments}
-    for run in runs:
-        if run not in kept:
-            reasons[run] = "no run with the change in this environment"
+    groups = {run: held[run.version] for run in runs}
     lines = [f"- statistics: {definitions_version()}", ""]
-    if not kept:
-        return [*lines, "No run has the change.", "", *left_out(reasons)]
     with duckdb.connect() as con:
-        load_runs(con, kept)
-        outputs = [
-            *run_outputs(con, "metrics"),
-            *run_outputs(con, "content"),
-            Output(METRIC_COLUMNS, metric.needs),
-        ]
-        gaps = output_gaps(con, outputs, kept)
-        known = unrecorded(gaps[outputs[-1]])
-        if empty := [run for run in load_metric(con, metric) if run not in known]:
-            gaps[outputs[-1]]["the metric gives an empty value"] = empty
+        load_runs(con, groups)
+        [wrong] = output_gaps(con, [Output(("sample",), sample_needs(metric))], runs).values()
+        wrong = {name: reason for reason, names in wrong.items() for name in names}
+        environments = sorted(
+            {run.environment for run in runs if groups[run] and run.name not in wrong}
+        )
+        for run in runs:
+            if run.name in wrong:
+                group = "with" if groups[run] else "without"
+                reasons[run] = f"{group} the change, {wrong[run.name]}"
+            elif run.environment not in environments:
+                reasons[run] = "no sample with the change in this environment"
+        samples = [run for run in runs if run not in reasons]
+        if not samples:
+            return [*lines, "No sample has the change.", "", *left_out(reasons)]
+        keep_samples(con, samples)
+        custom = Output(METRIC_COLUMNS, metric.needs)
+        outputs = [*run_outputs(con, "metrics"), *run_outputs(con, "content")]
+        gaps = output_gaps(con, outputs, samples)
+        if empty := load_metric(con, metric):
+            gaps[custom] = {"the metric gives an empty value": empty}
         clear_unrecorded(con, gaps)
-        parts = output_gaps(con, breakdown_outputs(), kept)
+        parts = output_gaps(con, breakdown_outputs(), samples)
         breakdowns = {str(output): unrecorded(found) for output, found in parts.items()}
         for environment in environments:
             lines += environment_report(con, environment, breakdowns)
