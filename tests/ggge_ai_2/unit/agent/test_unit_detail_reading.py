@@ -143,7 +143,7 @@ def test_the_ability_list_comes_back_whole_and_keeps_its_images() -> None:
                 parsed.AbilityPanel(
                     366,
                     520,
-                    parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),
+                    (parsed.AbilityChip(parsed.ChipKind.TAG, parsed.TextImage(chip)),),
                     parsed.TextImage(lines),
                 ),
                 parsed.AbilityIcon(305, 405, icon),
@@ -164,8 +164,9 @@ def test_the_ability_list_comes_back_whole_and_keeps_its_images() -> None:
     assert (title.top, title.bottom, title.level, title.group) == (293, 349, 3, False)
     assert title.name.image is name
     (panel,) = got.panels
-    assert panel.chip is not None and panel.chip.kind is belief.ChipKind.TAG
-    assert panel.chip.image.image is chip and panel.lines.image is lines
+    (seen,) = panel.chips
+    assert seen.kind is belief.ChipKind.TAG
+    assert seen.image.image is chip and panel.lines.image is lines
     (tile,) = got.icons
     assert (tile.top, tile.bottom) == (305, 405) and tile.image is icon
     assert got.view is view

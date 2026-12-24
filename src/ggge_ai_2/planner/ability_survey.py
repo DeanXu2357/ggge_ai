@@ -109,7 +109,7 @@ def _merge_element(known: AbilityElement, seen: AbilityElement) -> AbilityElemen
     if isinstance(known, AbilityTitle) and isinstance(seen, AbilityTitle):
         return _merged_title(known, seen)
     if isinstance(known, AbilityPanel) and isinstance(seen, AbilityPanel):
-        return known if _chip_kind(known) == _chip_kind(seen) else None
+        return known if _chip_kinds(known) == _chip_kinds(seen) else None
     if isinstance(known, AbilityIcon) and isinstance(seen, AbilityIcon):
         return known
     return None
@@ -124,8 +124,8 @@ def _merged_title(known: AbilityTitle, seen: AbilityTitle) -> AbilityTitle | Non
     return known if known.level is not None else replace(known, level=seen.level)
 
 
-def _chip_kind(panel: AbilityPanel) -> Hashable:
-    return None if panel.chip is None else (panel.chip.kind,)
+def _chip_kinds(panel: AbilityPanel) -> Hashable:
+    return tuple(chip.kind for chip in panel.chips)
 
 
 def _shifted(element: AbilityElement, offset: int) -> AbilityElement:

@@ -27,9 +27,9 @@ def test_the_panels_and_the_icon_join_the_title_above_them() -> None:
         AbilityTitle(750, 800, 1, False, _crop()),
     )
     panels = (
-        AbilityPanel(210, 300, None, _crop()),
-        AbilityPanel(460, 550, None, _crop()),
-        AbilityPanel(560, 650, None, _crop()),
+        AbilityPanel(210, 300, (), _crop()),
+        AbilityPanel(460, 550, (), _crop()),
+        AbilityPanel(560, 650, (), _crop()),
     )
 
     cards = ability_cards(

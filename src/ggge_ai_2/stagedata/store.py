@@ -411,13 +411,14 @@ def _ability_json(ability: StageAbility) -> dict[str, object]:
         "group": ability.group,
         "entries": [
             {
-                "chip": None
-                if entry.chip is None
-                else {
-                    "kind": None if entry.chip.kind is None else entry.chip.kind.value,
-                    "label": entry.chip.label,
-                    "text": entry.chip.text,
-                },
+                "chips": [
+                    {
+                        "kind": None if chip.kind is None else chip.kind.value,
+                        "label": chip.label,
+                        "text": chip.text,
+                    }
+                    for chip in entry.chips
+                ],
                 "lines": _text_json(entry.lines),
             }
             for entry in ability.entries
@@ -484,9 +485,14 @@ def _skill(item: dict[str, Any]) -> StageSkill:
     )
 
 
-def _chip(item: dict[str, Any] | None) -> StageChip | None:
-    if item is None:
-        return None
+def _chips(entry: dict[str, Any]) -> tuple[StageChip, ...]:
+    if "chips" in entry:
+        return tuple(_chip(item) for item in entry["chips"])
+    # Stage data from before a panel could hold two chips.
+    return () if entry["chip"] is None else (_chip(entry["chip"]),)
+
+
+def _chip(item: dict[str, Any]) -> StageChip:
     kind = item["kind"]
     return StageChip(None if kind is None else ChipKind(kind), item["label"], item["text"])
 
@@ -497,8 +503,7 @@ def _ability(item: dict[str, Any]) -> StageAbility:
         level=item["level"],
         group=item["group"],
         entries=tuple(
-            StageAbilityEntry(_chip(entry["chip"]), _text(entry["lines"]))
-            for entry in item["entries"]
+            StageAbilityEntry(_chips(entry), _text(entry["lines"])) for entry in item["entries"]
         ),
         crops=dict(item["crops"]),
     )

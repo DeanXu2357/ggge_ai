@@ -264,14 +264,15 @@ def _seen_ability_element(
         )
     if isinstance(element, AbilityPanel):
         return SeenAbilityPanel(
-            element.top, element.bottom, _chip(element.chip), _text(element.lines)
+            element.top,
+            element.bottom,
+            tuple(_chip(chip) for chip in element.chips),
+            _text(element.lines),
         )
     return SeenAbilityIcon(element.top, element.bottom, element.image)
 
 
-def _chip(chip: AbilityChip | None) -> SeenAbilityChip | None:
-    if chip is None:
-        return None
+def _chip(chip: AbilityChip) -> SeenAbilityChip:
     return SeenAbilityChip(
         None if chip.kind is None else SeenChipKind(chip.kind.value), _text(chip.image)
     )
