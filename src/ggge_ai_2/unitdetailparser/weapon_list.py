@@ -359,6 +359,22 @@ DASH_MAX_WIDTH = 18
 DASH_MIN_HEIGHT = 2
 DASH_MAX_HEIGHT = 6
 DASH_FILL = 0.7
+# The line between two columns can stand inside the edge of a cell (run 20261224-022207). It
+# goes through the bottom of the cell, and a digit is at least 7 pixels wide.
+COLUMN_LINE_WIDTH = 3
+
+
+def _cell_mask(image: np.ndarray, box: Box) -> np.ndarray | None:
+    """Return the ink of a table cell without the line between two columns, or None."""
+    mask = ink_mask(ink_score(crop(image, box)))
+    if mask is None:
+        return None
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    for index in range(1, count):
+        _, top, width, height = (int(value) for value in stats[index, :4])
+        if width <= COLUMN_LINE_WIDTH and top + height == mask.shape[0]:
+            mask[labels == index] = 0
+    return mask if mask.any() else None
 
 
 def read_table_value(
@@ -366,7 +382,7 @@ def read_table_value(
 ) -> str | None:
     """Read a weapon table value as text: digits, '-', or digits and '%'. A '%' is wider than a
     digit, so a value with '%' is read with 'split' False."""
-    mask = ink_mask(ink_score(crop(image, box)))
+    mask = _cell_mask(image, box)
     if mask is None:
         return None
     if _is_dash(mask):
@@ -402,7 +418,7 @@ def read_range(image: np.ndarray, box: Box, name: str, unmatched: list[str]) -> 
     The dash is lower than half of a digit, so the glyph boxes drop it. A wide gap between
     two digits marks it.
     """
-    mask = ink_mask(ink_score(crop(image, box)))
+    mask = _cell_mask(image, box)
     if mask is None:
         return None
     glyphs = glyph_boxes(mask, split=False)
