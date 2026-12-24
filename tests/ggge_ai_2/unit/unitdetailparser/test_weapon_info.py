@@ -229,17 +229,33 @@ def test_finds_the_limit_header_on_a_decoded_frame() -> None:
 # the phone layout, so the EN cell holds the line to the next column.
 EDGE_CARD = DECODED_CARD.with_name("weapon_info_r022207_x290_y130.png")
 EDGE_DX = 19
+# Run 20261224-041940, frame 347993: a map weapon.
+MAP_CARD = DECODED_CARD.with_name("weapon_info_r041940_x290_y130.png")
 
 
-def test_reads_the_values_when_a_cell_holds_the_column_line() -> None:
-    crop = cv2.imread(str(EDGE_CARD))
+def _emulator_page(path: Path) -> np.ndarray:
+    crop = cv2.imread(str(path))
     assert crop is not None
     image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
     image[130 : 130 + crop.shape[0], 290 : 290 + crop.shape[1]] = crop
+    return image
+
+
+def test_reads_the_values_when_a_cell_holds_the_column_line() -> None:
+    image = _emulator_page(EDGE_CARD)
     unmatched: list[str] = []
 
     info = read_weapon_info(image, unmatched, EDGE_DX)
 
     assert (info.range, info.power, info.en, info.hit, info.critical) == ("1-2", 3100, 21, 100, 5)
     assert info.damage_types == frozenset({DamageType.BEAM})
+    assert unmatched == []
+
+
+def test_reads_the_target_when_the_label_box_is_lighter_than_its_text_edges() -> None:
+    unmatched: list[str] = []
+
+    info = read_weapon_info(_emulator_page(MAP_CARD), unmatched, EDGE_DX)
+
+    assert (info.range, info.power, info.ammo, info.target) == ("MAP", 3400, 1, "敵方")
     assert unmatched == []

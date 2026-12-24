@@ -60,6 +60,9 @@ GOLD, RED_LOW, RED_HIGH, PURPLE = (10, 35), 10, 165, (100, 150)
 # The 目標 row shows on a map weapon only: the label at the left and the value at the right.
 TARGET_LABEL = (460, 376, 570, 420)
 TARGET_VALUE = (1200, 376, 1300, 420)
+# The label '目標' is white on a slate box, and the template has the box as ink. The share limit
+# of 'ink_mask' loses the box when the edges of the text are darker than on the phone.
+TARGET_LABEL_WHITE = 180
 # The section headers stand in the left column. 武裝效果 has a fixed place.
 HEADERS = (300, 430, 480, 930)
 HEADER_SCORE = 0.8
@@ -261,8 +264,9 @@ def _damage_types(image: np.ndarray, dx: int, unmatched: list[str]) -> frozenset
 
 
 def _target(image: np.ndarray, dx: int, unmatched: list[str]) -> str | None:
-    label = ink_mask(ink_score(crop(image, _shift(TARGET_LABEL, dx))))
-    if label is None or not any(word == "目標" for word, _, _ in _word_hits(label, "targetlabel")):
+    pixels = crop(image, _shift(TARGET_LABEL, dx)).min(axis=2)
+    label = ((pixels < TARGET_LABEL_WHITE) * 255).astype(np.uint8)
+    if not any(word == "目標" for word, _, _ in _word_hits(label, "targetlabel")):
         return None
     mask = ink_mask(ink_score(crop(image, _shift(TARGET_VALUE, dx))))
     hits = [] if mask is None else _word_hits(mask, "target")
