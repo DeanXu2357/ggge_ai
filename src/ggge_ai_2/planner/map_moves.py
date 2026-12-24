@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -139,6 +139,40 @@ def move_toward(current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move
         if move != (0, 0):
             return move
     return None
+
+
+def _within_room(room: Mapping[Edge, int], move: Move) -> bool:
+    x, y = move
+    toward = ((Edge.RIGHT, x), (Edge.LEFT, -x), (Edge.BOTTOM, y), (Edge.TOP, -y))
+    return all(cells <= room.get(edge, cells) for edge, cells in toward)
+
+
+def move_to_place(
+    latest: MapReading,
+    shift: Move,
+    target: MapCell,
+    room: Mapping[Edge, int],
+    fits: Callable[[ViewCell, Move], bool],
+) -> Move | None:
+    """Return the camera move that puts 'target' on the nearest other view cell that 'fits'
+    accepts, or None when 'fits' accepts no view cell. 'fits' gets the view cell and the shift
+    from view cells to map cells after the move. The move does not go toward a border farther
+    than its 'room'.
+
+    The HUD stays still on the screen when the camera moves, so a view cell that is readable in
+    this frame is readable after the move.
+    """
+    x, y = target[0] - shift[0], target[1] - shift[1]
+    moves: list[Move] = []
+    for cell in latest.cells:
+        move = (x - cell[0], y - cell[1])
+        if (
+            move != (0, 0)
+            and _within_room(room, move)
+            and fits(cell, (shift[0] + move[0], shift[1] + move[1]))
+        ):
+            moves.append(move)
+    return min(moves, key=lambda move: (abs(move[0]) + abs(move[1]), move), default=None)
 
 
 def unit_anchors(judgment: MapJudgment) -> dict[UnitId, MapCell]:

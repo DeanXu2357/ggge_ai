@@ -18,8 +18,8 @@ from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
 from ggge_ai_2.planner.map_moves import CameraRoom, Move, MoveCamera, TapAlly, TapEmpty
 from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
-from ggge_ai_2.planner.map_moves import in_view_range, is_readable, move_toward, open_detail
-from ggge_ai_2.planner.map_moves import shift_to_map, unit_anchors, view_centre
+from ggge_ai_2.planner.map_moves import in_view_range, is_readable, move_to_place, move_toward
+from ggge_ai_2.planner.map_moves import open_detail, shift_to_map, unit_anchors, view_centre
 from ggge_ai_2.planner.map_moves import way_back
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
@@ -188,6 +188,11 @@ class MapSyncPlanner:
     _boxes: dict[int, tuple[ViewCell, frozenset[Terrain]]] = field(
         default_factory=dict[int, tuple[ViewCell, frozenset[Terrain]]], init=False
     )
+    # The units that the harvest gave up, by the anchor, with the reason.
+    _unreachable: dict[MapCell, str] = field(default_factory=dict[MapCell, str], init=False)
+    # The camera places that the moves toward each unit target asked for since the last tap on
+    # the unit. A camera that did not reach a place does not reach it on the next try either.
+    _asked: dict[MapCell, set[Move]] = field(default_factory=dict[MapCell, set[Move]], init=False)
 
     @property
     def judgment(self) -> MapJudgment | None:
@@ -251,9 +256,13 @@ class MapSyncPlanner:
             return {}
         judgment = self._terrain.judgment
         anchors = unit_anchors(judgment)
-        unopened = (Gap(Part.SUMMARY, "unit_detail", "the unit detail did not open", None),)
+
+        def unopened(anchor: MapCell) -> tuple[Gap, ...]:
+            reason = self._unreachable.get(anchor, "the unit detail did not open")
+            return (Gap(Part.SUMMARY, "unit_detail", reason, None),)
+
         return {
-            anchors[unit_id]: unopened
+            anchors[unit_id]: unopened(anchors[unit_id])
             if (unit := self._units.get(anchors[unit_id])) is None
             else unit.gaps()
             for unit_id in judgment.units
@@ -392,7 +401,7 @@ class MapSyncPlanner:
             # A tap on a locked unit does not show its panel again.
             if unit.cropped or unit.controllable is True or unit.selected or unit.enemy_selected:
                 continue
-            if not self._clear_of_edge(unit, latest, shift, judgment):
+            if not self._clear_of_edge(unit.pos, unit.size, latest, shift, judgment):
                 continue
             cell = self._moved(unit.pos, shift)
             if judgment.cells.get(cell) is CellContent.EMPTY:
@@ -442,7 +451,7 @@ class MapSyncPlanner:
         anchors = unit_anchors(judgment)
         pending: dict[UnitId, tuple[MapCell, bool]] = {}
         for unit_id, unit in judgment.units.items():
-            if unit.controllable is None:
+            if unit.controllable is None or anchors[unit_id] in self._unreachable:
                 continue
             survey = self._units.get(anchors[unit_id])
             if survey is None or not survey.visited or survey.needs_revisit(self.MAX_REVISITS):
@@ -607,7 +616,7 @@ class MapSyncPlanner:
             unit_id = judgment.unit_cells.get(self._moved(unit.pos, shift))
             if unit_id is None or unit_id not in pending or unit.cropped:
                 continue
-            if not self._clear_of_edge(unit, latest, shift, judgment):
+            if not self._clear_of_edge(unit.pos, unit.size, latest, shift, judgment):
                 continue
             visible.append((unit, *pending[unit_id]))
         # A locked unit already shows its panel. Tapping an empty cell would clear the lock.
@@ -642,6 +651,7 @@ class MapSyncPlanner:
             # cover the map, so the next overview sense must locate itself again.
             self._pending_tap, self._live_tap, self._marked = None, None, None
             self._mark_move = None
+            self._asked.pop(anchor, None)
             if controllable:
                 self._start_active(anchor, True, current, self.ALLY_TAP_DEADLINE)
                 return TapAlly(unit.pos)
@@ -651,21 +661,60 @@ class MapSyncPlanner:
             unit_targets | terrain.empty_cells(),
             key=lambda item: (abs(item[0] - cx) + abs(item[1] - cy), item),
         )
-        target = next(
-            (
-                item
-                for item in candidates
-                if item in unit_targets or terrain.approach_ready(item, judgment.current)
-            ),
-            None,
+        for target in candidates:
+            if target in unit_targets:
+                move = self._unit_move(judgment, latest, shift, target)
+                if move is not None:
+                    return self._travel(latest, move, frame_seq)
+            elif terrain.approach_ready(target, judgment.current):
+                return self._terrain_move(judgment, latest, shift, target, frame_seq)
+        return SurveyDone(judgment) if self.finished() else Wait()
+
+    def _unit_move(
+        self, judgment: MapJudgment, latest: MapReading, shift: Move, target: MapCell
+    ) -> Move | None:
+        """Return the camera move toward the unit on 'target'. In the range of the view, the
+        move puts the unit on the nearest view cell where '_clear_of_edge' accepts it.
+
+        Give up the unit and return None when no camera place in the camera room puts it on such
+        a view cell.
+        """
+        assert judgment.current is not None
+        if not in_view_range(judgment.current, target):
+            return move_toward(judgment.current, [target])
+        unit_id = judgment.unit_cells[target]
+        footprint = [cell for cell, other in judgment.unit_cells.items() if other == unit_id]
+        size = (
+            max(x for x, _ in footprint) - target[0] + 1,
+            max(y for _, y in footprint) - target[1] + 1,
         )
-        if target is None:
-            return SurveyDone(judgment) if self.finished() else Wait()
-        if target in unit_targets:
-            move = move_toward(judgment.current, [target]) or move_toward(
-                judgment.current, [item for item in candidates if item != target]
-            )
-            return Wait() if move is None else self._travel(latest, move, frame_seq)
+        asked = self._asked.setdefault(target, set())
+        move = move_to_place(
+            latest,
+            shift,
+            target,
+            self.camera_room(latest),
+            lambda cell, after: (
+                after not in asked and self._clear_of_edge(cell, size, latest, after, judgment)
+            ),
+        )
+        if move is None:
+            self._unreachable[target] = "no camera place allows a tap on the unit"
+            log.warning("unit unreachable", extra={"anchor": target})
+            return None
+        asked.add(self._moved(shift, move))
+        return move
+
+    def _terrain_move(
+        self,
+        judgment: MapJudgment,
+        latest: MapReading,
+        shift: Move,
+        target: MapCell,
+        frame_seq: int,
+    ) -> TapEmpty | MoveCamera | Wait:
+        terrain = self._terrain
+        assert judgment.current is not None and terrain is not None
         in_view = in_view_range(judgment.current, target)
         # The HUD can hide a target in the view, or the cells that its box needs. A move toward
         # the target can leave it or its box under the HUD, and a move toward a target in the
@@ -687,14 +736,20 @@ class MapSyncPlanner:
         return travel
 
     def _clear_of_edge(
-        self, unit: UnitReading, latest: MapReading, shift: Move, judgment: MapJudgment
+        self,
+        cell: ViewCell,
+        size: tuple[int, int],
+        latest: MapReading,
+        shift: Move,
+        judgment: MapJudgment,
     ) -> bool:
-        """Return whether each cell within 'EDGE_MARGIN' of the unit is readable or off the map.
+        """Return whether each cell within 'EDGE_MARGIN' of a unit of 'size' on 'cell' is
+        readable or off the map.
 
         In run 20261205-161313, frames 1053 to 1509, a tap on a unit in the top row of the view
         showed its panel, but the unit never read as locked.
         """
-        (x, y), (width, height), margin = unit.pos, unit.size, self.EDGE_MARGIN
+        (x, y), (width, height), margin = cell, size, self.EDGE_MARGIN
         columns, rows = judgment.columns, judgment.rows
         for view_x in range(x - margin, x + width + margin):
             for view_y in range(y - margin, y + height + margin):
