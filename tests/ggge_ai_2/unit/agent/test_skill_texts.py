@@ -182,21 +182,21 @@ def card(
 
 ABILITIES = SurveyedAbilities(
     mech_abilities=(
-        card(10, (AbilityEntry(AbilityChip(ChipKind.SERIES, crop(11)), crop(12)),), 3, False),
+        card(10, (AbilityEntry((AbilityChip(ChipKind.SERIES, crop(11)),), crop(12)),), 3, False),
     ),
     pilot_abilities=(
         card(
             20,
             (
-                AbilityEntry(None, crop(21)),
-                AbilityEntry(AbilityChip(ChipKind.TAG, crop(22)), crop(23)),
-                AbilityEntry(AbilityChip(None, crop(24)), crop(25)),
+                AbilityEntry((), crop(21)),
+                AbilityEntry((AbilityChip(ChipKind.TAG, crop(22)),), crop(23)),
+                AbilityEntry((AbilityChip(None, crop(24)),), crop(25)),
             ),
             None,
             True,
         ),
     ),
-    optional_parts=(card(30, (AbilityEntry(None, crop(31)),), None, False),),
+    optional_parts=(card(30, (AbilityEntry((), crop(31)),), None, False),),
 )
 PROPERTIES = (MechPropertyRow(0, 80, ICON, crop(40), crop(41)),)
 ABILITY_TEXTS: dict[int, tuple[str, ...] | None] = {
@@ -229,17 +229,17 @@ def test_each_ability_part_and_property_gets_its_text_and_its_files(tmp_path: Pa
     assert (mech.name, mech.level, mech.group) == (("新人類",), 3, False)
     assert mech.entries == (
         stage.StageAbilityEntry(
-            stage.StageChip(stage.ChipKind.SERIES, "SERIES", "機動戰士V鋼彈"), ("命中率提升10%",)
+            (stage.StageChip(stage.ChipKind.SERIES, "SERIES", "機動戰士V鋼彈"),), ("命中率提升10%",)
         ),
     )
     (group,) = unit.pilot_abilities
     assert (group.name, group.level, group.group) == (("EX角色能力",), None, True)
     assert group.entries == (
-        stage.StageAbilityEntry(None, ("攻擊力提升",)),
+        stage.StageAbilityEntry((), ("攻擊力提升",)),
         stage.StageAbilityEntry(
-            stage.StageChip(stage.ChipKind.TAG, "TAG", "神聖軍事同盟"), ("防禦力提升",)
+            (stage.StageChip(stage.ChipKind.TAG, "TAG", "神聖軍事同盟"),), ("防禦力提升",)
         ),
-        stage.StageAbilityEntry(stage.StageChip(None, None, None), None),
+        stage.StageAbilityEntry((stage.StageChip(None, None, None),), None),
     )
     assert unit.optional_parts is not None
     (part,) = unit.optional_parts
@@ -262,6 +262,36 @@ def test_each_ability_part_and_property_gets_its_text_and_its_files(tmp_path: Pa
     for item in (mech, group, part, prop):
         assert all((tmp_path / path).is_file() for path in item.crops.values())
     assert reader.kinds.count(TextKind.CHIP) == 3
+
+
+def test_a_panel_with_two_chips_gets_the_text_and_the_file_of_each(tmp_path: Path) -> None:
+    chips = (AbilityChip(ChipKind.TAG, crop(1)), AbilityChip(ChipKind.SERIES, crop(2)))
+    whole = card(3, (AbilityEntry(chips, crop(4)),), 1, False)
+    reader = FakeReader(
+        {
+            1: ("TAG", "主角"),
+            2: ("SERIES", "機動戰士Gundam GQuuuuuuX"),
+            3: ("額外行動增加",),
+            4: ("「額外行動」+1次",),
+        }
+    )
+
+    found = unit_abilities(
+        {(5, 13): SurveyedAbilities((), (whole,), ())}, {}, reader, tmp_path, Path("crops")
+    )
+
+    abilities = found[(5, 13)].pilot_abilities
+    assert abilities is not None
+    assert abilities[0].entries == (
+        stage.StageAbilityEntry(
+            (
+                stage.StageChip(stage.ChipKind.TAG, "TAG", "主角"),
+                stage.StageChip(stage.ChipKind.SERIES, "SERIES", "機動戰士Gundam GQuuuuuuX"),
+            ),
+            ("「額外行動」+1次",),
+        ),
+    )
+    assert {"entry0-chip", "entry0-chip1"} <= set(abilities[0].crops)
 
 
 def test_an_unread_list_stays_none_and_an_empty_list_stays_empty(tmp_path: Path) -> None:

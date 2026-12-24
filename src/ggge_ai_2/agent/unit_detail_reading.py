@@ -259,13 +259,16 @@ def _ability_element(
             element.top, element.bottom, element.level, element.group, _crop(element.name)
         )
     if isinstance(element, SeenAbilityPanel):
-        return AbilityPanel(element.top, element.bottom, _chip(element.chip), _crop(element.lines))
+        return AbilityPanel(
+            element.top,
+            element.bottom,
+            tuple(_chip(chip) for chip in element.chips),
+            _crop(element.lines),
+        )
     return AbilityIcon(element.top, element.bottom, element.image)
 
 
-def _chip(seen: SeenAbilityChip | None) -> AbilityChip | None:
-    if seen is None:
-        return None
+def _chip(seen: SeenAbilityChip) -> AbilityChip:
     return AbilityChip(None if seen.kind is None else ChipKind(seen.kind.value), _crop(seen.image))
 
 

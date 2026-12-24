@@ -106,8 +106,9 @@ def _ability(place: str, ability: StageAbility) -> Iterator[tuple[str, str]]:
     for index, entry in enumerate(ability.entries):
         if entry.lines is None:
             yield f"{place}.entries[{index}].lines", UNREAD_TEXT
-        if entry.chip is not None and entry.chip.text is None:
-            yield f"{place}.entries[{index}].chip.text", UNREAD_TEXT
+        for number, chip in enumerate(entry.chips):
+            if chip.text is None:
+                yield f"{place}.entries[{index}].chips[{number}].text", UNREAD_TEXT
 
 
 def _combination(combination: StageCombination) -> Iterator[tuple[str, str]]:

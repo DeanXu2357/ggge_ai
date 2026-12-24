@@ -203,7 +203,7 @@ function list(title,items,row){
   return section(title,items.map(x=>h('div',{class:'item'},row(x))));
 }
 const chip=c=>c?['［',c.label||c.kind||'標籤未讀',' ',c.text===null?text(null,c,'text'):c.text,'］']:null;
-const ability=a=>[h('b',{},text(a.name,a,'name')),a.level===null||/LV/.test((a.name||[]).join(''))?'':` LV${a.level}`,a.entries.map(e=>h('p',{},chip(e.chip),text(e.lines,e,'lines')))];
+const ability=a=>[h('b',{},text(a.name,a,'name')),a.level===null||/LV/.test((a.name||[]).join(''))?'':` LV${a.level}`,a.entries.map(e=>h('p',{},(e.chips||[]).map(chip),text(e.lines,e,'lines')))];
 const plain=a=>[h('b',{},text(a.name,a,'name')),h('p',{},text(a.description,a,'description'))];
 const skill=a=>[h('b',{},text(a.name,a,'name'),a.level?` LV${a.level}`:''),h('p',{},a.sp===null?'':`SP ${a.sp}　`,text(a.description,a,'description'))];
 
