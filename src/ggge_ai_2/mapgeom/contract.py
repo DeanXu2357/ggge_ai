@@ -34,11 +34,6 @@ class Side(StrEnum):
     RIGHT = "right"
 
 
-class Faction(StrEnum):
-    ALLY = "ally"
-    ENEMY = "enemy"
-
-
 class UnitRole(StrEnum):
     ATTACK = "attack"
     ENDURANCE = "endurance"
@@ -79,7 +74,8 @@ class ViewUnit:
     pos: ViewCell
     size: tuple[int, int]
     controllable: bool | None
-    faction: Faction | None
+    # True when the left panel shows the unit, False when the right panel shows it.
+    attackable: bool | None
     brief: UnitBrief | None
 
 
@@ -127,7 +123,7 @@ UnitId = int
 @dataclass(frozen=True)
 class MapUnit:
     controllable: bool | None
-    faction: Faction | None
+    attackable: bool | None
     brief: UnitBrief | None
 
 
@@ -144,6 +140,16 @@ class MapJudgment:
     units: Mapping[UnitId, MapUnit]
     current: frozenset[MapCell] | None
 
+    def complete(self) -> bool:
+        columns, rows = self.columns.size(), self.rows.size()
+        if not columns or not rows:
+            return False
+        corners = {(0, 0), (columns - 1, 0), (0, rows - 1), (columns - 1, rows - 1)}
+        if not corners <= self.cells.keys():
+            return False
+        inside = [(x, y) for x, y in self.cells if 0 <= x < columns and 0 <= y < rows]
+        return len(inside) == columns * rows
+
 
 class MapGeometry(Protocol):
     def judge(self, views: Sequence[View]) -> MapJudgment | None:
@@ -154,5 +160,21 @@ class MapGeometry(Protocol):
         'cells', 'unit_cells' and 'units' hold only content above the threshold. Every other cell
         inside the axes is in 'uncertain'. 'current' is the range of the last view,
         or None when the last view has no place above the threshold.
+        """
+        ...
+
+    def placement(self, views: Sequence[View]) -> dict[int, tuple[int, int]]:
+        """Return the shift from view cells to map cells of each view that 'judge' joins, by
+        the index of the view."""
+        ...
+
+    def locate(
+        self, judgment: MapJudgment, view: View, marked: MapCell | None
+    ) -> tuple[int, int] | None:
+        """Return the shift from the cells of the view to the cells of a finished map.
+
+        'marked' is the map cell of the tap mark of the view, or None when it is not known.
+        Return None when the evidence does not give exactly one place. Do not guess: the
+        survey stores the terrain of a cell by its place.
         """
         ...

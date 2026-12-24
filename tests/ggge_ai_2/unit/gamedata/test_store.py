@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import psycopg
@@ -17,15 +18,17 @@ from ggge_ai_2.gamedata.records import Catalog
 from ggge_ai_2.gamedata.store import Store, database_url
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "datamine"
-STAMP = "test-202609010310"
-HOLDING_STAMP = "test-holding-202609010310"
+_RUN = uuid.uuid4().hex[:8]
+STAMP = f"test-202609010310-{_RUN}"
+HOLDING_STAMP = f"test-holding-202609010310-{_RUN}"
 ZEONG = 1001003000
 AMURO = 1001000100
 RAW_SOURCES = ("unit", "weapon", "character", "supporter", "supporter_growth", "stage")
 
-pytestmark = pytest.mark.skipif(
-    "GGGE_DATABASE_URL" not in os.environ, reason="GGGE_DATABASE_URL is unset"
-)
+pytestmark = [
+    pytest.mark.skipif("GGGE_DATABASE_URL" not in os.environ, reason="GGGE_DATABASE_URL is unset"),
+    pytest.mark.xdist_group("gamedata_store"),
+]
 
 
 @pytest.fixture(scope="module")

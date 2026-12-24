@@ -213,7 +213,7 @@ it. The Ex weapon of Gundam (EX), "Beam Saber EX", has `type` 2.
 hypothesis from that sample; the full table at the stamp
 202609010310 supports it (see the counts below).
 
-`weapon_attr` is the damage attribute that the site writes in angle
+`weapon_attr` is the damage type that the site writes in angle
 brackets after the weapon name. Verified on 2026-08-28 on the
 rendered pages of Gundam (EX) and Zeong (EX):
 

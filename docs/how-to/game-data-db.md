@@ -27,6 +27,31 @@ The connection string is the environment variable
 `postgresql://ggge:ggge@localhost:5432/ggge`. Set the variable when
 the database is somewhere else.
 
+## Use a PostgreSQL server that is already there
+
+You do not need `compose.yaml` when a server is already there. The
+server must have a role that can create a database. Create the
+database one time. The name `ggge-dev` needs the double quotes in
+SQL:
+
+    CREATE DATABASE "ggge-dev";
+
+Put no password in the connection string. Give the password in
+`PGPASSWORD`. Both the Python side and the migrate CLI read it:
+
+    export GGGE_DATABASE_URL=postgresql://dev@localhost:5432/ggge-dev
+
+On a machine that keeps the keys in sops, `with-keys` sets
+`PG_DEV_PASSWORD` for one command. Put the command in single
+quotes:
+
+    with-keys 'PGPASSWORD="$PG_DEV_PASSWORD" uv run python scripts/ingest_datamine.py'
+
+The migrate commands in this document use the database of
+`compose.yaml`. For this server, use
+`postgres://dev@localhost:5432/ggge-dev?sslmode=disable` as the
+value of `-database`.
+
 ## Apply the migrations
 
 The schema lives in `db/migrations/` as plain SQL, one `.up.sql`

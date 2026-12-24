@@ -5,9 +5,10 @@ import json
 import pytest
 
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
-from ggge_ai_2.agent.contract import MapReadingRecord, MapTap
+from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.trace_json import decode_record, encode_gesture, encode_record
-from ggge_ai_2.interpreter.contract import Phase
+from ggge_ai_2.belief.contract import Phase, Sensed
+from ggge_ai_2.interpreter.seen_map import seen_map
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame, StillWindow
 from tests.ggge_ai_2.dataset import cases, load_image
@@ -22,20 +23,46 @@ def test_a_record_reads_back_from_its_json_form(case_id: str):
     case = next(case for case in cases() if case.id == case_id)
     reading = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
     assert reading is not None
-    record = MapReadingRecord(StillWindow(1.5, 2.5, 9), reading, Phase.PLAYER, 3)
+    record = Sensed(
+        StillWindow(1.5, 2.5, 9), phase=Phase.PLAYER, turn=3, map=map_reading(seen_map(reading))
+    )
 
     data = json.loads(json.dumps(encode_record(record)))
 
     assert encode_record(decode_record(data)) == data
+    back = decode_record(data).map
+    assert back is not None and back.hidden_boxes == reading.hidden_boxes
+
+
+def test_every_case_has_hidden_boxes_to_read_back():
+    readings = [
+        OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+        for case in cases()
+        if case.id in CASES
+    ]
+
+    assert all(reading is not None and reading.hidden_boxes for reading in readings)
+
+
+def test_a_record_of_an_older_run_has_no_hidden_boxes():
+    case = next(case for case in cases() if case.id == CASES[0])
+    reading = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+    assert reading is not None
+    record = Sensed(StillWindow(1.5, 2.5, 9), map=map_reading(seen_map(reading)))
+    data = encode_record(record)
+    del data["hidden_boxes"]
+
+    back = decode_record(data).map
+
+    assert back is not None and back.hidden_boxes == frozenset()
 
 
 def test_each_gesture_has_a_json_form():
-    gestures = (None, Tap((1, 2)), Swipe((1, 2), (3, 4), 0.5), MapTap((5, 6)), Key("BACK"))
+    gestures = (None, Tap((1, 2)), Swipe((1, 2), (3, 4), 0.5), Key("BACK"))
 
     assert [encode_gesture(gesture) for gesture in gestures] == [
         None,
         {"kind": "tap", "point": [1, 2]},
         {"kind": "swipe", "start": [1, 2], "end": [3, 4], "duration": 0.5},
-        {"kind": "map_tap", "cell": [5, 6]},
         {"kind": "key", "code": "BACK"},
     ]

@@ -87,6 +87,10 @@ class Lattice:
     def column_coordinate(self, x: float, y: float) -> float:
         return ((x - self.apex) / (y - self.horizon) - self.column_origin) / self.column_step
 
+    def pitch(self, y: float) -> float:
+        """Return the width in pixels of a cell at the screen row y."""
+        return self.column_step * (y - self.horizon)
+
 
 def read_lattice(image: np.ndarray) -> Lattice | None:
     height, width = image.shape[:2]

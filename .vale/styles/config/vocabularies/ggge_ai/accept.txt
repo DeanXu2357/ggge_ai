@@ -27,3 +27,5 @@ untracked
 worktree
 worktrees
 Zeong
+scrcpy
+Mbps

@@ -7,12 +7,6 @@ from enum import StrEnum
 from ggge_ai_2.uisim.contract import RatioRect, UiScreen
 
 
-class UiElement(StrEnum):
-    TURN_BOX = "turn_box"
-    MENU_KEY = "menu_key"
-    ROUND_BUTTON = "round_button"
-
-
 class Gesture(StrEnum):
     TAP = "tap"
     LONG_PRESS = "long_press"
@@ -21,24 +15,30 @@ class Gesture(StrEnum):
 
 
 @dataclass(frozen=True)
-class Target:
-    screen: UiScreen
-    group: str | None = None
-
-
-@dataclass(frozen=True)
 class Transition:
     button: str
     rect: RatioRect | None
-    targets: tuple[Target, ...]
+    targets: tuple[UiScreen, ...]
     deadline: float
     gesture: Gesture = Gesture.TAP
+    # True when the screen content gives the place of the button, so the rect is an area.
+    dynamic: bool = False
+    # The swipe time in seconds. None uses the default swipe time.
+    duration: float | None = None
 
 
 @dataclass(frozen=True)
 class AutoButton:
     button: str
-    rect: RatioRect
+    rect: RatioRect | None
+    deadline: float
+
+
+@dataclass(frozen=True)
+class UnitListButton:
+    button: str
+    open_rect: RatioRect | None
+    closed_rect: RatioRect | None
     deadline: float
 
 
@@ -46,9 +46,9 @@ class AutoButton:
 class ScreenChart:
     transitions: tuple[Transition, ...] = ()
     auto: AutoButton | None = None
-    waits: tuple[Target, ...] = ()
+    unit_list: UnitListButton | None = None
+    waits: tuple[UiScreen, ...] = ()
     danger: tuple[RatioRect, ...] = ()
-    elements: frozenset[UiElement] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,7 @@ class Group:
     name: str
     entry: frozenset[UiScreen]
     members: frozenset[UiScreen]
+    recall_entry: bool = False
 
 
 @dataclass(frozen=True)

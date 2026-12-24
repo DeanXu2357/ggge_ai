@@ -8,12 +8,21 @@ dependencies = [
     "numpy>=2.0",
     "anthropic>=2.1.0",
     "psycopg[binary]>=3.2",
+    "pyyaml>=6.0",
+    "grpcio>=1.86.1",
+    "protobuf>=7.35.1",
+    "av>=19.1",
+    "opentelemetry-sdk>=1.46.2",
+    "opentelemetry-exporter-otlp-proto-common>=1.46.2",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.46.2",
 ]
 
 [dependency-groups]
 dev = [
+    "duckdb>=2.0",
     "pyright>=1.1.414",
     "pytest>=8.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.8",
 ]
 
@@ -26,13 +35,16 @@ packages = ["src/ggge_ai_2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--dist=loadgroup"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["src/ggge_ai_2/device/pb"]
 src = ["src", "tests"]
 
 [tool.pyright]
 include = ["src/ggge_ai_2", "tests/ggge_ai_2"]
+exclude = ["src/ggge_ai_2/device/pb"]
 strict = ["src/ggge_ai_2"]
 pythonVersion = "3.12"
 venvPath = "."

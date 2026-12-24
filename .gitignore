@@ -24,3 +24,10 @@ data/*
 !.claude/skills/
 docs/record/device.lock
 docs/record/device-state.md
+
+# scrcpy-server for the device service; scripts/fetch_scrcpy_server.sh downloads it.
+device/third_party/
+# The ggge-device binary.
+device/ggge-device
+# The Jaeger binary; scripts/fetch_jaeger.sh downloads it.
+tools/jaeger/

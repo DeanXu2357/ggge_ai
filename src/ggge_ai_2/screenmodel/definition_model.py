@@ -12,25 +12,34 @@ from ggge_ai_2.screenmodel.contract import (
     SeenElement,
 )
 from ggge_ai_2.screenmodel.definition import ScreenDefinition
-from ggge_ai_2.screenmodel.screens import DEFINITIONS
 
 
 @dataclass(frozen=True)
 class DefinitionScreenModel:
-    definitions: tuple[ScreenDefinition, ...] = DEFINITIONS
+    definitions: tuple[ScreenDefinition, ...]
 
     def judge(self, elements: Sequence[SeenElement]) -> ScreenJudgment:
         matched = [definition for definition in self.definitions if definition.matches(elements)]
-        found = matched[0] if len(matched) == 1 else None
+        allowed = [definition for definition in matched if definition.shows_only_allowed(elements)]
+        found = allowed[0] if len(allowed) == 1 else None
+        transition = not allowed and any(
+            definition.in_transition(elements) for definition in self.definitions
+        )
+        auto = _auto(elements) if found is not None and found.auto else None
+        auto_unread = found is not None and found.auto and auto is None
         return ScreenJudgment(
             screen=None if found is None else found.screen,
             matched=frozenset(definition.screen for definition in matched),
             phase=_phase(elements) if found is not None and found.phase else None,
             turn=None if found is None else _turn(elements),
-            auto=_auto(elements) if found is not None and found.auto else None,
+            auto=auto,
             unit_list=_unit_list(elements) if found is not None and found.unit_list else None,
             occlusion=tuple(seen.box for seen in elements),
             map=None if found is None else found.map,
+            reading_blocks=frozenset() if found is None else found.reading_blocks,
+            scroll=None if found is None else found.scroll,
+            transition=transition,
+            auto_unread=auto_unread,
         )
 
 

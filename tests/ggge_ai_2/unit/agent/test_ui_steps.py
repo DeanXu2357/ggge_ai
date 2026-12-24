@@ -2,16 +2,20 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ggge_ai_2.agent.belief import Belief, UiBasis, UiSource
-from ggge_ai_2.agent.ui_steps import first_move, operation_step
+import pytest
+
+from ggge_ai_2.actuator.contract import Swipe, Tap
+from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.uisim.contract import (
     DangerBand,
-    OpenGroup,
     Operation,
     Outcome,
+    RatioRect,
     UiGesture,
     UiScreen,
     UiState,
+    UiSwipe,
     UiTap,
 )
 from tests.ggge_ai_2.fakes.domain import FakeDomain
@@ -24,7 +28,7 @@ SCREEN = (2340, 1080)
 
 
 def belief() -> Belief:
-    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain(), None)
+    return Belief(LIST, UiBasis(UiSource.SEEN, 1), FakeDomain())
 
 
 def open_prep(gesture: UiGesture | None, outcomes: tuple[Outcome, ...]) -> Operation:
@@ -52,23 +56,44 @@ def test_operation_with_two_outcomes_expects_both_in_outcome_order():
     assert step.expected == (replace(belief(), ui=SKIP), replace(belief(), ui=PREP))
 
 
-def test_first_move_is_the_first_operation_on_the_path_to_the_goal():
+AREA = RatioRect(0.3, 0.2, 0.9, 0.85)
+
+
+def test_a_point_inside_the_tap_area_gives_a_tap_at_that_point() -> None:
+    operation = open_prep(UiTap((0.6, 0.5), AREA), (Outcome("opened", PREP),))
+
+    step = operation_step(operation, belief(), sim(operation), SCREEN, (1400, 405))
+
+    assert step.gesture == Tap((1400, 405))
+
+
+def test_a_point_outside_the_tap_area_is_refused() -> None:
+    operation = open_prep(UiTap((0.6, 0.5), AREA), (Outcome("opened", PREP),))
+
+    with pytest.raises(ValueError, match="outside"):
+        operation_step(operation, belief(), sim(operation), SCREEN, (100, 405))
+
+
+def test_a_point_for_a_fixed_button_is_refused() -> None:
+    operation = open_prep(UiTap((0.6, 0.5)), (Outcome("opened", PREP),))
+
+    with pytest.raises(ValueError, match="no tap area"):
+        operation_step(operation, belief(), sim(operation), SCREEN, (1400, 405))
+
+
+SWIPE = UiSwipe((0.5, 0.7), (0.5, 0.5), 2.0)
+
+
+def test_a_reverse_swipe_goes_from_the_end_to_the_start():
+    operation = open_prep(SWIPE, (Outcome("prep", PREP),))
+
+    step = operation_step(operation, belief(), sim(operation), SCREEN, reverse=True)
+
+    assert step.gesture == Swipe((1170, 540), (1170, 756), 2.0)
+
+
+def test_a_reverse_of_a_tap_is_an_error():
     operation = open_prep(UiTap((0.5, 0.5)), (Outcome("prep", PREP),))
 
-    assert first_move(sim(operation), LIST, PREP.screen) == (operation, Outcome("prep", PREP))
-
-
-def test_first_move_without_a_path_is_none():
-    operation = open_prep(UiTap((0.5, 0.5)), (Outcome("prep", PREP),))
-
-    assert first_move(sim(operation), LIST, SKIP.screen) is None
-
-
-def test_first_move_reaches_the_goal_screen_with_any_stack():
-    opened = UiState(UiScreen.SORTIE_PREP, (OpenGroup("ap_recovery", UiScreen.STORY_STAGE_LIST),))
-    operation = open_prep(UiTap((0.5, 0.5)), (Outcome("prep", opened),))
-
-    assert first_move(sim(operation), LIST, UiScreen.SORTIE_PREP) == (
-        operation,
-        Outcome("prep", opened),
-    )
+    with pytest.raises(ValueError):
+        operation_step(operation, belief(), sim(operation), SCREEN, reverse=True)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,6 +15,13 @@ from ggge_ai_2.interpreter.contract import AutoMode
 LABELED = Path(__file__).resolve().parents[2] / "data" / "labeled"
 CASES = LABELED / "cases.jsonl"
 FRAMES = LABELED / "frames"
+UNIT_DETAIL_BLOCKS = (
+    "total_power",
+    "mech_condition",
+    "pilot_condition",
+    "mech_parameters",
+    "pilot_parameters",
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,7 @@ class Case:
     file: str
     t: float | None
     sha256: str
+    added_at: datetime
     screen: str
     transition: bool
     auto: AutoMode | None
@@ -57,6 +66,16 @@ class Case:
     # None also when the user has not ruled the mark; 'tap_mark_ruled' tells the two apart.
     tap_mark: TapMarkLabel | None
     tap_mark_ruled: bool
+    # The reading blocks of a unit detail page, by block name. None when the user has not
+    # ruled the frame.
+    unit_detail: dict[str, object] | None
+    weapon_skill_list: dict[str, Any] | None
+    weapon_info: dict[str, Any] | None
+    ability_list: dict[str, Any] | None
+    mech_property_list: dict[str, Any] | None
+    mech_property_slot: bool | None
+    terrain_adaptability: dict[str, Any] | None
+    faction_label: str | None
 
 
 @functools.cache
@@ -74,6 +93,7 @@ def _case(row: dict[str, object]) -> Case:
         file=str(row["file"]),
         t=None if row["t"] is None else float(str(row["t"])),
         sha256=str(row["sha256"]),
+        added_at=datetime.fromisoformat(str(row["added_at"])),
         screen=str(row["screen"]),
         transition=row["transition"] is True,
         auto=None if auto is None else AutoMode(str(auto)),
@@ -88,6 +108,18 @@ def _case(row: dict[str, object]) -> Case:
         enemy_panel=cast(dict[str, dict[str, object]] | None, row.get("enemy_panel")),
         tap_mark=_tap_mark(cast(dict[str, Any] | None, row.get("tap_mark"))),
         tap_mark_ruled="tap_mark" in row,
+        unit_detail=(
+            {block: row[block] for block in UNIT_DETAIL_BLOCKS}
+            if UNIT_DETAIL_BLOCKS[0] in row
+            else None
+        ),
+        weapon_skill_list=cast(dict[str, Any] | None, row.get("weapon_skill_list")),
+        weapon_info=cast(dict[str, Any] | None, row.get("weapon_info")),
+        ability_list=cast(dict[str, Any] | None, row.get("ability_list")),
+        mech_property_list=cast(dict[str, Any] | None, row.get("mech_property_list")),
+        mech_property_slot=cast(bool | None, row.get("mech_property_slot")),
+        terrain_adaptability=cast(dict[str, Any] | None, row.get("terrain_adaptability")),
+        faction_label=cast(str | None, row.get("faction_label")),
     )
 
 

@@ -24,29 +24,41 @@ from typing import Any
 import cv2
 import numpy as np
 
-from analyze_run import STAGES, Replay, replay_step
-from ggge_ai_2.agent.contract import Evidence, MapReadingRecord
+from analyze_run import STAGES, NullDomain, Replay, replay_step
+from ggge_ai_2.belief.contract import (
+    Belief,
+    CellReading,
+    MapReading,
+    Phase,
+    Sensed,
+    UiBasis,
+    UiSource,
+    ViewCell,
+)
 from ggge_ai_2.agent.map_reading import map_reading
-from ggge_ai_2.agent.stage_survey import stage_data
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.border import read_border
-from ggge_ai_2.mapparser.contract import CellReading, ViewCell
 from ggge_ai_2.mapparser.lattice import read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
+from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.mapparser.region import read_region
 from ggge_ai_2.mapparser.topview import CELL, TopView, top_view
-from ggge_ai_2.planner.map_sync import MapSyncPlanner, view_of
+from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
+from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from ggge_ai_2.stagedata.contract import StageData
 from ggge_ai_2.stagedata.store import PostgresStageStore
 from ggge_ai_2.stream.contract import Frame, StillWindow
-from ggge_ai_2.uisim.stage_sim import StageUiSim
-from ggge_ai_2.uisim.stages import load_stages
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
+from ggge_ai_2.uisim.contract import UiScreen, UiState
+from ggge_ai_2.uisim.stages import load_chart
 
 Row = dict[str, Any]
-MODEL = DefinitionScreenModel()
+MODEL = DefinitionScreenModel(load_definitions(SCREENS))
 ENEMY = (60, 60, 255)
 NPC_ALLY = (255, 160, 0)
 CONTROLLED = (0, 220, 0)
@@ -65,25 +77,33 @@ def main() -> int:
         if line.startswith("{")
     ]
     header = next(row for row in rows if row["message"] == "stage")
-    replay = Replay(header["stage"], header["seed"], StageUiSim(load_stages(STAGES)))
+    replay = Replay(header["stage"], header["seed"], ChartUiSim(load_chart(STAGES)))
     pending = None
     for row in rows:
-        if row["message"] == "plan input" and row["plan"] == MapSyncPlanner.__name__:
+        if row["message"] == "plan input" and row["plan"] in (
+            MapSyncPlan.__name__,
+            MapSyncPlanner.__name__,
+        ):
             pending = row
         elif row["message"] == "plan output" and pending is not None:
             replay_step(replay, pending, row)
             pending = None
-    planner = replay.planner
-    if planner is None:
+    if replay.plan is None:
         print(f"render_stage_map: {run_dir} has no traced survey", file=sys.stderr)
         return 2
+    planner = replay.plan.planner
+    assert isinstance(planner, MapSyncPlanner)
     add_last_reading(run_dir, rows, replay.records)
-    judgment = planner.judgment(Evidence(tuple(replay.records)))
-    records = replay.records[planner.start :]
-    # Warning: '_record_taps' is private to the planner. The script reads it only to give each
-    # view the tap number that the survey gave it.
-    taps = planner._record_taps  # pyright: ignore[reportPrivateUsage]
-    views = [view_of(record, replay.stage, tap) for record, tap in zip(records, taps, strict=True)]
+    surveyed = Belief(
+        UiState(UiScreen.PLAYER_PHASE_OVERVIEW),
+        UiBasis(UiSource.SEEN, None),
+        NullDomain(),
+        history=tuple(replay.records),
+    )
+    planner.decide(surveyed)
+    judgment = planner.judgment
+    records = [record for record in replay.records if record.still.frame_seq > planner.start]
+    views = planner.views
     placement = StitchMapGeometry().placement(views)
     if judgment is None or not placement:
         print(f"render_stage_map: the survey of {run_dir} has no map", file=sys.stderr)
@@ -93,7 +113,13 @@ def main() -> int:
         stored = store.load(replay.stage, header["app_version"])
     replayed = None
     if judgment.columns.size() is not None and judgment.rows.size() is not None:
-        replayed = stage_data(judgment, replay.stage, header["app_version"], header["code_version"])
+        replayed = stage_data(
+            judgment,
+            replay.stage,
+            header["app_version"],
+            header["code_version"],
+            UnitData(details=planner.details),
+        )
 
     mosaic, pasted = paste(run_dir, records, placement, width, height)
     drawn = mosaic.copy()
@@ -120,20 +146,26 @@ def main() -> int:
     if args.views:
         for member in sorted(placement):
             dx, dy = placement[member]
-            cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in records[member].reading.units)
+            cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in map_of(records[member]).units)
+            mark = views[member].tap_mark
             print(
                 records[member].still.frame_seq,
                 "shift",
                 (dx, dy),
                 "tap",
-                taps[member],
+                None if mark is None else mark.tap,
                 "units",
                 cells,
             )
     return 0
 
 
-def add_last_reading(run_dir: Path, rows: list[Row], records: list[MapReadingRecord]) -> None:
+def map_of(record: Sensed) -> MapReading:
+    assert record.map is not None, "the replay keeps only senses with a map"
+    return record.map
+
+
+def add_last_reading(run_dir: Path, rows: list[Row], records: list[Sensed]) -> None:
     """Add the reading on which the survey ended. The survey ends in 'still_valid', and no
     'next' call traces that reading, so it is read again from its kept frame."""
     saved = next((i for i, row in enumerate(rows) if row["message"] == "stage data saved"), None)
@@ -146,19 +178,26 @@ def add_last_reading(run_dir: Path, rows: list[Row], records: list[MapReadingRec
     image = cv2.imread(str(run_dir / "stream" / f"{seq:06d}.png"))
     if image is None:
         return
-    interpreter = ElementFirstInterpreter(DETECTORS, MODEL, OpenCvMapParser())
+    interpreter = ElementFirstInterpreter(
+        DETECTORS, MODEL, OpenCvMapParser(), OpenCvUnitDetailParser()
+    )
     situation = interpreter.interpret(Frame(image, sense["still_until"], seq), frozenset())
     if situation is None or situation.map is None:
         return
     still = StillWindow(sense["still_since"], sense["still_until"], seq)
     records.append(
-        MapReadingRecord(still, map_reading(situation.map), situation.phase, situation.turn)
+        Sensed(
+            still,
+            phase=None if situation.phase is None else Phase(situation.phase.value),
+            turn=situation.turn,
+            map=map_reading(situation.map),
+        )
     )
 
 
 def paste(
     run_dir: Path,
-    records: list[MapReadingRecord],
+    records: list[Sensed],
     placement: dict[int, tuple[int, int]],
     width: int,
     height: int,
@@ -175,7 +214,7 @@ def paste(
         view, to_lattice = found
         dx, dy = placement[member]
         count = 0
-        for cell, seen in record.reading.cells.items():
+        for cell, seen in map_of(record).cells.items():
             x, y = cell[0] + dx, cell[1] + dy
             if (
                 seen is CellReading.UNREADABLE

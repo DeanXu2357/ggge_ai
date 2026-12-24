@@ -1,0 +1,9 @@
+# The fields of 'survey_result.json' that the statistics read. A run writes the file at the
+# same time as the record 'survey result'. So a run without that record has no file, and did
+# not fail to record it.
+#
+# Each file in 'content/' and 'breakdowns/' names what it reads in a line '-- result:'.
+
+stage.terrain:
+  type: array
+  meaning: A pair for each cell with a terrain, the cell and its 'terrains'.

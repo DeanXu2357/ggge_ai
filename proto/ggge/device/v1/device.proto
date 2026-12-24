@@ -1,0 +1,290 @@
+syntax = "proto3";
+
+package ggge.device.v1;
+
+option go_package = "github.com/DeanXu2357/ggge_ai/device/gen/ggge/device/v1;devicev1";
+
+// Time convention:
+// - host_*_ns: CLOCK_MONOTONIC of the host in nanoseconds. Python
+//   time.monotonic_ns() reads the same clock.
+// - device_*_ns: CLOCK_MONOTONIC of the phone in nanoseconds.
+// - ClockOffset converts between the two. Each field states if it is
+//   measured or derived with the offset.
+// Frame numbers: every packet from the phone, also a config packet, takes
+// the next number. Numbers do not restart while the service runs.
+
+service DeviceService {
+  // ---- Short calls: any client, no control session needed ----
+
+  rpc GetStatus(GetStatusRequest) returns (Status);
+
+  // The versions and the parameters of the environment of a run. The service
+  // asks the phone at each call, because it runs for days and the game can
+  // update in that time. The call fails with UNAVAILABLE when the phone does
+  // not answer, with NOT_FOUND when the phone does not have the game, and
+  // with FAILED_PRECONDITION when the phone says that it is an emulator and
+  // the service started with --platform-kind phone.
+  rpc GetEnvironment(GetEnvironmentRequest) returns (Environment);
+
+  // Administrator call: end the current control session now.
+  rpc ForceRelease(ForceReleaseRequest) returns (ForceReleaseResponse);
+
+  // ---- Long connection ----
+
+  // Control session: one client at a time reads the stream and sends
+  // gestures. Opening the stream asks for the control session. The service
+  // connects to the phone only while a control session is open. The
+  // service does not limit where a gesture touches: danger areas are the
+  // client's responsibility. The first event is ControlGranted, or the
+  // stream ends with FAILED_PRECONDITION and the holder. Then the stream
+  // carries the frames of the phone, from the first config packet of each
+  // phone session. The control session ends when the client releases,
+  // when the stream closes, when the client reads too slowly, on
+  // ForceRelease, or when the service stops.
+  rpc Control(stream ControlRequest) returns (stream ControlEvent);
+}
+
+// ---------- Status ----------
+
+message GetStatusRequest {}
+
+message Status {
+  string device_serial = 1;
+  uint32 screen_width = 2;            // pixels of the video frame, not of the display
+  uint32 screen_height = 3;
+  StreamConfig stream = 4;
+  Holder holder = 6;                  // unset when no control session is open
+  string contract_version = 8;
+  ClockOffset clock_offset = 9;
+  reserved 10;
+  reserved "device_connected";
+  PhoneState phone_state = 11;
+  Build build = 12;
+}
+
+// The source of the service binary, from the Go build information.
+// The fields are empty when the binary was built outside a git checkout.
+message Build {
+  string revision = 1;                // the git commit
+  string time = 2;                    // the commit time, RFC 3339
+  bool modified = 3;                  // the checkout had uncommitted changes
+}
+
+// The state of the connection between the service and the phone.
+enum PhoneState {
+  PHONE_STATE_UNSPECIFIED = 0;
+  PHONE_STATE_IDLE = 1;               // no control session is open, so the service does not connect
+  PHONE_STATE_CONNECTING = 2;         // the first connect for the current control session
+  PHONE_STATE_CONNECTED = 3;
+  PHONE_STATE_RETRYING = 4;           // a connect failed or the phone session ended; the service tries again
+}
+
+// device time = host time + offset_ns.
+// The service estimates the offset from the stream: the largest value of
+// (device_capture_ns - host_receive_ns) in a sliding window. The estimate
+// includes the smallest transfer latency of the window, so a derived host
+// time is late by that latency.
+message ClockOffset {
+  int64 offset_ns = 1;
+  int64 window_ns = 2;
+  int64 updated_host_ns = 3;          // when the estimate last changed
+}
+
+message StreamConfig {
+  Codec codec = 1;
+  uint32 bit_rate = 2;
+  uint32 max_size = 3;                // 0: full resolution
+}
+
+message Holder {
+  string client_name = 1;             // given by the client in ControlRequest.open
+  uint32 client_pid = 2;
+  int64 since_host_ns = 3;
+}
+
+message ForceReleaseRequest {
+  string reason = 1;
+}
+
+message ForceReleaseResponse {
+  bool released = 1;                  // false: no control session was open
+  Holder previous = 2;
+}
+
+// ---------- Environment ----------
+
+message GetEnvironmentRequest {
+  string game_package = 1;            // the service knows no game, so the client names it
+}
+
+message Environment {
+  ServiceVersion service = 1;
+  PlatformVersion platform = 2;
+  GameVersion game = 3;
+  EnvironmentParameters parameters = 4;
+}
+
+message ServiceVersion {
+  string contract_version = 1;
+  Build build = 2;
+  string scrcpy_server_version = 3;
+}
+
+enum PlatformKind {
+  PLATFORM_KIND_UNSPECIFIED = 0;
+  PLATFORM_KIND_PHONE = 1;
+  PLATFORM_KIND_EMULATOR = 2;
+}
+
+message PlatformVersion {
+  string serial = 1;
+  PlatformKind kind = 2;              // the start option --platform-kind, because an emulator can hide itself
+  string manufacturer = 3;            // ro.product.manufacturer
+  string model = 4;                   // ro.product.model
+  string hardware = 5;                // ro.hardware
+  string android_version = 6;         // ro.build.version.release
+  uint32 android_sdk = 7;             // ro.build.version.sdk
+  string build_fingerprint = 8;       // ro.build.fingerprint
+}
+
+message GameVersion {
+  string package = 1;
+  string version_name = 2;            // versionName of dumpsys package
+  int64 version_code = 3;             // versionCode of dumpsys package
+  string updated_at = 4;              // lastUpdateTime of dumpsys package, in the local time of the phone
+}
+
+enum GesturePath {
+  GESTURE_PATH_UNSPECIFIED = 0;
+  GESTURE_PATH_SCRCPY = 1;            // the control socket of scrcpy
+  GESTURE_PATH_ADB = 2;               // adb shell input
+}
+
+message EnvironmentParameters {
+  uint32 display_width = 1;           // wm size, in the natural orientation of the phone
+  uint32 display_height = 2;
+  uint32 display_density = 3;         // wm density
+  StreamConfig stream = 4;
+  GesturePath gesture_path = 5;
+  int64 offset_window_ns = 6;         // the window of the ClockOffset estimate
+}
+
+// ---------- Frames ----------
+
+enum Codec {
+  CODEC_UNSPECIFIED = 0;
+  CODEC_H264 = 1;
+  CODEC_H265 = 2;
+  CODEC_RAW = 3;                      // uncompressed pixels; see pixel_format (reserved for a later frame source)
+}
+
+enum PixelFormat {
+  PIXEL_FORMAT_UNSPECIFIED = 0;       // compressed codecs
+  PIXEL_FORMAT_RGBA8888 = 1;
+}
+
+message Frame {
+  uint64 n = 1;                       // frame number, one sequence for the service lifetime
+  Codec codec = 2;
+  PixelFormat pixel_format = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  int64 device_capture_ns = 6;        // measured: phone CLOCK_MONOTONIC (from the scrcpy PTS)
+  int64 host_capture_ns = 7;          // derived: device_capture_ns - offset
+  int64 host_receive_ns = 8;          // measured: arrival at the service
+  bool keyframe = 9;
+  bool config = 10;                   // codec config packet (SPS/PPS); carries no picture
+  reserved 11;
+  reserved "replay";
+  bytes payload = 12;
+}
+
+message StreamInterrupted {
+  string reason = 1;                  // after a restart, the next frame is a config packet
+}
+
+// ---------- Control session ----------
+
+message ControlRequest {
+  uint64 request_id = 1;
+  oneof op {
+    OpenControl open = 2;               // first message only
+    Release release = 4;
+    Gesture gesture = 5;
+  }
+}
+
+message OpenControl {
+  string client_name = 1;
+  uint32 client_pid = 2;
+  repeated Codec accept = 3;          // the service refuses the control session if it cannot send one of these; empty accepts each codec
+}
+
+message Release {}
+
+// Pixels of the video frame. They are the pixels of the landscape display
+// only when max_size is 0.
+message Point {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+message Gesture {
+  oneof kind {
+    Tap tap = 1;
+    Swipe swipe = 2;
+    Key key = 3;
+  }
+}
+
+message Tap {
+  Point point = 1;
+}
+
+message Swipe {
+  Point start = 1;
+  Point end = 2;
+  double duration_s = 3;
+}
+
+message Key {
+  string code = 1;                    // Android key code name, for example KEYCODE_BACK
+}
+
+message ControlEvent {
+  uint64 request_id = 1;              // 0 for events that answer no request
+  oneof event {
+    ControlGranted granted = 2;
+    GestureDone gesture_done = 4;
+    ControlEnded ended = 5;             // the service closes the stream after it
+    RequestError error = 6;
+    Frame frame = 7;
+    StreamInterrupted interrupted = 8;
+  }
+}
+
+message ControlGranted {}
+
+// The service knows only its own times. It cannot know when the phone ran
+// the gesture.
+message GestureDone {
+  int64 host_sent_ns = 1;             // before the first event of the gesture was sent
+  int64 host_done_ns = 2;             // after the last event of the gesture was sent
+}
+
+message ControlEnded {
+  ControlEndReason reason = 1;
+}
+
+enum ControlEndReason {
+  CONTROL_END_REASON_UNSPECIFIED = 0;
+  CONTROL_END_REASON_RELEASED = 1;
+  CONTROL_END_REASON_FORCED = 3;
+  reserved 4;
+  CONTROL_END_REASON_OVERFLOW = 5;      // the client did not read the frames fast enough
+  CONTROL_END_REASON_STOPPED = 6;       // the service stops
+}
+
+message RequestError {
+  string message = 1;                 // the control session stays; for example a bad gesture
+}

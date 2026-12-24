@@ -6,12 +6,14 @@ from dataclasses import dataclass
 
 import anthropic
 import cv2
+from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
 from ggge_ai_2.interpreter.contract import Screen, Situation
 from ggge_ai_2.stream.contract import Frame
 
 log = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 ANSWER_SCHEMA: dict[str, object] = {
     "type": "object",
@@ -37,35 +39,39 @@ class LlmInterpreter:
     width: int = 1170
 
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
-        response = self.client.messages.create(
-            model=self.model,
-            max_tokens=1024,
-            system=[{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
-            output_config={
-                "effort": "low",
-                "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
-            },
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "image/jpeg",
-                                "data": self._encode(frame),
+        attributes = {"llm.model": self.model, "llm.caller": "interpreter"}
+        with tracer.start_as_current_span("llm", attributes=attributes):
+            response = self.client.messages.create(
+                model=self.model,
+                max_tokens=1024,
+                system=[
+                    {"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}
+                ],
+                output_config={
+                    "effort": "low",
+                    "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
+                },
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "image/jpeg",
+                                    "data": self._encode(frame),
+                                },
                             },
-                        },
-                        {
-                            "type": "text",
-                            "text": "Candidate screens: "
-                            + ", ".join(sorted(c.value for c in candidates)),
-                        },
-                    ],
-                }
-            ],
-        )
+                            {
+                                "type": "text",
+                                "text": "Candidate screens: "
+                                + ", ".join(sorted(c.value for c in candidates)),
+                            },
+                        ],
+                    }
+                ],
+            )
         if response.stop_reason == "refusal":
             log.warning("llm refusal", extra={"frame_seq": frame.seq})
             return None

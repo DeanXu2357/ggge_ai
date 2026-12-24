@@ -17,7 +17,6 @@ def entry(frame_seq: int) -> StepRecord:
         time=12.5,
         interpreted="sortie_prep",
         believed="story_stage_list",
-        stack=("battle_menu@player_phase_overview",),
         auto="semi",
         passing=None,
         expected=("sortie_prep", "ap_recovery_overlay"),
@@ -26,6 +25,7 @@ def entry(frame_seq: int) -> StepRecord:
         step="open_info",
         gesture="tap 0.432,0.504",
         frame=f"{frame_seq:06d}.jpg",
+        trace_id="0" * 32,
     )
 
 
@@ -43,7 +43,6 @@ def test_record_appends_one_json_line_per_entry(tmp_path: Path):
     assert [json.loads(line) for line in lines] == [
         {
             **asdict(entry(seq)),
-            "stack": ["battle_menu@player_phase_overview"],
             "expected": ["sortie_prep", "ap_recovery_overlay"],
         }
         for seq in (1, 2)

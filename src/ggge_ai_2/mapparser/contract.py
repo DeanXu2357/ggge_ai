@@ -12,8 +12,9 @@ from ggge_ai_2.stream.contract import Frame
 # A rectangle is (left, top, right, bottom) in frame pixels. Right and bottom are excluded.
 Rect = tuple[int, int, int, int]
 ScreenPoint = tuple[int, int]
-# A cell is (column, row) of a map cell that the frame shows whole and that no occluded
-# rectangle covers. (0, 0) is the top-left corner of the box around these cells.
+# A cell is (column, row) of a map cell that the frame shows whole, that no occluded
+# rectangle covers and that is outside the area of the enemy panel, also in a frame without
+# the panel. (0, 0) is the top-left corner of the box around these cells.
 ViewCell = tuple[int, int]
 
 
@@ -49,9 +50,9 @@ class UnitReading:
     controllable: bool | None
     selected: bool
     enemy_selected: bool
-    # True when a cell of the footprint is not a readable cell: an occluded rectangle or the
-    # frame edge cuts the unit. Its readable cells are occupied, but the frame does not show the
-    # whole unit.
+    # True when a cell of the footprint is not a readable cell: an occluded rectangle, the area
+    # of the enemy panel or the frame edge cuts the unit. Its readable cells are occupied, but
+    # the unit is not whole in the readable cells.
     cropped: bool = False
 
 
@@ -106,7 +107,7 @@ class UnitPanel:
 
 
 class Terrain(StrEnum):
-    AIR = "air"
+    ATMOSPHERIC = "atmospheric"
     GROUND = "ground"
     SPACE = "space"
     SURFACE = "surface"
@@ -117,7 +118,8 @@ class Terrain(StrEnum):
 @dataclass(frozen=True)
 class TapMarkReading:
     cell: ViewCell
-    # The icons of the terrain box from left to right. None when the box is outside the frame.
+    # The icons of the terrain box from left to right. None when the HUD or the frame edge
+    # cuts the box.
     terrain: tuple[Terrain, ...] | None
 
 
@@ -143,6 +145,9 @@ class MapReading:
     enemy_panel: UnitPanel | None
     # None also when the marked cell is not a readable cell.
     tap_mark: TapMarkReading | None = None
+    # The readable cells whose terrain box the HUD or the frame edge cuts: a tap there reads
+    # no terrain.
+    hidden_boxes: frozenset[ViewCell] = frozenset()
 
 
 @dataclass(frozen=True)

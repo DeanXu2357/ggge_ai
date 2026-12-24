@@ -13,13 +13,14 @@ TEMPLATES = Path(__file__).resolve().parents[4] / "assets" / "templates" / "inte
 type Region = tuple[float, float, float, float]
 
 
-def crop(image: np.ndarray, region: Region, margin: int = 0) -> np.ndarray:
+def crop(image: np.ndarray, region: Region, margin: int | tuple[int, int] = 0) -> np.ndarray:
     """Return the region (left, top, right, bottom as frame ratios), widened by margin pixels."""
     h, w = image.shape[:2]
     left, top, right, bottom = region
+    margin_x, margin_y = (margin, margin) if isinstance(margin, int) else margin
     return image[
-        max(0, int(top * h) - margin) : min(h, int(bottom * h) + margin),
-        max(0, int(left * w) - margin) : min(w, int(right * w) + margin),
+        max(0, int(top * h) - margin_y) : min(h, int(bottom * h) + margin_y),
+        max(0, int(left * w) - margin_x) : min(w, int(right * w) + margin_x),
     ]
 
 
@@ -36,7 +37,7 @@ def template(name: str) -> np.ndarray:
     return np.asarray(image)
 
 
-def match(image: np.ndarray, region: Region, name: str, margin: int) -> float:
+def match(image: np.ndarray, region: Region, name: str, margin: int | tuple[int, int]) -> float:
     patch = value(crop(image, region, margin))
     _, best, _, _ = cv2.minMaxLoc(cv2.matchTemplate(patch, template(name), cv2.TM_CCOEFF_NORMED))
     return float(best)

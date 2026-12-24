@@ -1,0 +1,61 @@
+# What tells one run from another. 'run_stats.py' reads exactly these fields.
+#
+# missing: left out  No statistics can use a run without the field.
+# missing: unknown   The run counts, and the report shows the value as unknown.
+# missing: ended     A run from before 'run.json' existed counts as ended.
+# missing: phone     The run counts as a run on a phone. The runs from before the field used
+#                    the one phone of the project, so they can still be the baseline.
+# missing: no crash  The run did not crash. A run from before 'run.json' existed also has no
+#                    such field, so a crash of it is not known.
+#
+# 'run.log' gives the fields of its first record.
+
+version:
+  file: run.log
+  field: stage.code_version
+  missing: left out
+
+game_version:
+  file: run.log
+  field: stage.app_version
+  missing: left out
+
+stage:
+  file: run.log
+  field: stage.stage
+  missing: left out
+
+path:
+  file: run.log
+  field: stage.device
+  missing: unknown
+
+service_version:
+  file: run.json
+  field: service.build_revision
+  missing: unknown
+
+platform:
+  file: run.json
+  field: environment.device_service.platform.kind
+  missing: phone
+
+model:
+  file: run.json
+  field: environment.device_service.platform.model
+  missing: unknown
+
+android_version:
+  file: run.json
+  field: environment.device_service.platform.android_version
+  missing: unknown
+
+ended_at:
+  file: run.json
+  field: ended_at
+  missing: ended
+
+crash:
+  file: run.json
+  field: error
+  missing: no crash

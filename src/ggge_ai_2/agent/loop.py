@@ -4,20 +4,40 @@ import logging
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from threading import Event
+from uuid import uuid4
+
+from opentelemetry import trace
+from opentelemetry.trace import Tracer, format_trace_id
 
 from ggge_ai_2.actuator.contract import Actuator, Dispatch, Gesture, GestureBlocked, Key, Tap
-from ggge_ai_2.agent.belief import Belief, Passing, ScreenLock, Sensed, UiSource
 from ggge_ai_2.agent.clock import Instant, now
-from ggge_ai_2.agent.contract import Evidence, MapTap, Plan, PlanController, Step
-from ggge_ai_2.agent.map_reading_history import MapReadingHistory
-from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
-from ggge_ai_2.interpreter.contract import AutoMode, Interpreter, Screen, Situation
+from ggge_ai_2.agent.contract import (
+    Plan,
+    PlanController,
+    Step,
+    UnreachableGoal,
+)
 from ggge_ai_2.agent.map_reading import map_reading
-from ggge_ai_2.mapparser.contract import MapReading
+from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
+from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
+from ggge_ai_2.belief.contract import (
+    Belief,
+    Passing,
+    Phase,
+    ScreenLock,
+    Sensed,
+    UiSource,
+    screen_history,
+)
+from ggge_ai_2.interpreter.contract import (
+    AutoMode,
+    Interpreter,
+    Screen,
+    Situation,
+    TransitionFrame,
+)
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
 from ggge_ai_2.uisim.contract import (
-    Observed,
-    OpenGroup,
     UiAutoMode,
     UiScreen,
     UiSim,
@@ -29,6 +49,10 @@ log = logging.getLogger(__name__)
 cycle_log = logging.getLogger(f"{__name__}.cycle")
 
 MISMATCH_LIMIT = 3
+# A transition frame is read again on a frame this many seconds later. After this many
+# transition frames in a row, the last one is a frame that the interpreter cannot read.
+TRANSITION_GAP = 0.3
+TRANSITION_LIMIT = 10
 PASSING_SCREENS = {
     Screen.LOADING: Passing.WAIT,
     Screen.SIMPLIFY_WEAPON_ANIME: Passing.WAIT,
@@ -45,13 +69,6 @@ class RunResult(StrEnum):
     DONE = "done"
     HALTED = "halted"
     STOPPED = "stopped"
-
-
-class UnreadableScreen(Exception):
-    def __init__(self, step: Step, belief: Belief) -> None:
-        super().__init__(step.name)
-        self.step = step
-        self.belief = belief
 
 
 @dataclass(frozen=True)
@@ -71,108 +88,152 @@ class Agent[P: Plan]:
     belief: Belief
     stop: Event = field(default_factory=Event)
     runlog: RunLog | None = None
-    map_readings: MapReadingHistory = field(default_factory=MapReadingHistory)
-    _after: Instant = field(default=0.0, init=False)
+    first_delay: float = 0.0
+    pair_gap: float = 0.0
+    tracer: Tracer = field(default_factory=lambda: trace.get_tracer(__name__))
+    _step_at: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
+    _still: StillWindow | None = field(default=None, init=False)
     _situation: Situation | None = field(default=None, init=False)
-    _reading: MapReading | None = field(default=None, init=False)
     _outside_candidates: bool = field(default=False, init=False)
+    _candidates: frozenset[Screen] = field(default_factory=lambda: frozenset(Screen), init=False)
 
     def run(self) -> RunResult:
         plan: P | None = None
         predicted: Predicted | None = None
         mismatches = 0
         history: list[object] = []
+        use_llm_identify = False
+        reuse_frame = False
+        execution_id = uuid4().hex
+        cycle = 0
         while not self.stop.is_set():
-            sensed = self.sense()
-            if sensed is None:
-                break
-            if sensed.reading is not None:
-                self.map_readings.insert(sensed.still, sensed.reading, sensed.phase, sensed.turn)
-            evidence = Evidence(self.map_readings.records)
-            self.belief = self.belief.update(sensed, self.uisim)
+            cycle += 1
+            attributes = {"cycle": cycle, "execution.id": execution_id}
+            with self.tracer.start_as_current_span("cycle", attributes=attributes):
+                if use_llm_identify:
+                    sensed = self._sense_with_llm(reuse_frame)
+                    use_llm_identify = False
+                    reuse_frame = False
+                else:
+                    sensed = self.sense()
+                if sensed is None:
+                    break
+                self.belief = self.belief.update(sensed)
 
-            if self.plan_controller.goal_reached(self.belief):
-                if plan is not None:
-                    history.append(self.plan_controller.review(plan, self.belief))
-                self._record(predicted, None, None)
-                return RunResult.DONE
+                if self.plan_controller.goal_reached(self.belief):
+                    if plan is not None:
+                        history.append(self.plan_controller.review(plan, self.belief))
+                    self._record(predicted, None, None)
+                    return RunResult.DONE
 
-            passing = self.belief.passing is not None
-            matched: bool | None = None
-            if not passing:
-                matched = None if predicted is None else self.matches(self.belief, predicted)
-                mismatches = mismatches + 1 if matched is False else 0
-            effect_failed = mismatches >= MISMATCH_LIMIT
+                passing = self.belief.passing is not None
+                skip_match = passing or _unreadable(self.belief)
+                matched: bool | None = None
+                if not skip_match:
+                    matched = None if predicted is None else self.matches(self.belief, predicted)
+                    mismatches = mismatches + 1 if matched is False else 0
+                effect_failed = mismatches >= MISMATCH_LIMIT
 
-            plan_invalid = plan is not None and not plan.still_valid(self.belief, evidence)
+                try:
+                    plan_invalid = plan is not None and not plan.still_valid(self.belief)
 
-            if plan is None or effect_failed or plan_invalid:
-                if plan is not None:
-                    history.append(self.plan_controller.review(plan, self.belief))
-                plan = self.plan_controller.think(self.belief, evidence, history)
-                mismatches = 0
-                if plan is None:
+                    if plan is None or effect_failed or plan_invalid:
+                        if plan is not None:
+                            history.append(self.plan_controller.review(plan, self.belief))
+                        plan = self.plan_controller.think(self.belief, history)
+                        mismatches = 0
+                        if plan is None:
+                            self._record(predicted, matched, None)
+                            return RunResult.HALTED
+
+                    step = plan.next(self.belief)
+                except UnreachableGoal as unreachable:
+                    log.error(
+                        "no path to the goal",
+                        extra={
+                            "goal": unreachable.goal,
+                            "believed_ui": unreachable.belief.ui,
+                            "history": screen_history(unreachable.belief),
+                        },
+                    )
                     self._record(predicted, matched, None)
                     return RunResult.HALTED
-
-            step = plan.next(self.belief, evidence)
-            try:
-                self.guard(step, self.belief)
-            except UnreadableScreen as unreadable:
-                log.error(
-                    "guard on an unreadable screen",
-                    extra={
-                        "step": unreadable.step.name,
-                        "believed_ui": unreadable.belief.ui,
-                        "unreadable_since_frame_seq": unreadable.belief.ui_basis.frame_seq,
-                    },
-                )
-                self._record(predicted, matched, None)
-                return RunResult.HALTED
-            dispatch = self.act(step)
-            self._record(predicted, matched, step)
-            if not passing:
-                if dispatch is None or not step.expected:
-                    predicted = None
-                else:
-                    predicted = self.predict(step, dispatch)
+                dispatch: Dispatch | None = None
+                if not step.skip_action:
+                    dispatch = self.act(step)
+                if step.use_llm_identify:
+                    use_llm_identify = True
+                    reuse_frame = step.skip_action
+                self._record(predicted, matched, step)
+                if not skip_match:
+                    if dispatch is None or not step.expected:
+                        predicted = None
+                    else:
+                        predicted = self.predict(step, dispatch)
         return RunResult.STOPPED
 
     def sense(self) -> Sensed | None:
         started = now()
         candidates = self.candidates(self.belief)
-        first = self._capture()
-        first_situation = self.interpreter.interpret(first, candidates)
-        if first_situation is None:
-            first_situation = self.fallback.interpret(first, candidates)
-        while True:
-            if self.stop.is_set():
-                return None
-            second = self._capture()
-            situation = self.interpreter.interpret(second, candidates)
-            if situation is None:
-                situation = self.fallback.interpret(second, candidates)
-            if _reading(situation) == _reading(first_situation):
-                break
-            log.info(
-                "sense unsettled",
-                extra={
-                    "frame_seq": second.seq,
-                    "first": _reading(first_situation),
-                    "second": _reading(situation),
-                },
+        self._candidates = candidates
+        with self.tracer.start_as_current_span("settle"):
+            first, first_situation = self._interpret(
+                self._capture(self._step_at + self.first_delay), candidates
             )
-            first, first_situation = second, situation
+            while True:
+                if self.stop.is_set():
+                    return None
+                second, situation = self._interpret(
+                    self._capture(first.captured_at + self.pair_gap), candidates
+                )
+                if _reading(situation) == _reading(first_situation):
+                    break
+                log.info(
+                    "sense unsettled",
+                    extra={
+                        "frame_seq": second.seq,
+                        "first": _reading(first_situation),
+                        "second": _reading(situation),
+                    },
+                )
+                first, first_situation = second, situation
         still = StillWindow(first.captured_at, second.captured_at, second.seq)
+        return self._build_sensed(second, still, candidates, situation, started)
 
-        self._frame, self._situation = second, situation
+    def _sense_with_llm(self, reuse_frame: bool) -> Sensed | None:
+        started = now()
+        if reuse_frame and self._frame is not None and self._still is not None:
+            frame, still, candidates = self._frame, self._still, self._candidates
+        else:
+            sensed = self.sense()
+            if sensed is None or self._situation is not None:
+                return sensed
+            assert self._frame is not None and self._still is not None
+            frame, still, candidates = self._frame, self._still, self._candidates
+        with self.tracer.start_as_current_span("identify"):
+            situation = self.fallback.interpret(frame, candidates)
+        return self._build_sensed(
+            frame, still, candidates, situation, started, fallback_checked=True
+        )
+
+    def _build_sensed(
+        self,
+        frame: Frame,
+        still: StillWindow,
+        candidates: frozenset[Screen],
+        situation: Situation | None,
+        started: Instant,
+        *,
+        fallback_checked: bool = False,
+    ) -> Sensed:
+        self._frame, self._still, self._situation = frame, still, situation
         self._outside_candidates = situation is not None and situation.screen not in candidates
         if situation is not None and self._outside_candidates:
             log.warning(
                 "outside candidates",
                 extra={
-                    "frame_seq": second.seq,
+                    "frame_seq": frame.seq,
                     "screen": situation.screen,
                     "candidates": sorted(screen.value for screen in candidates),
                 },
@@ -181,53 +242,73 @@ class Agent[P: Plan]:
         screen_lock = None if situation is None else locks.get(situation.screen)
         passing = None if situation is None else PASSING_SCREENS.get(situation.screen)
         readable = screen_lock is None and passing is None
-        observed = _situation_to_observed(situation) if readable else None
         reading = None if situation is None or situation.map is None else map_reading(situation.map)
-        self._reading = reading
+        detail = (
+            None
+            if situation is None or situation.unit_detail is None
+            else unit_detail_reading(situation.unit_detail)
+        )
         log.info(
             "sense",
             extra={
-                "frame_seq": second.seq,
+                "frame_seq": frame.seq,
                 "still_since": still.since,
                 "still_until": still.until,
                 "waited": now() - started,
                 "recognized": situation is not None,
             },
         )
+        observed = _situation_to_ui(situation) if readable else None
         return Sensed(
             still,
-            observed,
-            reading,
-            screen_lock,
-            passing,
-            None if situation is None else situation.phase,
-            None if situation is None else situation.turn,
+            screen=None if observed is None else observed.screen,
+            screen_lock=screen_lock,
+            passing=passing,
+            auto=None if observed is None else observed.auto,
+            unit_list=None if observed is None else observed.unit_list,
+            phase=None
+            if situation is None or situation.phase is None
+            else Phase(situation.phase.value),
+            turn=None if situation is None else situation.turn,
+            map=reading,
+            detail=detail,
+            fallback_checked=fallback_checked,
         )
 
     def candidates(self, belief: Belief) -> frozenset[Screen]:
-        if belief.ui_basis.source is not UiSource.SEEN:
+        ui = belief.ui
+        if ui is None or belief.ui_basis.source is not UiSource.SEEN:
             return frozenset(Screen)
-        nexts = {belief.ui.screen.value}
-        for operation in self.uisim.successors(belief.ui):
+        nexts = {ui.screen.value}
+        for operation in self.uisim.successors(ui, screen_history(belief)):
             nexts.update(outcome.then.screen.value for outcome in operation.outcomes)
         # TODO: This is a temporary solution until the OpenCV work is complete. A swipe on
         #     the map can become a long press and open the unit detail. No operation leads
-        #     to the unit detail. The screens that its close returns to offer it.
+        #     to the unit detail. The screens that its close returns to offer it. It opens on
+        #     the page that was open last, so they offer every page.
         unit_detail = UiState(UiScreen.UNIT_DETAIL_SUMMARY)
         if any(
-            outcome.then.screen is belief.ui.screen
-            for operation in self.uisim.successors(unit_detail)
+            outcome.then.screen is ui.screen
+            for operation in self.uisim.successors(unit_detail, ())
             for outcome in operation.outcomes
         ):
-            nexts.add(unit_detail.screen.value)
+            nexts.update(
+                screen.value
+                for screen in (
+                    UiScreen.UNIT_DETAIL_STATE,
+                    UiScreen.UNIT_DETAIL_ACTION,
+                    UiScreen.UNIT_DETAIL_ABILITY,
+                    UiScreen.UNIT_DETAIL_SUMMARY,
+                )
+            )
         known = frozenset(screen for screen in Screen if screen.value in nexts)
         return known | ANYTIME_SCREENS
 
     def matches(self, belief: Belief, predicted: Predicted) -> bool:
-        still = belief.as_of
+        still = belief.current_still
         in_time = still is not None and still.since <= predicted.deadline
         same = any(
-            replace(expected, as_of=belief.as_of, ui_basis=belief.ui_basis) == belief
+            replace(expected, ui_basis=belief.ui_basis, history=belief.history) == belief
             for expected in predicted.beliefs
         )
         log.info(
@@ -240,30 +321,20 @@ class Agent[P: Plan]:
         )
         return in_time and same
 
-    def guard(self, step: Step, belief: Belief) -> None:
-        if belief.ui_basis.source is UiSource.LOST:
-            raise UnreadableScreen(step, belief)
-
     def act(self, step: Step) -> Dispatch | None:
         name = step.name
         gesture = step.gesture
         if gesture is None:
             at = now()
-            self._after = at
+            self._step_at = at
             log.info("wait", extra={"step": name})
             return Dispatch(at, at)
-        if isinstance(gesture, MapTap):
-            place = None if self._reading is None else self._reading.places.get(gesture.cell)
-            if place is None:
-                log.info("cell not tappable", extra={"step": name, "cell": gesture.cell})
-                return None
-            gesture = Tap(place.center)
         try:
             dispatch = self.actuator.dispatch(gesture, step.band)
         except GestureBlocked:
             log.info("blocked", extra={"step": name})
             return None
-        self._after = dispatch.t0
+        self._step_at = dispatch.t1
         log.info(
             "act", extra={"step": name, "gesture": gesture, "t0": dispatch.t0, "t1": dispatch.t1}
         )
@@ -278,22 +349,30 @@ class Agent[P: Plan]:
         ui, passing = self.belief.ui, self.belief.passing
         height, width = frame.image.shape[:2]
         gesture = None if step is None else step.gesture
+        cycle = trace.get_current_span()
+        cycle.set_attribute("frame_seq", frame.seq)
+        if step is not None:
+            cycle.set_attribute("step", step.name)
+        context = cycle.get_span_context()
         entry = StepRecord(
             frame_seq=frame.seq,
             time=frame.captured_at,
             interpreted=None if self._situation is None else self._situation.screen.value,
-            believed=ui.screen.value,
-            stack=tuple(_open_group_text(open_group) for open_group in ui.stack),
-            auto=None if ui.auto is None else ui.auto.value,
+            believed=None if ui is None else ui.screen.value,
+            auto=None if ui is None or ui.auto is None else ui.auto.value,
             passing=None if passing is None else passing.value,
             expected=()
             if predicted is None
-            else tuple(belief.ui.screen.value for belief in predicted.beliefs),
+            else tuple(
+                None if belief.ui is None else belief.ui.screen.value
+                for belief in predicted.beliefs
+            ),
             matched=matched,
             outside_candidates=self._outside_candidates,
             step=None if step is None else step.name,
             gesture=None if gesture is None else _gesture_text(gesture, width, height),
             frame=thumbnail_name(frame.seq),
+            trace_id=format_trace_id(context.trace_id) if context.is_valid else None,
         )
         cycle_log.info(_cycle_summary(entry), extra=asdict(entry))
         if self.runlog is None:
@@ -302,14 +381,43 @@ class Agent[P: Plan]:
         if matched is False:
             self.runlog.save_frame(frame)
 
-    def _capture(self) -> Frame:
-        frame = self.stream.latest()
-        assert frame.captured_at > self._after, "stream returned a frame older than the cutoff"
-        self._after = frame.captured_at
-        return frame
+    def _interpret(
+        self, frame: Frame, candidates: frozenset[Screen]
+    ) -> tuple[Frame, Situation | None]:
+        """Read the frame, or a later frame in place of a transition frame."""
+        transitions = 0
+        while True:
+            try:
+                situation = self.interpreter.interpret(frame, candidates)
+            except TransitionFrame:
+                transitions += 1
+                log.info(
+                    "transition frame", extra={"frame_seq": frame.seq, "in_a_row": transitions}
+                )
+                if transitions < TRANSITION_LIMIT:
+                    frame = self._capture(frame.captured_at + TRANSITION_GAP)
+                    continue
+                situation = None
+            return frame, situation
+
+    def _capture(self, not_before: Instant) -> Frame:
+        with self.tracer.start_as_current_span("capture") as span:
+            frame = self.stream.latest()
+            while frame.captured_at < not_before:
+                frame = self.stream.latest()
+            span.set_attribute("frame_seq", frame.seq)
+            return frame
 
 
-def _gesture_text(gesture: Gesture | MapTap, width: int, height: int) -> str:
+def _unreadable(belief: Belief) -> bool:
+    return (
+        belief.ui_basis.source is UiSource.LOST
+        and belief.screen_lock is None
+        and belief.passing is None
+    )
+
+
+def _gesture_text(gesture: Gesture, width: int, height: int) -> str:
     def ratio(point: tuple[int, int]) -> str:
         return f"{point[0] / width:.3f},{point[1] / height:.3f}"
 
@@ -317,15 +425,7 @@ def _gesture_text(gesture: Gesture | MapTap, width: int, height: int) -> str:
         return f"tap {ratio(gesture.point)}"
     if isinstance(gesture, Key):
         return f"key {gesture.code}"
-    if isinstance(gesture, MapTap):
-        return f"map_tap {gesture.cell[0]},{gesture.cell[1]}"
     return f"swipe {ratio(gesture.start)}->{ratio(gesture.end)} {gesture.duration:.2f}s"
-
-
-def _open_group_text(open_group: OpenGroup) -> str:
-    if open_group.caller is None:
-        return open_group.group
-    return f"{open_group.group}@{open_group.caller.value}"
 
 
 def _cycle_summary(entry: StepRecord) -> str:
@@ -334,7 +434,7 @@ def _cycle_summary(entry: StepRecord) -> str:
         action = f"{action} {entry.gesture}"
     return (
         f"#{entry.frame_seq} seen={entry.interpreted} believed={entry.believed}"
-        f" exp=[{','.join(entry.expected)}] ok={entry.matched} step={action}"
+        f" exp=[{','.join(str(screen) for screen in entry.expected)}] ok={entry.matched} step={action}"
     )
 
 
@@ -342,9 +442,9 @@ def _reading(situation: Situation | None) -> tuple[Screen, AutoMode | None] | No
     return None if situation is None else (situation.screen, situation.auto)
 
 
-def _situation_to_observed(situation: Situation | None) -> Observed | None:
+def _situation_to_ui(situation: Situation | None) -> UiState | None:
     if situation is None:
         return None
     auto = None if situation.auto is None else UiAutoMode(situation.auto.value)
     unit_list = None if situation.unit_list is None else UiUnitList(situation.unit_list.value)
-    return Observed(UiScreen(situation.screen.value), auto, unit_list)
+    return UiState(UiScreen(situation.screen.value), auto, unit_list)
