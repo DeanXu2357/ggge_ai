@@ -176,6 +176,8 @@ class MapSyncPlanner:
     _mark_move: tuple[Move, MapCell | None] | None = field(default=None, init=False)
     _progress: tuple[object, ...] | None = field(default=None, init=False)
     _stalled: int = field(default=0, init=False)
+    # The map cells of the units tapped since the last new data or the last camera move.
+    _tapped_here: set[MapCell] = field(default_factory=set[MapCell], init=False)
     _units: dict[MapCell, UnitSurvey] = field(default_factory=dict[MapCell, UnitSurvey], init=False)
     _active: _ActiveUnit | None = field(default=None, init=False)
     # The harvest fixes the map: it joins no more views and only finds the place of each sense
@@ -386,9 +388,10 @@ class MapSyncPlanner:
         )
         if progress != self._progress:
             self._progress, self._stalled = progress, 0
+            self._tapped_here.clear()
         stalled = self._stalled >= self.STALL_ACTIONS
         candidate: ViewCell | None = None
-        for unit in () if stalled else sorted(latest.units, key=lambda u: (u.pos[1], u.pos[0])):
+        for unit in sorted(latest.units, key=lambda u: (u.pos[1], u.pos[0])):
             # A tap on a locked unit does not show its panel again.
             if unit.cropped or unit.controllable is True or unit.selected or unit.enemy_selected:
                 continue
@@ -397,12 +400,18 @@ class MapSyncPlanner:
             cell = self._moved(unit.pos, shift)
             if judgment.cells.get(cell) is CellContent.EMPTY:
                 continue
+            # In a stall, a unit gets one tap at each camera place. A unit that no earlier frame
+            # let the planner tap still gets its tap, and a tap that gave no new data does not
+            # repeat until the camera moves.
+            if stalled and cell in self._tapped_here:
+                continue
             unit_id = judgment.unit_cells.get(cell)
             judged = None if unit_id is None else judgment.units[unit_id]
             if judged is None or (
                 judged.controllable is not True and not self._complete(judged.brief)
             ):
                 candidate = unit.pos
+                self._tapped_here.add(cell)
                 break
         action: MapSyncAction
         if candidate is not None:
@@ -716,6 +725,7 @@ class MapSyncPlanner:
             return Wait()
         self._last_move = move
         self._still = False
+        self._tapped_here.clear()
         return MoveCamera(move)
 
     def exploration_move(self, judgment: MapJudgment) -> Move | None:
