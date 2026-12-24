@@ -52,6 +52,13 @@ A row holds the two names and one sentence that states the settled
 reading. Do not add a Go pointer, a date, or a history to the row.
 The commit message holds those. When you are not sure, do not add the row.
 
+### From a branch to a merge
+
+A fix goes from its branch to `main` through a pull request, as
+`docs/how-to/fix-to-merge.md` tells. The implementation session opens the
+pull request with the skill `open-fix-pr`. The resident verification session
+uses the skill `verify-prs`. The user decides each merge.
+
 ### Commit message
 
 Write commit messages with the `/commit-message` skill. Its rules apply
