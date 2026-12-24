@@ -60,3 +60,13 @@ def test_tells_the_list_of_each_section_header(seq: int, kinds: set[ListKind]) -
 def test_a_header_that_the_list_top_cuts_tells_no_list() -> None:
     # Run 20261218-004550: the ability tab, with the line of a cut header at the list top.
     assert ListKind.ACTION not in {kind for kind, _ in list_headers(_frame(113469))}
+
+
+def test_a_locked_skill_with_a_padlock_on_its_icon_is_a_skill_card() -> None:
+    # Run 20261224-022207, frame 144501: the action tab with an open and a locked skill.
+    crop = cv2.imread(str(FIXTURES.parent / "skill_list_locked_x430_y210.png"))
+    assert crop is not None
+    frame = np.full((1080, 2340, 3), (40, 30, 20), np.uint8)
+    frame[210 : 210 + crop.shape[0], 430 : 430 + crop.shape[1]] = crop
+
+    assert [kind for kind, _ in list_cards(frame)] == [ListCard.SKILL, ListCard.SKILL]

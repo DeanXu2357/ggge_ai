@@ -104,6 +104,14 @@ ICON_MIN_SIZE = 60
 # A plate under the disc holds the SP text, so the icon is taller than wide. A disc as wide as
 # the icon covers this share of the icon and the disc together.
 ICON_ROUND = 0.9
+# A locked skill has a padlock on the rim of its icon. An opening with a disc of this size
+# removes the padlock and the ends of the plate, and leaves the disc of the icon. The icon of
+# an ability is a square, and stays as tall as it is wide.
+PADLOCK_OPENING = 71
+OPENED_HEIGHT = (0.8, 0.95)
+# The mean of the brightest channel is 60 on a locked icon and at least 136 on another icon
+# (labeled frames, runs 20261224-022207 and 20261224-023002).
+LOCKED_BRIGHTNESS = 98
 # The SP text starts this many radii under the middle of the icon.
 SP_BELOW = 0.45
 # The SP text is white on the dark rim of the icon. The panel next to the rim is a light
@@ -443,6 +451,7 @@ def _skill(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[st
         _sp(image, top, bottom, dx, unmatched),
         TextImage(name.copy()),
         TextImage(description.copy()),
+        locked=_is_locked(image, skill_icon(image, top, bottom, dx)),
     )
 
 
@@ -502,16 +511,56 @@ def skill_icon(image: np.ndarray, top: int, bottom: int, dx: int) -> Box | None:
         x, y, width, height = (int(value) for value in stats[index, :4])
         if width < ICON_MIN_SIZE or height < ICON_MIN_SIZE:
             continue
-        radius = width / 2
-        rows, columns = np.mgrid[0:width, 0:width]
-        disc = (columns + 0.5 - radius) ** 2 + (rows + 0.5 - radius) ** 2 <= radius**2
-        shape = labels[y : y + width, x : x + width] == index
-        if shape.shape != disc.shape:
+        shape = (labels[y : y + height, x : x + width] == index).astype(np.uint8)
+        found = _disc(shape) or _disc_under_padlock(shape)
+        if found is None:
             continue
-        round_share = float((shape & disc).sum() / (shape | disc).sum())
-        if round_share >= ICON_ROUND and (best is None or round_share > best[0]):
-            best = (round_share, (edge + x, top + y, edge + x + width, top + y + height))
+        share, (left, up, right, down) = found
+        if best is None or share > best[0]:
+            best = (share, (edge + x + left, top + y + up, edge + x + right, top + y + down))
     return None if best is None else best[1]
+
+
+def _round_share(shape: np.ndarray, width: int) -> float:
+    """Return how well the rows of the shape match a disc that starts at the first row."""
+    radius = width / 2
+    rows, columns = np.mgrid[0 : min(width, shape.shape[0]), 0:width]
+    disc = (columns + 0.5 - radius) ** 2 + (rows + 0.5 - radius) ** 2 <= radius**2
+    inside = shape[:width] > 0
+    return float((inside & disc).sum() / (inside | disc).sum())
+
+
+def _disc(shape: np.ndarray) -> tuple[float, Box] | None:
+    height, width = shape.shape
+    if height < width:
+        return None
+    share = _round_share(shape, width)
+    return (share, (0, 0, width, height)) if share >= ICON_ROUND else None
+
+
+def _disc_under_padlock(shape: np.ndarray) -> tuple[float, Box] | None:
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (PADLOCK_OPENING, PADLOCK_OPENING))
+    pad = PADLOCK_OPENING
+    bordered = cv2.copyMakeBorder(shape, pad, pad, pad, pad, cv2.BORDER_CONSTANT)
+    opened = cv2.morphologyEx(bordered, cv2.MORPH_OPEN, kernel)
+    left, up, width, height = cv2.boundingRect(opened)
+    if width == 0 or not OPENED_HEIGHT[0] * width <= height <= OPENED_HEIGHT[1] * width:
+        return None
+    share = _round_share(opened[up : up + height, left : left + width], width)
+    if share < ICON_ROUND:
+        return None
+    left, up = left - pad, up - pad
+    return share, (left, up, left + width, shape.shape[0])
+
+
+def _is_locked(image: np.ndarray, icon: Box | None) -> bool | None:
+    if icon is None:
+        return None
+    left, top, right, _ = icon
+    # The corners of the box show the light card, so only the inside of the disc counts.
+    inset = (right - left) // 6
+    inside = crop(image, (left + inset, top + inset, right - inset, top + right - left - inset))
+    return float(inside.max(axis=2).mean()) < LOCKED_BRIGHTNESS
 
 
 def _sp(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> int | None:
