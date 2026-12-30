@@ -296,7 +296,6 @@
         {"element": "nav_bar", "content": "stage"},
         {"element": "page_title", "content": "main_stages"},
         {"element": "series_strip"},
-        {"element": "series_challenge_button"},
         {"element": "series_history_stage_button"}
       ]
     },

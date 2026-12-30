@@ -59,6 +59,7 @@ from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, h
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
+from ggge_ai_2.interpreter.elements.scroll_options import series_cards
 from ggge_ai_2.interpreter.elements.session import (
     BATTLE_MENU_GIVE_UP_BOX,
     BATTLE_MENU_RETRY_BOX,
@@ -300,8 +301,11 @@ def _hall_parts(image: np.ndarray) -> Iterator[SeenElement]:
 
 
 def _series_parts(image: np.ndarray) -> Iterator[SeenElement]:
-    if stage_select.has_series_tags(image):
+    cards = list(series_cards(image))
+    if cards:
         yield SeenElement(ModelElement.SERIES_STRIP, None, stage_select.SERIES_STRIP_BOX)
+    for series, box in cards:
+        yield _seen(ModelElement.SERIES_CARD, series, box)
     for element, box, name in (
         (ModelElement.SERIES_CHALLENGE_BUTTON, stage_select.CHALLENGE_BOX, "challenge"),
         (ModelElement.SERIES_HISTORY_STAGE_BUTTON, stage_select.HISTORY_STAGE_BOX, "history_stage"),

@@ -123,8 +123,6 @@ ENTRANCE_TEXT_BOXES: Mapping[Entrance, Rect] = {
     Entrance.DOMINATION_BATTLE: (1658, 450, 1751, 484),
 }
 SERIES_STRIP_BOX: Rect = (0, 95, 2340, 700)
-# The rows of the 'COMPLETE' tag. It is the only shape that all the tiles of the series share.
-SERIES_TAG_ROWS = (420, 470)
 CHALLENGE_BOX: Rect = (182, 837, 403, 882)
 HISTORY_STAGE_BOX: Rect = (543, 894, 665, 929)
 ROADMAP_BOX: Rect = (1552, 895, 1722, 934)
@@ -241,11 +239,6 @@ def skip_button_text(image: np.ndarray) -> SkipButton | None:
 def has_stage_nodes(image: np.ndarray) -> bool:
     """Tell whether the strip shows a stage node, at any scroll position."""
     return _strip_shows(image, STAGE_STRIP_BOX, STAGE_NODE_ROWS, "shape_stage_node")
-
-
-def has_series_tags(image: np.ndarray) -> bool:
-    """Tell whether the strip shows a completed series, at any scroll position."""
-    return _strip_shows(image, SERIES_STRIP_BOX, SERIES_TAG_ROWS, "shape_series_tag")
 
 
 def squads(image: np.ndarray) -> Iterator[tuple[Squad | None, Rect]]:

@@ -115,6 +115,7 @@ class ModelElement(StrEnum):
     HALL_SIDE_BAR = "hall_side_bar"
     HALL_SIDE_BUTTON = "hall_side_button"
     SERIES_STRIP = "series_strip"
+    SERIES_CARD = "series_card"
     ENTRANCE_CARD = "entrance_card"
     ENTRANCE_LOCK = "entrance_lock"
     STAGE_STRIP = "stage_strip"
