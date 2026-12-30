@@ -221,10 +221,14 @@ class NoticeDetector:
 
 @dataclass(frozen=True)
 class StageSelectDetector:
-    """Detect the navigation bar, then only the parts that the selected page can have."""
+    """Detect the bar and the title of a page, then only the parts that this page can have."""
 
     def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
         found: list[SeenElement] = []
+        titled = stage_select.page_title(image)
+        title = None if titled is None else titled[0]
+        if titled is not None:
+            found.append(SeenElement(ModelElement.PAGE_TITLE, titled[0].value, titled[1]))
         bar = stage_select.shape_box(image, stage_select.NAV_BAR_BOX, "nav_bar")
         if bar is None:
             return found
@@ -236,6 +240,11 @@ class StageSelectDetector:
         ]
         if tab is stage_select.NavTab.HOME:
             found += _hall_parts(image)
+        elif title is stage_select.PageTitle.STAGES:
+            found += [
+                _seen(ModelElement.ENTRANCE_CARD, entrance, box)
+                for entrance, box in stage_select.entrances(image)
+            ]
         return found
 
 

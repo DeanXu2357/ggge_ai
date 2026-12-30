@@ -18,6 +18,16 @@ def _image(case_id: str) -> np.ndarray:
     return load_image(CASES[case_id]).copy()
 
 
+def test_finds_the_entrances_of_a_season_without_the_domination_battle() -> None:
+    assert _found(_image("rec20261014-392"), ModelElement.ENTRANCE_CARD) == [
+        "main_stage",
+        "event",
+        "upgrade_stages",
+        "eternal_road",
+        "master_league",
+    ]
+
+
 @pytest.mark.parametrize(
     "case_id", ["rec20261014-31", "rec20261014-392", "rec20261014-468", "rec20261014-1753"]
 )

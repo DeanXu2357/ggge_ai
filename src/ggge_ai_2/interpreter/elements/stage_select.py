@@ -1,4 +1,4 @@
-"""The parts of the hall.
+"""The parts of the hall and the stage pages.
 
 The shape of a part comes first, then the text in it. A shape template holds only the edges that
 stay the same between frames, so the pictures and the badges in a part do not change its score.
@@ -6,17 +6,22 @@ stay the same between frames, so the pictures and the badges in a part do not ch
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from enum import StrEnum
 
 import cv2
 import numpy as np
 
 from ggge_ai_2.interpreter.elements.notice import outline
+from ggge_ai_2.interpreter.elements.text import has_text, read_text
 from ggge_ai_2.screenmodel.contract import Rect
 
 # On the labeled frames a shape gives 0.93 or more on its own page.
 SHAPE_SCORE = 0.9
+
+
+class PageTitle(StrEnum):
+    STAGES = "stages"
 
 
 class NavTab(StrEnum):
@@ -36,6 +41,20 @@ class SideButton(StrEnum):
     SHOP = "shop"
 
 
+class Entrance(StrEnum):
+    MAIN_STAGE = "main_stage"
+    EVENT = "event"
+    UPGRADE_STAGES = "upgrade_stages"
+    ETERNAL_ROAD = "eternal_road"
+    MASTER_LEAGUE = "master_league"
+    DOMINATION_BATTLE = "domination_battle"
+
+
+# The boxes, in pixels of the frames of the run 20261230-143541.
+# The page of '關卡' has no back arrow, so its title starts more to the left.
+TITLE_BOXES: Mapping[PageTitle, Rect] = {
+    PageTitle.STAGES: (175, 18, 305, 89),
+}
 NAV_BAR_BOX: Rect = (158, 980, 2200, 1072)
 NAV_TAB_EDGES = (158, 441, 721, 1005, 1352, 1635, 1918, 2200)
 # The rows below the labels and the icons of the tabs.
@@ -45,11 +64,34 @@ HALL_SIDE_BAR_BOX: Rect = (157, 370, 328, 915)
 HALL_SIDE_EDGES = (370, 506, 640, 773, 915)
 HALL_SORTIE_BOX: Rect = (1636, 705, 2182, 912)
 HALL_SORTIE_TEXT_BOX: Rect = (1661, 682, 1859, 782)
+# '大師聯盟' is lower while '壓制戰' is above it, and taller in a season without '壓制戰'.
+ENTRANCE_BOXES: Mapping[str, tuple[Entrance, Rect]] = {
+    "entrance_main_stage": (Entrance.MAIN_STAGE, (356, 720, 1106, 884)),
+    "entrance_event": (Entrance.EVENT, (1150, 150, 1650, 712)),
+    "entrance_upgrade_stages": (Entrance.UPGRADE_STAGES, (1164, 722, 1640, 952)),
+    "entrance_eternal_road": (Entrance.ETERNAL_ROAD, (1655, 722, 2100, 952)),
+    "entrance_master_league": (Entrance.MASTER_LEAGUE, (1648, 497, 2100, 712)),
+    "entrance_master_league_tall": (Entrance.MASTER_LEAGUE, (1640, 165, 2106, 712)),
+    "entrance_domination_battle": (Entrance.DOMINATION_BATTLE, (1646, 150, 2104, 494)),
+}
+ENTRANCE_TEXT_BOXES: Mapping[Entrance, Rect] = {
+    Entrance.MAIN_STAGE: (564, 835, 736, 888),
+    Entrance.EVENT: (1169, 642, 1233, 677),
+    Entrance.UPGRADE_STAGES: (1209, 864, 1389, 899),
+    Entrance.ETERNAL_ROAD: (1675, 864, 1797, 899),
+    Entrance.MASTER_LEAGUE: (1668, 640, 1790, 675),
+    Entrance.DOMINATION_BATTLE: (1658, 450, 1751, 484),
+}
 
 
 def shape_box(image: np.ndarray, box: Rect, name: str) -> Rect | None:
     found = outline(image, box, f"shape_{name}")
     return found.box if found.score >= SHAPE_SCORE else None
+
+
+def page_title(image: np.ndarray) -> tuple[PageTitle, Rect] | None:
+    title = read_text(image, TITLE_BOXES, "page_title")
+    return None if title is None else (title, TITLE_BOXES[title])
 
 
 def nav_tab(image: np.ndarray) -> NavTab | None:
@@ -78,3 +120,13 @@ def side_buttons(image: np.ndarray) -> Iterator[tuple[SideButton, Rect]]:
         found = shape_box(image, (left, top, right, bottom), f"hall_side_{button.value}")
         if found is not None:
             yield button, found
+
+
+def entrances(image: np.ndarray) -> Iterator[tuple[Entrance | None, Rect]]:
+    for name, (entrance, box) in ENTRANCE_BOXES.items():
+        found = shape_box(image, box, name)
+        if found is None:
+            continue
+        text = ENTRANCE_TEXT_BOXES[entrance]
+        read = has_text(image, text, f"text_entrance_{entrance.value}")
+        yield entrance if read else None, found
