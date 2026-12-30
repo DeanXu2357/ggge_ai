@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -266,4 +267,28 @@ def test_reads_two_digit_sp_cost_on_a_shifted_skill_icon() -> None:
     listing = read_weapon_skill_list(image, unmatched)
 
     assert [card.sp for card in listing.skills] == [10]
+    assert unmatched == []
+
+
+# A crop of an emulator frame, run 20261224-022207, frame 103946. The range cell and the EN
+# cell of the second card hold the line to the next column.
+EDGE_LIST = (
+    Path(__file__).resolve().parents[3] / "fixtures/decoded/weapon_list_r022207_x780_y230.png"
+)
+
+
+def test_reads_the_values_when_a_cell_holds_the_column_line() -> None:
+    crop = cv2.imread(str(EDGE_LIST))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[230 : 230 + crop.shape[0], 780 : 780 + crop.shape[1]] = crop
+    unmatched: list[str] = []
+
+    items = read_weapon_skill_list(image, unmatched, 2).items
+
+    cards = [item for item in items if isinstance(item, WeaponCard)]
+    assert [(card.range, card.power, card.en) for card in cards] == [
+        ("1-1", 3300, 24),
+        ("1-3", 3200, 24),
+    ]
     assert unmatched == []
