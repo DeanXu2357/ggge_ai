@@ -28,6 +28,12 @@ def test_finds_the_entrances_of_a_season_without_the_domination_battle() -> None
     ]
 
 
+def test_reads_the_skip_button_that_has_no_tries_left() -> None:
+    image = _image("rec20261014-1753")
+
+    assert _found(image, ModelElement.STAGE_SKIP_BUTTON) == ["limit_reached"]
+
+
 @pytest.mark.parametrize(
     "case_id", ["rec20261014-31", "rec20261014-392", "rec20261014-468", "rec20261014-1753"]
 )

@@ -25,6 +25,7 @@ SHAPE_SCORE = 0.9
 class PageTitle(StrEnum):
     STAGES = "stages"
     MAIN_STAGES = "main_stages"
+    SELECT_STAGE = "select_stage"
 
 
 class NavTab(StrEnum):
@@ -46,6 +47,12 @@ class SideButton(StrEnum):
 
 class PageButton(StrEnum):
     SELECT = "select"
+    SORTIE_PREPARE = "sortie_prepare"
+
+
+class SkipButton(StrEnum):
+    SKIP = "skip"
+    LIMIT_REACHED = "limit_reached"
 
 
 class Entrance(StrEnum):
@@ -62,6 +69,7 @@ class Entrance(StrEnum):
 TITLE_BOXES: Mapping[PageTitle, Rect] = {
     PageTitle.STAGES: (175, 18, 305, 89),
     PageTitle.MAIN_STAGES: (351, 18, 614, 88),
+    PageTitle.SELECT_STAGE: (351, 18, 614, 89),
 }
 NAV_BAR_BOX: Rect = (158, 980, 2200, 1072)
 NAV_TAB_EDGES = (158, 441, 721, 1005, 1352, 1635, 1918, 2200)
@@ -99,6 +107,15 @@ ROADMAP_BOX: Rect = (1552, 895, 1722, 934)
 PAGE_BUTTON_BOX: Rect = (1804, 831, 2170, 954)
 PAGE_BUTTON_TEXT_BOXES: Mapping[PageButton, Rect] = {
     PageButton.SELECT: (1948, 872, 2020, 912),
+    PageButton.SORTIE_PREPARE: (1917, 874, 2055, 912),
+}
+STAGE_STRIP_BOX: Rect = (0, 600, 1325, 960)
+STAGE_NODE_ROWS = (760, 850)
+STAGE_INFO_BOX: Rect = (1350, 150, 2168, 792)
+SKIP_BUTTON_BOX: Rect = (1856, 671, 2109, 748)
+SKIP_TEXT_BOXES: Mapping[SkipButton, Rect] = {
+    SkipButton.SKIP: (1948, 691, 2019, 729),
+    SkipButton.LIMIT_REACHED: (1915, 691, 2052, 729),
 }
 
 
@@ -152,6 +169,15 @@ def entrances(image: np.ndarray) -> Iterator[tuple[Entrance | None, Rect]]:
 
 def page_button_text(image: np.ndarray) -> PageButton | None:
     return read_text(image, PAGE_BUTTON_TEXT_BOXES, "text_page_button")
+
+
+def skip_button_text(image: np.ndarray) -> SkipButton | None:
+    return read_text(image, SKIP_TEXT_BOXES, "text_skip_button")
+
+
+def has_stage_nodes(image: np.ndarray) -> bool:
+    """Tell whether the strip shows a stage node, at any scroll position."""
+    return _strip_shows(image, STAGE_STRIP_BOX, STAGE_NODE_ROWS, "shape_stage_node")
 
 
 def has_series_tags(image: np.ndarray) -> bool:

@@ -36,6 +36,7 @@ class ModelScreen(StrEnum):
     STAGE_CHOSEN = "stage_chosen"
     SERIES_LIST = "series_list"
     SERIES_STAGE_INFO = "series_stage_info"
+    STORY_STAGE_LIST = "story_stage_list"
 
 
 class ModelElement(StrEnum):
@@ -111,6 +112,9 @@ class ModelElement(StrEnum):
     HALL_SIDE_BUTTON = "hall_side_button"
     SERIES_STRIP = "series_strip"
     ENTRANCE_CARD = "entrance_card"
+    STAGE_STRIP = "stage_strip"
+    STAGE_INFO_PANEL = "stage_info_panel"
+    STAGE_SKIP_BUTTON = "stage_skip_button"
 
 
 class ModelPhase(StrEnum):

@@ -247,6 +247,8 @@ class StageSelectDetector:
             ]
         elif title is stage_select.PageTitle.MAIN_STAGES:
             found += [*_series_parts(image), *_page_button(image)]
+        elif title is stage_select.PageTitle.SELECT_STAGE:
+            found += [*_stage_list_parts(image), *_page_button(image)]
         return found
 
 
@@ -276,6 +278,17 @@ def _series_parts(image: np.ndarray) -> Iterator[SeenElement]:
     ):
         if has_text(image, box, f"text_series_{name}"):
             yield SeenElement(element, None, box)
+
+
+def _stage_list_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    if stage_select.has_stage_nodes(image):
+        yield SeenElement(ModelElement.STAGE_STRIP, None, stage_select.STAGE_STRIP_BOX)
+    info = stage_select.shape_box(image, stage_select.STAGE_INFO_BOX, "stage_info")
+    if info is not None:
+        yield SeenElement(ModelElement.STAGE_INFO_PANEL, None, info)
+    skip = stage_select.shape_box(image, stage_select.SKIP_BUTTON_BOX, "skip_button")
+    if skip is not None:
+        yield _seen(ModelElement.STAGE_SKIP_BUTTON, stage_select.skip_button_text(image), skip)
 
 
 def _page_button(image: np.ndarray) -> Iterator[SeenElement]:

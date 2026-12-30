@@ -301,6 +301,17 @@
         {"element": "page_button", "content": "select"},
         {"element": "series_roadmap_button"}
       ]
+    },
+    {
+      "screen": "story_stage_list",
+      "needs": [
+        {"element": "nav_bar", "content": "stage"},
+        {"element": "page_title", "content": "select_stage"},
+        {"element": "stage_strip"},
+        {"element": "stage_info_panel"},
+        {"element": "stage_skip_button"},
+        {"element": "page_button", "content": "sortie_prepare"}
+      ]
     }
   ]
 }
