@@ -27,6 +27,7 @@ class ModelScreen(StrEnum):
     MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
     BATTLE_MAIN_SETTING = "battle_main_setting"
     GAME_TITLE = "game_title"
+    RETRY_BATTLE_CHECK = "retry_battle_check"
 
 
 class ModelElement(StrEnum):
@@ -77,6 +78,10 @@ class ModelElement(StrEnum):
     WEAPON_INFO_LEGEND = "weapon_info_legend"
     MECH_PROPERTY_LIST_CORNER = "mech_property_list_corner"
     MECH_PROPERTY_LIST_TITLE = "mech_property_list_title"
+    NOTICE_FRAME = "notice_frame"
+    NOTICE_TITLE = "notice_title"
+    NOTICE_LEFT_BUTTON = "notice_left_button"
+    NOTICE_RIGHT_BUTTON = "notice_right_button"
     BATTLE_MENU_TITLE = "battle_menu_title"
     BATTLE_MENU_GIVE_UP_BUTTON = "battle_menu_give_up_button"
     BATTLE_MENU_RETRY_BUTTON = "battle_menu_retry_button"

@@ -31,7 +31,8 @@ come from device runs in `data/runs/` and from device screenshots in
   named `map<day>_<index>.png`. The screenshots of the '武裝、技能' tab of our
   'V2突擊暴風鋼彈 (EX)' are PNG, named `v2tab<day>_<name>.png`. The screenshots of
   the '能力、OP' tab and of '裝置一覽' of the same unit are PNG, named
-  `v2ab<day>_<name>.png`.
+  `v2ab<day>_<name>.png`. Frames of a screen recording are JPG, named
+  `vid<segment>_<index>.jpg`.
 - `cases.jsonl`: one row for each frame, sorted by `source`, then `index`.
 - `texts.jsonl`: the text of each crop that the text reader reads, for
   `scripts/benchmark_text_reader.py`: `crop` (the case ID and the crop name),
@@ -47,7 +48,8 @@ come from device runs in `data/runs/` and from device screenshots in
 ## Fields of `cases.jsonl`
 
 - `id`: the case ID, `rec20261014-<index>`, `run<run>-<index>`,
-  `map<day>-<index>`, `v2tab<day>-<name>` or `v2ab<day>-<name>`.
+  `map<day>-<index>`, `v2tab<day>-<name>`, `v2ab<day>-<name>` or
+  `vid<segment>-<index>`.
 - `source`: the recording directory, the run directory or the screenshot
   directory.
 - `index`: the frame index in the recording, the frame sequence number

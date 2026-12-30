@@ -1780,6 +1780,31 @@
       ]
     },
     {
+      "name": "retry_battle_check",
+      "zh": "確認重試",
+      "kind": "overlay",
+      "control": "player",
+      "description": "戰鬥中標題「確認重試」的視窗，內文「確定要重試這場戰鬥嗎？」「重試戰鬥不會消耗AP／挑戰次數。」，底部有「取消」「重試」。",
+      "buttons": [
+        {
+          "name": "retry_battle_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」，回到戰鬥選單",
+          "to": ["battle_main_setting"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "retry_battle_check__retry",
+          "zh": "重試",
+          "description": "右下藍色「重試」，從頭開始這場戰鬥",
+          "to": ["player_phase_overview"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
       "name": "skip_result_list",
       "zh": "略過關卡的獎勵確認頁",
       "kind": "page",
@@ -4371,7 +4396,7 @@
           "name": "battle_main_setting__retry",
           "zh": "重試",
           "description": "「重試」",
-          "to": [],
+          "to": ["retry_battle_check"],
           "rect": [0.268, 0.753, 0.375, 0.818],
           "deadline": 15.0
         },

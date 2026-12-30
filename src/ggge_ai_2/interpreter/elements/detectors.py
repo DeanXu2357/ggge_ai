@@ -34,6 +34,17 @@ from ggge_ai_2.interpreter.elements.description_panel import description_panel
 from ggge_ai_2.interpreter.elements.fast_forward import has_fast_forward
 from ggge_ai_2.interpreter.elements.mech_property_list import CORNER_BOX as MECH_PROPERTY_CORNER_BOX
 from ggge_ai_2.interpreter.elements.mech_property_list import TITLE_BOX as MECH_PROPERTY_TITLE_BOX
+from ggge_ai_2.interpreter.elements.notice import (
+    BUTTON_SCORE,
+    FRAME_SCORE,
+    PLACES,
+    TITLE_SCORE,
+    NoticePlace,
+    notice_button,
+    notice_frame,
+    notice_label,
+    notice_title,
+)
 from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
@@ -166,6 +177,34 @@ class TemplateDetector:
             return ()
         left, top, right, bottom = self.box
         return (SeenElement(self.element, None, (x + left, y + top, x + right, y + bottom)),)
+
+
+NOTICE_BUTTONS = {
+    NoticePlace.LEFT: ModelElement.NOTICE_LEFT_BUTTON,
+    NoticePlace.RIGHT: ModelElement.NOTICE_RIGHT_BUTTON,
+}
+
+
+@dataclass(frozen=True)
+class NoticeDetector:
+    """Detect the notice window, then its title, then the parts that the title gives."""
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        frame = notice_frame(image)
+        if frame.score < FRAME_SCORE:
+            return ()
+        found = [SeenElement(ModelElement.NOTICE_FRAME, None, frame.box)]
+        title, fit = notice_title(image)
+        if fit.score < TITLE_SCORE:
+            return found
+        found.append(SeenElement(ModelElement.NOTICE_TITLE, title.value, fit.box))
+        for place in PLACES[title]:
+            shape = notice_button(image, place)
+            if shape.score >= BUTTON_SCORE:
+                label = notice_label(image, place)
+                content = None if label is None else label.value
+                found.append(SeenElement(NOTICE_BUTTONS[place], content, shape.box))
+        return found
 
 
 @dataclass(frozen=True)
@@ -397,6 +436,7 @@ DETECTORS: tuple[ElementDetector, ...] = (
         WEAPON_INFO_SCORE,
         element_box(MECH_PROPERTY_TITLE_BOX),
     ),
+    NoticeDetector(),
     _session_text(ModelElement.BATTLE_MENU_TITLE, "battle_menu_title", BATTLE_MENU_TITLE_BOX),
     _session_text(
         ModelElement.BATTLE_MENU_GIVE_UP_BUTTON, "battle_menu_give_up", BATTLE_MENU_GIVE_UP_BOX

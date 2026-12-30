@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from ggge_ai_2.interpreter.elements.detectors import NoticeDetector
+from ggge_ai_2.screenmodel.contract import ModelElement
+from tests.ggge_ai_2.dataset import cases, load_image
+
+FRAME = (ModelElement.NOTICE_FRAME, None)
+TITLE = ModelElement.NOTICE_TITLE
+LEFT, RIGHT = ModelElement.NOTICE_LEFT_BUTTON, ModelElement.NOTICE_RIGHT_BUTTON
+READ = {
+    "retry_battle_check": [FRAME, (TITLE, "retry"), (LEFT, "cancel"), (RIGHT, "retry")],
+}
+# Windows with the same shape and the same places of the buttons, but with other titles.
+SAME_SHAPE = {
+    "mech_promote_check",
+    "mech_promote_preview",
+    "product_detail",
+    "skip_stage_overlay",
+    "supporter_promote_check",
+}
+
+
+def _read(image: np.ndarray) -> list[tuple[ModelElement, str | None]]:
+    return [(seen.element, seen.content) for seen in NoticeDetector().detect(image)]
+
+
+def _image(screen: str) -> np.ndarray:
+    return load_image(next(case for case in cases() if case.screen == screen))
+
+
+@pytest.mark.parametrize("screen", READ)
+def test_reads_the_parts_that_the_title_gives(screen: str) -> None:
+    assert _read(_image(screen)) == READ[screen]
+
+
+@pytest.mark.parametrize("screen", sorted(SAME_SHAPE))
+def test_gives_no_buttons_for_a_window_with_another_title(screen: str) -> None:
+    assert _read(_image(screen)) == [FRAME]
+
+
+def test_gives_a_button_without_content_when_its_text_is_unknown() -> None:
+    image = _image("retry_battle_check").copy()
+    image[826:874, 1300:1440] = image[826:874, 1220:1221]
+
+    assert _read(image) == [FRAME, (TITLE, "retry"), (LEFT, "cancel"), (RIGHT, None)]
+
+
+def test_gives_nothing_without_the_window_frame() -> None:
+    image = _image("retry_battle_check").copy()
+    image[270:770, 600:1760] = 0
+    image[:200] = 0
+    image[880:] = 0
+
+    assert _read(image) == []
