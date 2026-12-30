@@ -229,6 +229,8 @@ class StageSelectDetector:
         title = None if titled is None else titled[0]
         if titled is not None:
             found.append(SeenElement(ModelElement.PAGE_TITLE, titled[0].value, titled[1]))
+        if title is stage_select.PageTitle.SORTIE_PREP:
+            return (*found, *_sortie_prep_parts(image))
         bar = stage_select.shape_box(image, stage_select.NAV_BAR_BOX, "nav_bar")
         if bar is None:
             return found
@@ -295,6 +297,31 @@ def _page_button(image: np.ndarray) -> Iterator[SeenElement]:
     box = stage_select.shape_box(image, stage_select.PAGE_BUTTON_BOX, "page_button")
     if box is not None:
         yield _seen(ModelElement.PAGE_BUTTON, stage_select.page_button_text(image), box)
+
+
+def _sortie_prep_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    for squad, box in stage_select.squads(image):
+        yield _seen(ModelElement.SQUAD_BUTTON, squad, box)
+    for number, box in stage_select.unit_blocks(image):
+        yield SeenElement(ModelElement.UNIT_BLOCK, str(number), box)
+        pilot = stage_select.pilot_block(box)
+        yield SeenElement(ModelElement.PILOT_BLOCK, str(number), pilot)
+    for element, area, name in (
+        (ModelElement.SUPPORT_PICTURE, stage_select.SUPPORT_PICTURE_BOX, "support_picture"),
+        (ModelElement.SUPPORT_INFO, stage_select.SUPPORT_INFO_BOX, "support_info"),
+    ):
+        found = stage_select.shape_box(image, area, name)
+        if found is not None:
+            yield SeenElement(element, None, found)
+    for button, box in stage_select.formation_buttons(image):
+        yield _seen(ModelElement.FORMATION_BUTTON, button, box)
+    sortie = stage_select.shape_box(image, stage_select.SORTIE_BUTTON_BOX, "sortie_button")
+    if sortie is not None:
+        content = "sortie" if stage_select.has_sortie_text(image) else None
+        yield SeenElement(ModelElement.SORTIE_BUTTON, content, sortie)
+        cost = stage_select.sortie_cost(image)
+        if cost is not None:
+            yield SeenElement(ModelElement.SORTIE_COST, str(cost), stage_select.SORTIE_COST_BOX)
 
 
 @dataclass(frozen=True)

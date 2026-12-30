@@ -37,6 +37,7 @@ class ModelScreen(StrEnum):
     SERIES_LIST = "series_list"
     SERIES_STAGE_INFO = "series_stage_info"
     STORY_STAGE_LIST = "story_stage_list"
+    SORTIE_PREP = "sortie_prep"
 
 
 class ModelElement(StrEnum):
@@ -115,6 +116,14 @@ class ModelElement(StrEnum):
     STAGE_STRIP = "stage_strip"
     STAGE_INFO_PANEL = "stage_info_panel"
     STAGE_SKIP_BUTTON = "stage_skip_button"
+    SQUAD_BUTTON = "squad_button"
+    UNIT_BLOCK = "unit_block"
+    PILOT_BLOCK = "pilot_block"
+    SUPPORT_PICTURE = "support_picture"
+    SUPPORT_INFO = "support_info"
+    FORMATION_BUTTON = "formation_button"
+    SORTIE_BUTTON = "sortie_button"
+    SORTIE_COST = "sortie_cost"
 
 
 class ModelPhase(StrEnum):

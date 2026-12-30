@@ -3286,7 +3286,8 @@
           "zh": "返回",
           "description": "標題左邊的返回箭頭",
           "to": [
-            "eternal_stage_list"
+            "eternal_stage_list",
+            "story_stage_list"
           ],
           "rect": [0.075, 0.016, 0.143, 0.081],
           "deadline": 3.1
@@ -3326,9 +3327,17 @@
         {
           "name": "sortie_prep__unit_card",
           "zh": "機體卡片",
-          "description": "五張機體卡片中的一張",
+          "description": "五張機體卡片中的一張，不含右下的駕駛員頭像。按下後進入選擇選單，選單還沒有定義",
           "to": [],
           "rect": [0.37, 0.2, 0.765, 0.683],
+          "deadline": 15.0
+        },
+        {
+          "name": "sortie_prep__pilot_card",
+          "zh": "駕駛員頭像",
+          "description": "機體卡片右下的駕駛員頭像，每張卡片一個。按下後進入選擇選單，選單還沒有定義",
+          "to": [],
+          "rect": [0.563, 0.538, 0.632, 0.683],
           "deadline": 15.0
         },
         {
@@ -3342,7 +3351,7 @@
         {
           "name": "sortie_prep__support",
           "zh": "支援人員",
-          "description": "下方支援人員欄",
+          "description": "下方支援人員欄。按下後進入選擇選單，選單還沒有定義",
           "to": [],
           "rect": [0.233, 0.71, 0.693, 0.872],
           "deadline": 15.0

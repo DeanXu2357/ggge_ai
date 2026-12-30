@@ -73,6 +73,14 @@ def test_the_hall_leads_to_the_sortie_preparation() -> None:
     ]
 
 
+def test_the_back_buttons_lead_from_the_sortie_preparation_to_the_stage_page() -> None:
+    assert _names(UiScreen.SORTIE_PREP, UiScreen.STORY_STAGE_LIST) == ["sortie_prep__back"]
+    assert _names(UiScreen.STORY_STAGE_LIST, UiScreen.STAGE_CHOSEN) == [
+        "story_stage_list__back",
+        "series_list__back",
+    ]
+
+
 @pytest.mark.parametrize(
     "start",
     [

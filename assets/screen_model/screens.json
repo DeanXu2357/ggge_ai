@@ -312,6 +312,25 @@
         {"element": "stage_skip_button"},
         {"element": "page_button", "content": "sortie_prepare"}
       ]
+    },
+    {
+      "screen": "sortie_prep",
+      "needs": [
+        {"element": "page_title", "content": "sortie_prep"},
+        {"element": "squad_button"},
+        {"element": "unit_block", "content": "1"},
+        {"element": "unit_block", "content": "2"},
+        {"element": "unit_block", "content": "3"},
+        {"element": "unit_block", "content": "4"},
+        {"element": "unit_block", "content": "5"},
+        {"element": "support_picture"},
+        {"element": "support_info"},
+        {"element": "formation_button", "content": "swap_position"},
+        {"element": "formation_button", "content": "equip_op"},
+        {"element": "formation_button", "content": "edit_all"},
+        {"element": "formation_button", "content": "auto_edit"},
+        {"element": "sortie_button", "content": "sortie"}
+      ]
     }
   ]
 }

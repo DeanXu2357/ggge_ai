@@ -1,4 +1,4 @@
-"""The parts of the hall and the stage pages.
+"""The parts of the pages from the hall to the sortie preparation.
 
 The shape of a part comes first, then the text in it. A shape template holds only the edges that
 stay the same between frames, so the pictures and the badges in a part do not change its score.
@@ -17,8 +17,10 @@ from ggge_ai_2.interpreter.elements.region import template
 from ggge_ai_2.interpreter.elements.shape import SHAPE_DIRECTIONS, direction_edges, edge_near
 from ggge_ai_2.interpreter.elements.text import has_text, read_text
 from ggge_ai_2.screenmodel.contract import Rect
+from ggge_ai_2.unitdetailparser.glyphs import crop, ink_mask, read_glyphs, white_score
 
-# On the labeled frames a shape gives 0.93 or more on its own page.
+# On the labeled frames a shape gives 0.93 or more on its own page. The '出擊' button gives 0.89
+# on the reward page of a skipped stage, which has a button of the same shape.
 SHAPE_SCORE = 0.9
 
 
@@ -26,6 +28,7 @@ class PageTitle(StrEnum):
     STAGES = "stages"
     MAIN_STAGES = "main_stages"
     SELECT_STAGE = "select_stage"
+    SORTIE_PREP = "sortie_prep"
 
 
 class NavTab(StrEnum):
@@ -64,12 +67,26 @@ class Entrance(StrEnum):
     DOMINATION_BATTLE = "domination_battle"
 
 
+class Squad(StrEnum):
+    SERIES = "series"
+    FREE = "free"
+    SQUAD_1 = "squad_1"
+
+
+class FormationButton(StrEnum):
+    SWAP_POSITION = "swap_position"
+    EQUIP_OP = "equip_op"
+    EDIT_ALL = "edit_all"
+    AUTO_EDIT = "auto_edit"
+
+
 # The boxes, in pixels of the frames of the run 20261230-143541.
 # The page of '關卡' has no back arrow, so its title starts more to the left.
 TITLE_BOXES: Mapping[PageTitle, Rect] = {
     PageTitle.STAGES: (175, 18, 305, 89),
     PageTitle.MAIN_STAGES: (351, 18, 614, 88),
     PageTitle.SELECT_STAGE: (351, 18, 614, 89),
+    PageTitle.SORTIE_PREP: (353, 18, 614, 89),
 }
 NAV_BAR_BOX: Rect = (158, 980, 2200, 1072)
 NAV_TAB_EDGES = (158, 441, 721, 1005, 1352, 1635, 1918, 2200)
@@ -117,6 +134,33 @@ SKIP_TEXT_BOXES: Mapping[SkipButton, Rect] = {
     SkipButton.SKIP: (1948, 691, 2019, 729),
     SkipButton.LIMIT_REACHED: (1915, 691, 2052, 729),
 }
+# The selected squad has a blue box. The others have only their text above a row of marks.
+SQUAD_AREA: Rect = (250, 370, 480, 800)
+SQUAD_SELECTED_BOX: Rect = (253, 378, 477, 521)
+SQUAD_MARKS_BOX: Rect = (285, 688, 418, 724)
+# The top and the bottom of a squad button and the top of its text, from the top of the shape.
+SQUAD_SELECTED_ROWS = (0, 143, 48)
+SQUAD_MARKS_ROWS = (-60, 36, -41)
+SQUAD_TEXT_SIZE = (135, 38)
+UNIT_BLOCK_BOX: Rect = (548, 207, 857, 740)
+UNIT_BLOCK_STEP = 315
+UNIT_BLOCKS = 5
+PILOT_BLOCK_BOX: Rect = (688, 581, 850, 738)
+SUPPORT_PICTURE_BOX: Rect = (548, 806, 796, 934)
+SUPPORT_INFO_BOX: Rect = (806, 794, 1625, 945)
+FORMATION_BUTTON_BOX: Rect = (546, 972, 806, 1049)
+FORMATION_BUTTON_STEP = 274
+FORMATION_TEXT_BOXES: Mapping[FormationButton, Rect] = {
+    FormationButton.SWAP_POSITION: (636, 992, 773, 1030),
+    FormationButton.EQUIP_OP: (921, 991, 1044, 1030),
+    FormationButton.EDIT_ALL: (1155, 992, 1292, 1030),
+    FormationButton.AUTO_EDIT: (1430, 991, 1566, 1030),
+}
+SORTIE_BUTTON_BOX: Rect = (1713, 927, 2085, 1061)
+# The text is higher when the button shows the AP cost below it.
+SORTIE_TEXT_BOX: Rect = (1860, 952, 1931, 990)
+SORTIE_TEXT_DROP = 20
+SORTIE_COST_BOX: Rect = (1935, 992, 2000, 1032)
 
 
 def shape_box(image: np.ndarray, box: Rect, name: str) -> Rect | None:
@@ -185,6 +229,62 @@ def has_series_tags(image: np.ndarray) -> bool:
     return _strip_shows(image, SERIES_STRIP_BOX, SERIES_TAG_ROWS, "shape_series_tag")
 
 
+def squads(image: np.ndarray) -> Iterator[tuple[Squad | None, Rect]]:
+    left, top, right, bottom = SQUAD_AREA
+    area = image[top:bottom, left:right]
+    for name, box, (first, last, text_top) in (
+        ("shape_squad_selected", SQUAD_SELECTED_BOX, SQUAD_SELECTED_ROWS),
+        ("shape_squad_marks", SQUAD_MARKS_BOX, SQUAD_MARKS_ROWS),
+    ):
+        _, score, _, (_, y) = cv2.minMaxLoc(_shape_map(area, name))
+        if score < SHAPE_SCORE:
+            continue
+        shape_top = top + y
+        width, height = SQUAD_TEXT_SIZE
+        text = (285, shape_top + text_top, 285 + width, shape_top + text_top + height)
+        yield (
+            read_text(image, dict.fromkeys(Squad, text), "text_squad"),
+            (box[0], shape_top + first, box[2], shape_top + last),
+        )
+
+
+def unit_blocks(image: np.ndarray) -> Iterator[tuple[int, Rect]]:
+    for index in range(UNIT_BLOCKS):
+        found = shape_box(image, _step(UNIT_BLOCK_BOX, index * UNIT_BLOCK_STEP), "unit_block")
+        if found is not None:
+            yield index + 1, found
+
+
+def pilot_block(unit_block: Rect) -> Rect:
+    """Return the box of the pilot picture, which has the same place in each unit block."""
+    return _step(PILOT_BLOCK_BOX, unit_block[0] - UNIT_BLOCK_BOX[0])
+
+
+def formation_buttons(image: np.ndarray) -> Iterator[tuple[FormationButton | None, Rect]]:
+    for index, button in enumerate(FormationButton):
+        shift = index * FORMATION_BUTTON_STEP
+        found = shape_box(image, _step(FORMATION_BUTTON_BOX, shift), "formation_button")
+        if found is None:
+            continue
+        text = FORMATION_TEXT_BOXES[button]
+        read = has_text(image, text, f"text_formation_{button.value}")
+        yield button if read else None, found
+
+
+def has_sortie_text(image: np.ndarray) -> bool:
+    left, top, right, bottom = SORTIE_TEXT_BOX
+    lower = (left, top + SORTIE_TEXT_DROP, right, bottom + SORTIE_TEXT_DROP)
+    return any(has_text(image, box, "text_sortie") for box in (SORTIE_TEXT_BOX, lower))
+
+
+def sortie_cost(image: np.ndarray) -> int | None:
+    """Return the AP cost on the sortie button, or None when the button shows no cost."""
+    mask = ink_mask(white_score(crop(image, SORTIE_COST_BOX)))
+    digits = None if mask is None else read_glyphs(mask, "weapon")
+    text = "".join(digits or ())
+    return int(text) if text.isdigit() else None
+
+
 def _strip_shows(image: np.ndarray, strip: Rect, rows: tuple[int, int], name: str) -> bool:
     left, _, right, _ = strip
     top, bottom = rows
@@ -201,3 +301,8 @@ def _shape_map(image: np.ndarray, name: str) -> np.ndarray:
         near = edge_near(labels, direction).astype(np.float32)
         hits += cv2.matchTemplate(near, edges, cv2.TM_CCORR)
     return hits / np.count_nonzero(shape)
+
+
+def _step(box: Rect, dx: int) -> Rect:
+    left, top, right, bottom = box
+    return (left + dx, top, right + dx, bottom)
