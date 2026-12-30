@@ -32,9 +32,34 @@ def test_the_battle_menu_leads_to_the_retry_check() -> None:
     ]
 
 
+def test_error_300_leads_back_to_the_battle_map() -> None:
+    assert _names(UiScreen.ERROR_300_NOTIFY, OVERVIEW) == [
+        "error_300_notify__return_to_title",
+        "game_title__start",
+        "resume_battle_check__sortie_again",
+        "battle_info_preview__tap_next",
+    ]
+
+
+def test_the_download_leads_back_to_the_battle_map() -> None:
+    assert _names(UiScreen.DOWNLOAD_CHECK, OVERVIEW) == [
+        "download_check__download",
+        "download_progress__wait",
+        "game_title__start",
+        "resume_battle_check__sortie_again",
+        "battle_info_preview__tap_next",
+    ]
+
+
 def test_the_cancel_of_the_retry_check_goes_back_to_the_battle_menu() -> None:
     assert _names(UiScreen.RETRY_BATTLE_CHECK, UiScreen.BATTLE_MAIN_SETTING) == [
         "retry_battle_check__cancel"
+    ]
+
+
+def test_leaving_the_interrupted_battle_goes_to_the_hall() -> None:
+    assert _names(UiScreen.RESUME_BATTLE_CHECK, UiScreen.HALL_PAGE) == [
+        "resume_battle_check__leave"
     ]
 
 

@@ -31,6 +31,7 @@ class ModelScreen(StrEnum):
     ERROR_300_NOTIFY = "error_300_notify"
     DOWNLOAD_CHECK = "download_check"
     DOWNLOAD_PROGRESS = "download_progress"
+    RESUME_BATTLE_CHECK = "resume_battle_check"
 
 
 class ModelElement(StrEnum):

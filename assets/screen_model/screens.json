@@ -253,6 +253,15 @@
         {"element": "download_label"},
         {"element": "download_note"}
       ]
+    },
+    {
+      "screen": "resume_battle_check",
+      "needs": [
+        {"element": "notice_frame"},
+        {"element": "notice_title", "content": "resume_battle"},
+        {"element": "notice_left_button", "content": "leave"},
+        {"element": "notice_right_button", "content": "sortie_again"}
+      ]
     }
   ]
 }

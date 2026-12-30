@@ -1856,6 +1856,31 @@
       "game_to": ["game_title"]
     },
     {
+      "name": "resume_battle_check",
+      "zh": "回到中斷的戰鬥",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題畫面上標題「回到中斷的戰鬥」的視窗，內文「資料已更新，未能取得進行中戰鬥的中斷資料。」「要回到戰鬥開頭，再次出擊嗎？」，底部有「退出」「再次出擊」。",
+      "buttons": [
+        {
+          "name": "resume_battle_check__leave",
+          "zh": "退出",
+          "description": "左下「退出」，放棄這場戰鬥，進入主畫面",
+          "to": ["hall_page"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "resume_battle_check__sortie_again",
+          "zh": "再次出擊",
+          "description": "右下藍色「再次出擊」，從頭開始這場戰鬥",
+          "to": ["battle_info_preview"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 20.0
+        }
+      ]
+    },
+    {
       "name": "skip_result_list",
       "zh": "略過關卡的獎勵確認頁",
       "kind": "page",
@@ -1907,7 +1932,7 @@
           "name": "game_title__start",
           "zh": "開始",
           "description": "畫面任意處（TAP TO START）",
-          "to": ["download_check"],
+          "to": ["download_check", "resume_battle_check"],
           "rect": [0.0, 0.0, 1.0, 1.0],
           "deadline": 15.0
         },

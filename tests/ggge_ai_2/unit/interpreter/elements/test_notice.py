@@ -20,6 +20,12 @@ READ = {
         (CODE, "300"),
     ],
     "download_check": [FRAME, (TITLE, "download"), (LEFT, "cancel"), (RIGHT, "download")],
+    "resume_battle_check": [
+        FRAME,
+        (TITLE, "resume_battle"),
+        (LEFT, "leave"),
+        (RIGHT, "sortie_again"),
+    ],
 }
 # Windows with the same shape and the same places of the buttons, but with other titles.
 SAME_SHAPE = {

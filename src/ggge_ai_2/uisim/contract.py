@@ -77,10 +77,12 @@ class UiScreen(StrEnum):
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
     MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
     GAME_TITLE = "game_title"
+    HALL_PAGE = "hall_page"
     RETRY_BATTLE_CHECK = "retry_battle_check"
     ERROR_300_NOTIFY = "error_300_notify"
     DOWNLOAD_CHECK = "download_check"
     DOWNLOAD_PROGRESS = "download_progress"
+    RESUME_BATTLE_CHECK = "resume_battle_check"
 
 
 class UiAutoMode(StrEnum):
