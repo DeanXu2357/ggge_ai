@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 
 from ggge_ai_2.screenmodel.contract import Rect
 
@@ -34,6 +34,26 @@ class Series(StrEnum):
     VICTORY = "victory"
 
 
+class Difficulty(IntEnum):
+    # The HARD stages follow the last NORMAL stage on the same strip.
+    NORMAL = 0
+    HARD = 1
+
+
+@dataclass(frozen=True, order=True)
+class Stage:
+    difficulty: Difficulty
+    number: int
+
+    def __str__(self) -> str:
+        return f"{self.difficulty.name.lower()}_{self.number}"
+
+    @classmethod
+    def parse(cls, content: str) -> Stage:
+        difficulty, _, number = content.rpartition("_")
+        return cls(Difficulty[difficulty.upper()], int(number))
+
+
 class Side(StrEnum):
     VISIBLE = "visible"
     LEFT = "left"
@@ -54,6 +74,17 @@ def place_of_series(target: Series, visible: Sequence[Series]) -> Place:
     order = {series: index for index, series in enumerate(Series)}
     seen = [order[series] for series in visible]
     return _place(order[target], seen)
+
+
+def place_of_stage(target: Stage, visible: Sequence[Stage]) -> Place:
+    if not visible or target in visible:
+        return Place(Side.VISIBLE if visible else Side.UNKNOWN)
+    if min(visible) < target < max(visible):
+        return Place(Side.COVERED)
+    near, side = (min(visible), Side.LEFT) if target < min(visible) else (max(visible), Side.RIGHT)
+    # The number of NORMAL stages differs between the series, so no count crosses the difficulties.
+    same = near.difficulty is target.difficulty
+    return Place(side, abs(near.number - target.number) if same else None)
 
 
 def stands_still(before: Mapping[str, Rect], after: Mapping[str, Rect], tolerance: int = 6) -> bool:

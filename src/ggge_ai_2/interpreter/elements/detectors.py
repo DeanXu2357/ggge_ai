@@ -59,7 +59,7 @@ from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, h
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
-from ggge_ai_2.interpreter.elements.scroll_options import series_cards
+from ggge_ai_2.interpreter.elements.scroll_options import series_cards, stage_nodes
 from ggge_ai_2.interpreter.elements.session import (
     BATTLE_MENU_GIVE_UP_BOX,
     BATTLE_MENU_RETRY_BOX,
@@ -318,6 +318,15 @@ def _series_parts(image: np.ndarray) -> Iterator[SeenElement]:
 def _stage_list_parts(image: np.ndarray) -> Iterator[SeenElement]:
     if stage_select.has_stage_nodes(image):
         yield SeenElement(ModelElement.STAGE_STRIP, None, stage_select.STAGE_STRIP_BOX)
+        for node in stage_nodes(image):
+            yield SeenElement(ModelElement.STAGE_NODE, str(node.stage), node.box)
+            if node.selected:
+                yield SeenElement(ModelElement.SELECTED_STAGE, str(node.stage), node.box)
+            # Both have the box of their stage, which tells the stage that they belong to.
+            if node.state is not None:
+                yield SeenElement(ModelElement.STAGE_STATE, node.state.value, node.box)
+            if node.stars is not None:
+                yield SeenElement(ModelElement.STAGE_STARS, str(node.stars), node.box)
     info = stage_select.shape_box(image, stage_select.STAGE_INFO_BOX, "stage_info")
     if info is not None:
         yield SeenElement(ModelElement.STAGE_INFO_PANEL, None, info)

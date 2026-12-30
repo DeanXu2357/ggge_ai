@@ -3,13 +3,14 @@
 import cv2
 import numpy as np
 
-from ggge_ai_2.interpreter.elements.scroll_options import LOGO_ROW, series_cards
+from ggge_ai_2.interpreter.elements.scroll_options import LOGO_ROW, series_cards, stage_nodes
 from ggge_ai_2.screenmodel.scroll_order import Series
 from tests.ggge_ai_2.dataset import cases, load_image
 
 CASES = {case.id: case for case in cases()}
 FIRST_SERIES = "cap20261230-series_s00"
 LAST_SERIES = "cap20261230-series_s17"
+STAGES = "cap20261230-tap_g1_N13"
 
 
 def _image(case_id: str) -> np.ndarray:
@@ -43,6 +44,43 @@ def test_a_moved_logo_keeps_its_name() -> None:
 
     assert after.keys() == before.keys()
     assert all(abs(after[s][0] - before[s][0] - 90) <= 3 for s in before)
+
+
+def test_reads_each_stage_and_the_selected_one() -> None:
+    nodes = stage_nodes(_image(STAGES))
+
+    assert [str(node.stage) for node in nodes] == [
+        "normal_12",
+        "normal_13",
+        "normal_14",
+        "hard_1",
+        "hard_2",
+        "hard_3",
+    ]
+    assert [str(node.stage) for node in nodes if node.selected] == ["normal_13"]
+
+
+def _states(case_id: str) -> dict[str, tuple[str | None, int | None]]:
+    return {str(node.stage): (node.state, node.stars) for node in stage_nodes(_image(case_id))}
+
+
+def test_reads_the_state_and_the_stars_of_a_stage_that_is_not_complete() -> None:
+    states = _states("cap20261230-vm_gundam_clear")
+
+    assert states["normal_11"] == ("clear", 2)
+    assert states["normal_10"] == states["normal_12"] == ("complete", 3)
+
+
+def test_reads_a_locked_stage_and_the_open_one_before_it() -> None:
+    states = _states("cap20261230-vm_gundam_locked")
+
+    assert states["hard_1"] == ("open", 0)
+    assert states["hard_2"] == states["hard_3"] == ("locked", 0)
+    assert "normal_3" not in states
+
+
+def test_a_stage_that_the_edge_cuts_has_no_state() -> None:
+    assert _states("cap20261230-vm_gundam_clear")["normal_7"] == (None, None)
 
 
 def test_the_logo_of_a_sequel_is_not_the_first_series() -> None:
