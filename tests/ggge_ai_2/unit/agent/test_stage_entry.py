@@ -380,7 +380,8 @@ def surveyed_plan(
 
 
 def test_a_manual_battle_info_preview_passes_the_auto_check():
-    plan = controller(survey(MockStageStore())).think(on(PREVIEW), [])
+    setup = survey(MockStageStore())
+    plan = controller(setup).think(on(PREVIEW), [stage_plan(StageEntry.AUTO_CHECK, setup)])
 
     assert plan is not None
     assert plan.entry is StageEntry.SURVEY_CHECK
@@ -388,7 +389,10 @@ def test_a_manual_battle_info_preview_passes_the_auto_check():
 
 
 def test_an_unread_auto_mode_on_the_battle_info_preview_halts():
-    assert controller(survey(MockStageStore())).think(on(PREVIEW, None), []) is None
+    setup = survey(MockStageStore())
+    entered = stage_plan(StageEntry.AUTO_CHECK, setup)
+
+    assert controller(setup).think(on(PREVIEW, None), [entered]) is None
 
 
 def test_auto_on_the_battle_info_preview_goes_off_before_the_tap_next():
@@ -406,7 +410,10 @@ def test_auto_on_the_battle_info_preview_goes_off_before_the_tap_next():
 
 
 def test_the_overview_without_the_auto_check_halts():
-    assert controller(survey(MockStageStore())).think(on(OVERVIEW), []) is None
+    setup = survey(MockStageStore())
+    entered = stage_plan(StageEntry.AUTO_CHECK, setup)
+
+    assert controller(setup).think(on(OVERVIEW), [entered]) is None
 
 
 def test_a_run_that_checked_auto_by_hand_starts_the_survey_on_the_overview():

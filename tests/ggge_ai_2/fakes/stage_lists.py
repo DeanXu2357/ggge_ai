@@ -37,6 +37,10 @@ class StageLists:
     fling: int = 0
     dead_taps: bool = False
     dead_sortie: bool = False
+    # The game downloads the data of the stage after the sortie, and then starts the stage.
+    download_first: bool = False
+    # The game asks first when the formation has an empty place.
+    vacancy: bool = False
     locked_series: frozenset[Series] = frozenset()
     auto: UiAutoMode | None = None
     log: list[str] = field(default_factory=list[str])
@@ -134,6 +138,15 @@ class StageLists:
                 self.selected = Stage.parse(hit)
             return
         if name == "sortie" and self.dead_sortie:
+            return
+        if step.name == "sortie_prep__sortie" and self.vacancy:
+            self._open(UiScreen.UNIT_VACANCY_CHECK)
+            return
+        if name == "sortie" and self.download_first:
+            self._open(UiScreen.DOWNLOAD_CHECK)
+            return
+        if name == "download" and self.download_first:
+            self._open(UiScreen.BATTLE_INFO_PREVIEW)
             return
         assert step.expected[0].ui is not None
         self._open(step.expected[0].ui.screen)

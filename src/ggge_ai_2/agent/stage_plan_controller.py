@@ -191,7 +191,7 @@ class StagePlanController:
             return self._return_to_stage(previous, belief)
         if previous is not None and previous.to_stage is not None:
             if not previous.to_stage.arrived(belief):
-                return previous
+                return replace(previous, auto_off=previous.auto_off.confirmed(belief))
             # The units and AUTO can differ from the last visit, so nothing of it stays valid.
             previous = replace(
                 previous,
@@ -199,6 +199,8 @@ class StagePlanController:
                 entry=StageEntry.AUTO_CHECK,
                 to_stage=None,
             )
+        if previous is None and (first := self._start(belief)) is not None:
+            return first
         if previous is None:
             auto_off = AutoOffPlan(self.uisim, self.screen)
         else:
@@ -230,6 +232,37 @@ class StagePlanController:
         )
         return plan if plan.still_valid(belief) else None
 
+    def _start(self, belief: Belief) -> StagePlan | None:
+        """Return the plan that enters the stage of the run from any screen, or None when the run
+        starts in the stage or its id has no place in the lists."""
+        setup = self.stage_survey
+        if setup is None or setup.auto_checked:
+            return None
+        target = StageTarget.parse(setup.stage)
+        if target is None:
+            log.warning("the stage has no place in the lists", extra={"stage": setup.stage})
+            return None
+        return self._entering(self._new_plan(), target, fresh=True)
+
+    def _new_plan(self) -> StagePlan:
+        return StagePlan(
+            self.goal,
+            self.uisim,
+            self.search,
+            self.screen,
+            AutoOffPlan(self.uisim, self.screen),
+            TapToContinuePlan(self.screen),
+        )
+
+    def _entering(self, plan: StagePlan, target: StageTarget, *, fresh: bool) -> StagePlan:
+        finder = FindStagePlanner(target, self.uisim)
+        return replace(
+            plan,
+            auto_off=AutoOffPlan(self.uisim, self.screen),
+            survey=None,
+            to_stage=ReturnToStagePlan(finder, self.uisim, self.search, self.screen, fresh),
+        )
+
     def _return_to_stage(self, previous: StagePlan, belief: Belief) -> StagePlan | None:
         assert self.stage_survey is not None and belief.ui is not None
         stage = self.stage_survey.stage
@@ -239,15 +272,8 @@ class StagePlanController:
             log.error("the survey left the stage and cannot return", extra=details)
             return None
         log.warning("the survey left the stage", extra=details)
-        return replace(
-            previous,
-            auto_off=AutoOffPlan(self.uisim, self.screen),
-            survey=None,
-            to_stage=ReturnToStagePlan(
-                FindStagePlanner(target, self.uisim), self.uisim, self.search, self.screen
-            ),
-            returns=previous.returns + 1,
-        )
+        plan = replace(previous, returns=previous.returns + 1)
+        return self._entering(plan, target, fresh=False)
 
     def review(self, plan: StagePlan, belief: Belief) -> object:
         return replace(plan, auto_off=copy.copy(plan.auto_off))
