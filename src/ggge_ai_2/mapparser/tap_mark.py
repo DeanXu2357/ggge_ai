@@ -55,6 +55,10 @@ ICON_LAYOUTS = ((0.0,), (-0.5, 0.5), (-1.0, 0.0, 1.0))
 # unit behind the box. The support count of that unit can cover a side of the box (run
 # 20261201-123714, frames 1837 and 1861), so the sides of the box are not a part of the check.
 ICON_VALUE = 160
+# The yellow banner of the victory condition has a value of up to 178 behind the box, and most
+# icon pixels are over 205 (run 20261224-041940, frames 424289 and 424379). Many icons of the
+# ruled frames are too weak for a higher value, so this value is only for a second try.
+BANNER_ICON_VALUE = 180
 # The terrain box is 211 px wide for three icons, and its top is 92 px above the tip. So the
 # box spans from 96 px to 4 px above the middle of the top edge of the marked cell. The
 # ruled frame map20261112-25 has its top edge at row 99 and shows the whole box. The frames
@@ -382,17 +386,22 @@ def _terrain(
     The places of the icons give their number. Icons that fit no layout, for example when
     something covers one of three icons, give no reading.
     """
-    found: dict[float, Terrain] = {}
-    for slot in sorted({slot for layout in ICON_LAYOUTS for slot in layout}):
-        center = tip + np.array([slot * ICON_PITCH, ICON_CENTER_Y]) * scale
-        terrain = _icon(image, center, round(search * scale), scale)
-        if terrain is not None:
-            found[slot] = terrain
-    layout = next((layout for layout in ICON_LAYOUTS if found.keys() == set(layout)), None)
-    return None if layout is None else tuple(found[slot] for slot in layout)
+    for value in (ICON_VALUE, BANNER_ICON_VALUE):
+        found: dict[float, Terrain] = {}
+        for slot in sorted({slot for layout in ICON_LAYOUTS for slot in layout}):
+            center = tip + np.array([slot * ICON_PITCH, ICON_CENTER_Y]) * scale
+            terrain = _icon(image, center, round(search * scale), scale, value)
+            if terrain is not None:
+                found[slot] = terrain
+        layout = next((layout for layout in ICON_LAYOUTS if found.keys() == set(layout)), None)
+        if layout is not None:
+            return tuple(found[slot] for slot in layout)
+    return None
 
 
-def _icon(image: np.ndarray, center: np.ndarray, search: int, scale: float) -> Terrain | None:
+def _icon(
+    image: np.ndarray, center: np.ndarray, search: int, scale: float, value: int
+) -> Terrain | None:
     """Return the terrain whose icon fits best within 'search' pixels of the center."""
     templates = _scaled_templates(scale)
     height, width = next(iter(templates.values())).shape
@@ -401,7 +410,7 @@ def _icon(image: np.ndarray, center: np.ndarray, search: int, scale: float) -> T
     right, bottom = left + width + 2 * search, top + height + 2 * search
     if left < 0 or top < 0 or right > image.shape[1] or bottom > image.shape[0]:
         return None
-    bright = icon_pixels(image[top:bottom, left:right])
+    bright = icon_pixels(image[top:bottom, left:right], value)
     scores = {
         terrain: float(icon_overlap(bright, template).max())
         for terrain, template in templates.items()
@@ -410,9 +419,9 @@ def _icon(image: np.ndarray, center: np.ndarray, search: int, scale: float) -> T
     return best if scores[best] >= ICON_OVERLAP_MIN else None
 
 
-def icon_pixels(image: np.ndarray) -> np.ndarray:
+def icon_pixels(image: np.ndarray, value: int = ICON_VALUE) -> np.ndarray:
     """Return 1 on the pixels that are bright enough for an icon, and 0 on the others."""
-    return (image.max(axis=2) >= ICON_VALUE).astype(np.float32)
+    return (image.max(axis=2) >= value).astype(np.float32)
 
 
 def icon_overlap(bright: np.ndarray, template: np.ndarray) -> np.ndarray:

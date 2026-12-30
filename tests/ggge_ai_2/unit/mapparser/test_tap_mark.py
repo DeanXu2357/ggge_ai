@@ -145,6 +145,14 @@ def test_a_box_just_under_a_hud_button_reads_its_terrain() -> None:
     assert (2, 3) not in reading.hidden_boxes
 
 
+def test_reads_the_terrain_box_over_the_banner_of_the_victory_condition() -> None:
+    # Run 20261224-041940, frame 424379: the yellow banner shows through the box.
+    reading = PARSER.parse(_overview("banner"), MapScope(OVERVIEW_HUD, False))
+
+    assert reading is not None
+    assert reading.tap_mark == TapMarkReading((3, 0), (Terrain.SPACE,))
+
+
 def test_a_mark_in_the_area_of_the_enemy_panel_gives_no_tap_mark() -> None:
     # The frame shows no enemy panel.
     reading = PARSER.parse(_overview(774340), MapScope(OVERVIEW_HUD, False))
