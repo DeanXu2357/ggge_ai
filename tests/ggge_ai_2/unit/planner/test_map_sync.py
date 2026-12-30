@@ -287,7 +287,7 @@ def test_a_frame_that_joins_nothing_keeps_the_map_of_the_earlier_frames():
 
 # A sparse map of 16 columns, as in run 20261205-000256 (frames 164 to 168): one unit with a
 # chevron and one unit candidate. The frames show 10 columns and 6 rows, and only the top
-# border and the map's left border join them, so only a tap mark can join two frames.
+# border and the map's left border join them, so only a tap can join two frames.
 SPARSE = {(2, 1): True, (10, 4): False}
 
 
@@ -340,6 +340,108 @@ def test_a_new_mark_of_a_camera_place_joins_the_frame_after_the_next_swipe():
     run.see(sparse(4, (tap.cell[0] - 2, tap.cell[1])))
 
     assert run.judgment.columns.length == 14
+    assert run.judgment.current is not None
+
+
+def scene(rows: Sequence[str]) -> dict[MapCell, bool]:
+    """Return the control state of each unit by its map cell: '#' is a unit with a chevron and
+    'U' is a unit candidate."""
+    return {
+        (x, y): seen == "#"
+        for y, row in enumerate(rows)
+        for x, seen in enumerate(row)
+        if seen != "."
+    }
+
+
+def frame(
+    units: dict[MapCell, bool],
+    origin: MapCell,
+    size: tuple[int, int],
+    borders: frozenset[Edge],
+    mark: MapCell | None = None,
+    locked: MapCell | None = None,
+) -> MapReading:
+    """Return the frame whose cell (0, 0) is the map cell 'origin'. 'mark' and 'locked' are map
+    cells."""
+    (left, top), (width, height) = origin, size
+    seen = tuple(
+        unit((x - left, y - top), controllable, enemy_selected=(x, y) == locked)
+        for (x, y), controllable in units.items()
+        if 0 <= x - left < width and 0 <= y - top < height
+    )
+    reading = board(width, height, seen, borders, enemy_panel=panel(1) if locked else None)
+    shown = None if mark is None else TapMarkReading((mark[0] - left, mark[1] - top), None)
+    return replace(reading, tap_mark=shown)
+
+
+# Many units with a chevron: a frame that numbers its cells from the next column agrees with the
+# frame before it on fewer than a third of the cells. The candidate at (4, 1) is a cell without
+# a unit, and the candidate at (7, 3) is an enemy.
+DENSE = scene(
+    (
+        "#.#..##.#.",
+        ".#..U#..#.",
+        "#..#...#.#",
+        ".##..#.U..",
+        "#...#.#..#",
+        ".#.#..#.#.",
+    )
+)
+
+
+def test_a_frame_that_numbers_its_cells_from_another_origin_keeps_the_units_of_the_place():
+    # Run 20261220-162734, frames 1468299 and 1468360: after a tap the camera stayed, but the
+    # parser left out the first column, and the unit at (20, 6) left the map.
+    run = Run()
+    seen = {cell: control for cell, control in DENSE.items() if cell != (4, 1)}
+    assert run.see(frame(DENSE, (0, 0), (10, 6), SIDES)) == TapEnemy((4, 1))
+    assert run.see(frame(seen, (0, 0), (10, 6), SIDES, mark=(4, 1))) == TapEnemy((7, 3))
+
+    run.see(frame(seen, (1, 0), (9, 6), frozenset({Edge.TOP, Edge.BOTTOM}), locked=(7, 3)))
+
+    assert run.judgment.cells[(4, 1)] is CellContent.EMPTY
+    assert run.judgment.cells[(5, 1)] is CellContent.OCCUPIED
+    assert (5, 1) in run.judgment.unit_cells
+    assert run.judgment.units[run.judgment.unit_cells[(7, 3)]].attackable is True
+
+
+# A sparse map. The frames after the first show no border of the rows. The candidate at (12, 2)
+# is a cell without a unit, and the candidate at (12, 4) is an enemy.
+SPARSE_ROWS = scene(
+    (
+        "....................",
+        "....................",
+        "....#.......U.......",
+        "....................",
+        ".....#......U.......",
+        "........#...........",
+        "....................",
+        "....................",
+    )
+)
+
+
+def test_a_frame_that_numbers_its_rows_from_another_origin_does_not_stop_the_map():
+    # Run 20261221-062457, frame 2755960: after a tap the camera stayed, but the parser left out
+    # the first row. The view joined the map one row off, so the stitch left it out, and each
+    # later view joined it first and was left out too.
+    run = Run()
+    top_left, none = frozenset({Edge.TOP, Edge.LEFT}), frozenset[Edge]()
+    tap = run.see(frame(SPARSE_ROWS, (0, 0), (10, 6), top_left))
+    assert isinstance(tap, TapEmpty)
+    mark = tap.cell
+    assert isinstance(run.see(frame(SPARSE_ROWS, (0, 0), (10, 6), top_left, mark)), MoveCamera)
+    assert isinstance(run.see(frame(SPARSE_ROWS, (2, 1), (10, 6), none, mark)), MoveCamera)
+    assert run.see(frame(SPARSE_ROWS, (4, 1), (10, 6), none, mark)) == TapEnemy((8, 1))
+    seen = {cell: control for cell, control in SPARSE_ROWS.items() if cell != (12, 2)}
+    assert run.see(frame(seen, (4, 1), (10, 6), none, (12, 2))) == TapEnemy((8, 3))
+    run.see(frame(seen, (4, 2), (10, 5), none, locked=(12, 4)))
+
+    run.see(frame(seen, (2, 1), (10, 6), none))
+
+    views = run.plan.views
+    assert set(StitchMapGeometry().placement(views)) == set(range(len(views)))
     assert run.judgment.current is not None
 
 

@@ -9,6 +9,8 @@ import numpy as np
 
 # A view cell is (column, row) in the coordinates of one view: (0, 0) is the top-left
 # corner of the box around the cells that the view reads.
+# Warning: a view cell is valid only in its own view. Two frames of one camera place can
+# number their cells from different origins.
 ViewCell = tuple[int, int]
 # A map cell is (column, row) in the coordinates of one judgment: (0, 0) is the
 # top-left corner of the consistent result. The origin moves when the result grows
@@ -79,12 +81,21 @@ class ViewUnit:
     brief: UnitBrief | None
 
 
-# The fill mark that a tap on an empty cell leaves on the map.
+# The fill mark that a tap on an empty cell leaves on the map, as the frame of the view shows
+# it.
 @dataclass(frozen=True)
 class TapMark:
     cell: ViewCell
     # A new tap moves the mark. Two views show the same mark only when they carry the
     # same tap.
+    tap: int
+
+
+# The cell that a tap hit, without the mark on it: the cell that the view chose for the tap,
+# or the unit that the tap locked. Unlike a mark, a target can be a cell with a unit.
+@dataclass(frozen=True)
+class TapTarget:
+    cell: ViewCell
     tap: int
 
 
@@ -97,6 +108,7 @@ class View:
     borders: frozenset[Side]
     units: tuple[ViewUnit, ...]
     tap_mark: TapMark | None
+    tap_targets: tuple[TapTarget, ...] = ()
 
 
 class CellContent(StrEnum):
