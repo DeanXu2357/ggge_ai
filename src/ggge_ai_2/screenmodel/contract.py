@@ -25,6 +25,7 @@ class ModelScreen(StrEnum):
     UNIT_DETAIL_STATE_ROSTER = "unit_detail_state_roster"
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
     MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
+    BATTLE_MAIN_SETTING = "battle_main_setting"
 
 
 class ModelElement(StrEnum):
@@ -75,6 +76,9 @@ class ModelElement(StrEnum):
     WEAPON_INFO_LEGEND = "weapon_info_legend"
     MECH_PROPERTY_LIST_CORNER = "mech_property_list_corner"
     MECH_PROPERTY_LIST_TITLE = "mech_property_list_title"
+    BATTLE_MENU_TITLE = "battle_menu_title"
+    BATTLE_MENU_GIVE_UP_BUTTON = "battle_menu_give_up_button"
+    BATTLE_MENU_RETRY_BUTTON = "battle_menu_retry_button"
 
 
 class ModelPhase(StrEnum):

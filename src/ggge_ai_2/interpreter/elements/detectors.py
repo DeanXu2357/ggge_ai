@@ -38,6 +38,12 @@ from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, h
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
+from ggge_ai_2.interpreter.elements.session import (
+    BATTLE_MENU_GIVE_UP_BOX,
+    BATTLE_MENU_RETRY_BOX,
+    BATTLE_MENU_TITLE_BOX,
+    SESSION_SCORE,
+)
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
 from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, turn_box_shift
@@ -269,6 +275,10 @@ def _unit_detail_bottom(image: np.ndarray) -> str | None:
     return None if bottom is UnitDetailBottom.ABSENT else bottom.value
 
 
+def _session_text(element: ModelElement, name: str, box: Rect) -> TemplateDetector:
+    return TemplateDetector(element, name, search(box), SESSION_SCORE, element_box(box))
+
+
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "detail_button": ModelElement.UNIT_DETAIL_DETAIL_BUTTON,
     "pilot_panel": ModelElement.UNIT_DETAIL_PILOT_PANEL,
@@ -384,5 +394,12 @@ DETECTORS: tuple[ElementDetector, ...] = (
         search(MECH_PROPERTY_TITLE_BOX),
         WEAPON_INFO_SCORE,
         element_box(MECH_PROPERTY_TITLE_BOX),
+    ),
+    _session_text(ModelElement.BATTLE_MENU_TITLE, "battle_menu_title", BATTLE_MENU_TITLE_BOX),
+    _session_text(
+        ModelElement.BATTLE_MENU_GIVE_UP_BUTTON, "battle_menu_give_up", BATTLE_MENU_GIVE_UP_BOX
+    ),
+    _session_text(
+        ModelElement.BATTLE_MENU_RETRY_BUTTON, "battle_menu_retry", BATTLE_MENU_RETRY_BOX
     ),
 )
