@@ -158,13 +158,3 @@ class StageLists:
         width = WIDTH if self.screen is UiScreen.SERIES_LIST else 1330
         end = max(0, len(self.names()) * TILE - width)
         self.offset = min(max(self.offset + distance, 0), end)
-
-
-def known(belief: Belief, screen: UiScreen) -> Belief:
-    """Return the belief with a new sense of a screen without options."""
-    at = belief.history[-1].still.until + 1.0 if belief.history else 10.0
-    return belief.update(Sensed(StillWindow(at - 0.2, at, int(at * 10)), screen))
-
-
-def lost() -> Belief:
-    return Belief(None, UiBasis(UiSource.LOST), FakeDomain())

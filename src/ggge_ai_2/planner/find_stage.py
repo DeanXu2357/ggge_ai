@@ -100,15 +100,6 @@ class FindStagePlanner:
     _in_series: bool = field(default=False, init=False)
     _stage_chosen: bool = field(default=False, init=False)
 
-    @property
-    def failure(self) -> str | None:
-        return self._failure
-
-    def can_continue(self, belief: Belief) -> bool:
-        if self._failure is not None:
-            return False
-        return belief.ui is None or belief.ui.screen in SEARCH_SCREENS
-
     def decide(self, belief: Belief) -> FindStageAction:
         if self._failure is not None:
             return FindFailed(self._failure)

@@ -11,7 +11,7 @@ from ggge_ai_2.planner.find_stage import (
 from ggge_ai_2.planner.map_moves import UiAction
 from ggge_ai_2.screenmodel.scroll_order import Difficulty, Series, Stage
 from ggge_ai_2.uisim.contract import UiScreen
-from tests.ggge_ai_2.fakes.stage_lists import UISIM, StageLists, known, lost
+from tests.ggge_ai_2.fakes.stage_lists import UISIM, StageLists
 
 NORMAL, HARD = Difficulty.NORMAL, Difficulty.HARD
 
@@ -98,14 +98,6 @@ def test_a_tap_that_does_nothing_stops_the_search() -> None:
 
     assert isinstance(search(game, Series.GUNDAM, Stage(HARD, 3)), FindFailed)
     assert game.log.count("series") == FindStagePlanner.MAX_TAPS
-
-
-def test_continues_only_on_the_screens_of_the_search() -> None:
-    planner = FindStagePlanner(StageTarget(Series.ZETA, Stage(HARD, 3)), UISIM)
-
-    assert planner.can_continue(known(lost(), UiScreen.STORY_STAGE_LIST))
-    assert planner.can_continue(lost())
-    assert not planner.can_continue(known(lost(), UiScreen.HALL_PAGE))
 
 
 @pytest.mark.parametrize(
