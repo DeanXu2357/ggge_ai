@@ -8,10 +8,17 @@ from ggge_ai_2.screenmodel.contract import ModelElement
 from tests.ggge_ai_2.dataset import cases, load_image
 
 FRAME = (ModelElement.NOTICE_FRAME, None)
-TITLE = ModelElement.NOTICE_TITLE
+TITLE, CODE = ModelElement.NOTICE_TITLE, ModelElement.NOTICE_ERROR_CODE
 LEFT, RIGHT = ModelElement.NOTICE_LEFT_BUTTON, ModelElement.NOTICE_RIGHT_BUTTON
+CENTER = ModelElement.NOTICE_CENTER_BUTTON
 READ = {
     "retry_battle_check": [FRAME, (TITLE, "retry"), (LEFT, "cancel"), (RIGHT, "retry")],
+    "error_300_notify": [
+        FRAME,
+        (TITLE, "error"),
+        (CENTER, "return_to_title"),
+        (CODE, "300"),
+    ],
 }
 # Windows with the same shape and the same places of the buttons, but with other titles.
 SAME_SHAPE = {
@@ -55,3 +62,9 @@ def test_gives_nothing_without_the_window_frame() -> None:
     image[880:] = 0
 
     assert _read(image) == []
+
+
+def test_finds_the_window_that_a_display_cutout_moves_sideways() -> None:
+    image = np.roll(_image("error_300_notify"), -33, axis=1)
+
+    assert _read(image) == READ["error_300_notify"]

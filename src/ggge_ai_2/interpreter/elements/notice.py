@@ -28,31 +28,41 @@ TEXT_SCORE = 0.8
 
 class NoticeTitle(StrEnum):
     RETRY = "retry"
+    ERROR = "error"
 
 
 class NoticePlace(StrEnum):
     LEFT = "left"
     RIGHT = "right"
+    CENTER = "center"
 
 
 class NoticeButton(StrEnum):
     CANCEL = "cancel"
     RETRY = "retry"
+    RETURN_TO_TITLE = "return_to_title"
+
+
+class ErrorCode(StrEnum):
+    SESSION = "300"
 
 
 # The places of the buttons in the window of each title.
 PLACES: Mapping[NoticeTitle, tuple[NoticePlace, ...]] = {
     NoticeTitle.RETRY: (NoticePlace.LEFT, NoticePlace.RIGHT),
+    NoticeTitle.ERROR: (NoticePlace.CENTER,),
 }
 
 # The boxes, in pixels of the key frames of the run 20261230-131219.
 FRAME_BOX: Rect = (640, 162, 1720, 914)
 TITLE_BOXES: Mapping[NoticeTitle, Rect] = {
     NoticeTitle.RETRY: (1095, 215, 1266, 261),
+    NoticeTitle.ERROR: (1137, 215, 1225, 261),
 }
 BUTTON_BOXES: Mapping[NoticePlace, Rect] = {
     NoticePlace.LEFT: (806, 784, 1176, 916),
     NoticePlace.RIGHT: (1184, 784, 1560, 916),
+    NoticePlace.CENTER: (994, 784, 1372, 916),
 }
 LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
     NoticePlace.LEFT: {
@@ -61,7 +71,9 @@ LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
     NoticePlace.RIGHT: {
         NoticeButton.RETRY: (1329, 828, 1410, 872),
     },
+    NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1106, 828, 1255, 872)},
 }
+ERROR_CODE_BOXES: Mapping[ErrorCode, Rect] = {ErrorCode.SESSION: (1061, 407, 1300, 446)}
 
 
 @dataclass(frozen=True)
@@ -112,6 +124,11 @@ def notice_label(image: np.ndarray, place: NoticePlace) -> NoticeButton | None:
     """Return the button that the text at this place names, or None for an unknown text."""
     text, score, _ = _text(image, LABEL_BOXES[place], "notice_label")
     return text if score >= TEXT_SCORE else None
+
+
+def notice_error_code(image: np.ndarray) -> tuple[ErrorCode, Rect] | None:
+    code, score, box = _text(image, ERROR_CODE_BOXES, "notice_error_code")
+    return (code, box) if score >= TEXT_SCORE else None
 
 
 def _text[T: StrEnum](

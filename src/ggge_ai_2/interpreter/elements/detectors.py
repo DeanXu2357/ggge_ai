@@ -40,7 +40,9 @@ from ggge_ai_2.interpreter.elements.notice import (
     PLACES,
     TITLE_SCORE,
     NoticePlace,
+    NoticeTitle,
     notice_button,
+    notice_error_code,
     notice_frame,
     notice_label,
     notice_title,
@@ -182,6 +184,7 @@ class TemplateDetector:
 NOTICE_BUTTONS = {
     NoticePlace.LEFT: ModelElement.NOTICE_LEFT_BUTTON,
     NoticePlace.RIGHT: ModelElement.NOTICE_RIGHT_BUTTON,
+    NoticePlace.CENTER: ModelElement.NOTICE_CENTER_BUTTON,
 }
 
 
@@ -204,6 +207,11 @@ class NoticeDetector:
                 label = notice_label(image, place)
                 content = None if label is None else label.value
                 found.append(SeenElement(NOTICE_BUTTONS[place], content, shape.box))
+        if title is NoticeTitle.ERROR:
+            read = notice_error_code(image)
+            if read is not None:
+                code, box = read
+                found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
         return found
 
 

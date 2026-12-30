@@ -228,6 +228,15 @@
         {"element": "notice_left_button", "content": "cancel"},
         {"element": "notice_right_button", "content": "retry"}
       ]
+    },
+    {
+      "screen": "error_300_notify",
+      "needs": [
+        {"element": "notice_frame"},
+        {"element": "notice_title", "content": "error"},
+        {"element": "notice_error_code", "content": "300"},
+        {"element": "notice_center_button", "content": "return_to_title"}
+      ]
     }
   ]
 }

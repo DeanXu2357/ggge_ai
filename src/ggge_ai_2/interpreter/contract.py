@@ -51,6 +51,7 @@ class Screen(StrEnum):
     MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
     GAME_TITLE = "game_title"
     RETRY_BATTLE_CHECK = "retry_battle_check"
+    ERROR_300_NOTIFY = "error_300_notify"
 
 
 class Phase(StrEnum):

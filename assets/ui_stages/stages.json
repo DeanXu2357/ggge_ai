@@ -1805,6 +1805,23 @@
       ]
     },
     {
+      "name": "error_300_notify",
+      "zh": "錯誤 300 通知",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題「錯誤」的視窗，內文「錯誤代碼：300」「發生工作階段錯誤。」「將返回標題。」，底部只有「返回標題」。任何畫面和遊戲伺服器連線時都可能跳出。",
+      "buttons": [
+        {
+          "name": "error_300_notify__return_to_title",
+          "zh": "返回標題",
+          "description": "底部中央「返回標題」",
+          "to": ["game_title"],
+          "rect": [0.428, 0.733, 0.58, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
       "name": "skip_result_list",
       "zh": "略過關卡的獎勵確認頁",
       "kind": "page",
