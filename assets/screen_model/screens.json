@@ -287,8 +287,7 @@
         {"element": "entrance_card", "content": "main_stage"},
         {"element": "entrance_card", "content": "event"},
         {"element": "entrance_card", "content": "upgrade_stages"},
-        {"element": "entrance_card", "content": "eternal_road"},
-        {"element": "entrance_card", "content": "master_league"}
+        {"element": "entrance_card", "content": "eternal_road"}
       ]
     },
     {

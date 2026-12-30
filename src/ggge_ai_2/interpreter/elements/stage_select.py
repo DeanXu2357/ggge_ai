@@ -107,6 +107,13 @@ ENTRANCE_BOXES: Mapping[str, tuple[Entrance, Rect]] = {
     "entrance_master_league_tall": (Entrance.MASTER_LEAGUE, (1640, 165, 2106, 712)),
     "entrance_domination_battle": (Entrance.DOMINATION_BATTLE, (1646, 150, 2104, 494)),
 }
+LOCKED_ENTRANCE_BOXES: Mapping[Entrance, Rect] = {
+    Entrance.DOMINATION_BATTLE: (1646, 150, 2104, 494),
+    Entrance.MASTER_LEAGUE: (1648, 497, 2100, 712),
+}
+# Other pictures give 0.8 or less.
+ENTRANCE_PADLOCK_SCORE = 0.9
+# The condition to unlock covers the end of '大師聯盟', so its locked template has two characters.
 ENTRANCE_TEXT_BOXES: Mapping[Entrance, Rect] = {
     Entrance.MAIN_STAGE: (564, 835, 736, 888),
     Entrance.EVENT: (1169, 642, 1233, 677),
@@ -199,6 +206,18 @@ def side_buttons(image: np.ndarray) -> Iterator[tuple[SideButton, Rect]]:
         found = shape_box(image, (left, top, right, bottom), f"hall_side_{button.value}")
         if found is not None:
             yield button, found
+
+
+def locked_entrances(image: np.ndarray) -> Iterator[tuple[Entrance, Rect]]:
+    """Return each entrance under a padlock. Its card is dark and has no outline to match."""
+    for entrance, box in LOCKED_ENTRANCE_BOXES.items():
+        left, top, right, bottom = box
+        area = image[top:bottom, left:right].min(axis=2)
+        found = cv2.matchTemplate(area, template("entrance_padlock"), cv2.TM_CCOEFF_NORMED)
+        _, best, _, _ = cv2.minMaxLoc(found)
+        name = f"text_entrance_lock_{entrance.value}"
+        if best >= ENTRANCE_PADLOCK_SCORE and has_text(image, ENTRANCE_TEXT_BOXES[entrance], name):
+            yield entrance, box
 
 
 def entrances(image: np.ndarray) -> Iterator[tuple[Entrance | None, Rect]]:

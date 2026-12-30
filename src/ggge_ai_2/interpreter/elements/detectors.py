@@ -272,6 +272,10 @@ class StageSelectDetector:
                 _seen(ModelElement.ENTRANCE_CARD, entrance, box)
                 for entrance, box in stage_select.entrances(image)
             ]
+            found += [
+                _seen(ModelElement.ENTRANCE_LOCK, entrance, box)
+                for entrance, box in stage_select.locked_entrances(image)
+            ]
         elif title is stage_select.PageTitle.MAIN_STAGES:
             found += [*_series_parts(image), *_page_button(image)]
         elif title is stage_select.PageTitle.SELECT_STAGE:
