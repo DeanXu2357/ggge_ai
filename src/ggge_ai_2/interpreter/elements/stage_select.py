@@ -22,6 +22,9 @@ from ggge_ai_2.unitdetailparser.glyphs import crop, ink_mask, read_glyphs, white
 # On the labeled frames a shape gives 0.93 or more on its own page. The '出擊' button gives 0.89
 # on the reward page of a skipped stage, which has a button of the same shape.
 SHAPE_SCORE = 0.9
+# The light of a button that works. A locked button has the same shape in about a third of it.
+BUTTON_LIGHT = 240
+MAX_GAIN = 3.0
 
 
 class PageTitle(StrEnum):
@@ -71,6 +74,12 @@ class Squad(StrEnum):
     SERIES = "series"
     FREE = "free"
     SQUAD_1 = "squad_1"
+
+
+class UnitBlockState(StrEnum):
+    FILLED = "filled"
+    EMPTY = "empty"
+    LOCKED = "locked"
 
 
 class FormationButton(StrEnum):
@@ -150,11 +159,21 @@ SQUAD_TEXT_SIZE = (135, 38)
 UNIT_BLOCK_BOX: Rect = (548, 207, 857, 740)
 UNIT_BLOCK_STEP = 315
 UNIT_BLOCKS = 5
+# The text '無法編制' on a slot that this stage does not allow, and the plus sign on an empty slot.
+UNIT_SLOT_TEXT_BOXES: Mapping[UnitBlockState, Rect] = {
+    UnitBlockState.LOCKED: (642, 454, 756, 484),
+    UnitBlockState.EMPTY: (670, 424, 728, 483),
+}
 PILOT_BLOCK_BOX: Rect = (688, 581, 850, 738)
 SUPPORT_PICTURE_BOX: Rect = (548, 806, 796, 934)
 SUPPORT_INFO_BOX: Rect = (806, 794, 1625, 945)
+# The text in the panel changes some edges. The three labeled supporters give 0.88 or more.
+SUPPORT_INFO_SCORE = 0.82
 FORMATION_BUTTON_BOX: Rect = (546, 972, 806, 1049)
 FORMATION_BUTTON_STEP = 274
+# The lightest pixel of the text gives 245 or more on a button that works and 93 or less on a
+# locked one.
+LOCKED_TEXT_LIGHT = 160
 FORMATION_TEXT_BOXES: Mapping[FormationButton, Rect] = {
     FormationButton.SWAP_POSITION: (636, 992, 773, 1030),
     FormationButton.EQUIP_OP: (921, 991, 1044, 1030),
@@ -228,6 +247,24 @@ def entrances(image: np.ndarray) -> Iterator[tuple[Entrance | None, Rect]]:
         yield entrance if read else None, found
 
 
+def button_box(image: np.ndarray, box: Rect, name: str) -> Rect | None:
+    """Match the shape of a button in even light, so that a locked button keeps its edges.
+
+    The edge detector has a fixed threshold, and the edges of a dim button lie below it.
+    """
+    left, top, right, bottom = box
+    light = float(np.percentile(image[top:bottom, left:right].max(axis=2), 95))
+    gain = min(max(BUTTON_LIGHT / max(light, 1.0), 1.0), MAX_GAIN)
+    lit = image.copy()
+    rows = slice(top, bottom)
+    lit[rows] = cv2.convertScaleAbs(image[rows], alpha=gain)
+    return shape_box(lit, box, name)
+
+
+def page_button(image: np.ndarray) -> Rect | None:
+    return button_box(image, PAGE_BUTTON_BOX, "page_button")
+
+
 def page_button_text(image: np.ndarray) -> PageButton | None:
     return read_text(image, PAGE_BUTTON_TEXT_BOXES, "text_page_button")
 
@@ -261,10 +298,27 @@ def squads(image: np.ndarray) -> Iterator[tuple[Squad | None, Rect]]:
 
 
 def unit_blocks(image: np.ndarray) -> Iterator[tuple[int, Rect]]:
+    """Return each unit block of the layout. A block without a unit has another frame."""
     for index in range(UNIT_BLOCKS):
-        found = shape_box(image, _step(UNIT_BLOCK_BOX, index * UNIT_BLOCK_STEP), "unit_block")
+        box = _step(UNIT_BLOCK_BOX, index * UNIT_BLOCK_STEP)
+        found = shape_box(image, box, "unit_block") or shape_box(image, box, "unit_block_locked")
         if found is not None:
             yield index + 1, found
+
+
+def unit_block_state(image: np.ndarray, number: int) -> UnitBlockState | None:
+    shift = (number - 1) * UNIT_BLOCK_STEP
+    if shape_box(image, _step(UNIT_BLOCK_BOX, shift), "unit_block"):
+        return UnitBlockState.FILLED
+    for state, box in UNIT_SLOT_TEXT_BOXES.items():
+        if has_text(image, _step(box, shift), f"text_unit_slot_{state.value}"):
+            return state
+    return None
+
+
+def support_info(image: np.ndarray) -> Rect | None:
+    found = outline(image, SUPPORT_INFO_BOX, "shape_support_info")
+    return found.box if found.score >= SUPPORT_INFO_SCORE else None
 
 
 def pilot_block(unit_block: Rect) -> Rect:
@@ -275,12 +329,19 @@ def pilot_block(unit_block: Rect) -> Rect:
 def formation_buttons(image: np.ndarray) -> Iterator[tuple[FormationButton | None, Rect]]:
     for index, button in enumerate(FormationButton):
         shift = index * FORMATION_BUTTON_STEP
-        found = shape_box(image, _step(FORMATION_BUTTON_BOX, shift), "formation_button")
+        found = button_box(image, _step(FORMATION_BUTTON_BOX, shift), "formation_button")
         if found is None:
             continue
         text = FORMATION_TEXT_BOXES[button]
         read = has_text(image, text, f"text_formation_{button.value}")
         yield button if read else None, found
+
+
+def is_locked(image: np.ndarray, button: FormationButton | PageButton) -> bool:
+    """Tell whether the text is dim, which means that the account cannot use the button yet."""
+    boxes = {**FORMATION_TEXT_BOXES, **PAGE_BUTTON_TEXT_BOXES}
+    left, top, right, bottom = boxes[button]
+    return int(image[top:bottom, left:right].min(axis=2).max()) < LOCKED_TEXT_LIGHT
 
 
 def has_sortie_text(image: np.ndarray) -> bool:
