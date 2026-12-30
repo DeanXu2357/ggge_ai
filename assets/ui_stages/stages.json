@@ -1805,6 +1805,31 @@
       ]
     },
     {
+      "name": "give_up_battle_check",
+      "zh": "確認放棄",
+      "kind": "overlay",
+      "control": "player",
+      "description": "戰鬥中標題「確認放棄」的視窗，內文「確定要放棄這場戰鬥嗎？」「放棄戰鬥不會消耗AP／挑戰次數。」「在這場戰鬥中奪取的單位將會無效。」，底部有「取消」「放棄」。",
+      "buttons": [
+        {
+          "name": "give_up_battle_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」，回到戰鬥選單",
+          "to": ["battle_main_setting"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "give_up_battle_check__give_up",
+          "zh": "放棄",
+          "description": "右下「放棄」，離開這場戰鬥，回到該系列的故事關卡列表",
+          "to": ["story_stage_list"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
       "name": "error_300_notify",
       "zh": "錯誤 300 通知",
       "kind": "overlay",
@@ -4522,7 +4547,9 @@
           "name": "battle_main_setting__give_up",
           "zh": "放棄",
           "description": "紅色「放棄」",
-          "to": [],
+          "to": [
+            "give_up_battle_check"
+          ],
           "rect": [0.149, 0.753, 0.259, 0.818],
           "deadline": 15.0
         },

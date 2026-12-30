@@ -28,6 +28,7 @@ class ModelScreen(StrEnum):
     BATTLE_MAIN_SETTING = "battle_main_setting"
     GAME_TITLE = "game_title"
     RETRY_BATTLE_CHECK = "retry_battle_check"
+    GIVE_UP_BATTLE_CHECK = "give_up_battle_check"
     ERROR_300_NOTIFY = "error_300_notify"
     DOWNLOAD_CHECK = "download_check"
     AD_WINDOW = "ad_window"

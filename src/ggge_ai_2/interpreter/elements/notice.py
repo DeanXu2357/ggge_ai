@@ -27,6 +27,7 @@ BUTTON_SCORE = 0.8
 
 class NoticeTitle(StrEnum):
     RETRY = "retry"
+    GIVE_UP = "give_up"
     ERROR = "error"
     DOWNLOAD = "download"
     RESUME_BATTLE = "resume_battle"
@@ -42,6 +43,7 @@ class NoticeButton(StrEnum):
     CANCEL = "cancel"
     LEAVE = "leave"
     RETRY = "retry"
+    GIVE_UP = "give_up"
     DOWNLOAD = "download"
     SORTIE_AGAIN = "sortie_again"
     RETURN_TO_TITLE = "return_to_title"
@@ -54,6 +56,7 @@ class ErrorCode(StrEnum):
 # The places of the buttons in the window of each title.
 PLACES: Mapping[NoticeTitle, tuple[NoticePlace, ...]] = {
     NoticeTitle.RETRY: (NoticePlace.LEFT, NoticePlace.RIGHT),
+    NoticeTitle.GIVE_UP: (NoticePlace.LEFT, NoticePlace.RIGHT),
     NoticeTitle.ERROR: (NoticePlace.CENTER,),
     NoticeTitle.DOWNLOAD: (NoticePlace.LEFT, NoticePlace.RIGHT),
     NoticeTitle.RESUME_BATTLE: (NoticePlace.LEFT, NoticePlace.RIGHT),
@@ -63,6 +66,7 @@ PLACES: Mapping[NoticeTitle, tuple[NoticePlace, ...]] = {
 FRAME_BOX: Rect = (640, 162, 1720, 914)
 TITLE_BOXES: Mapping[NoticeTitle, Rect] = {
     NoticeTitle.RETRY: (1095, 215, 1266, 261),
+    NoticeTitle.GIVE_UP: (1095, 215, 1266, 261),
     NoticeTitle.ERROR: (1137, 215, 1225, 261),
     NoticeTitle.DOWNLOAD: (1137, 215, 1225, 261),
     NoticeTitle.RESUME_BATTLE: (1034, 215, 1327, 261),
@@ -79,6 +83,7 @@ LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
     },
     NoticePlace.RIGHT: {
         NoticeButton.RETRY: (1333, 831, 1405, 869),
+        NoticeButton.GIVE_UP: (1333, 831, 1405, 869),
         NoticeButton.DOWNLOAD: (1333, 831, 1405, 870),
         NoticeButton.SORTIE_AGAIN: (1300, 831, 1438, 870),
     },

@@ -230,6 +230,15 @@
       ]
     },
     {
+      "screen": "give_up_battle_check",
+      "needs": [
+        {"element": "notice_frame"},
+        {"element": "notice_title", "content": "give_up"},
+        {"element": "notice_left_button", "content": "cancel"},
+        {"element": "notice_right_button", "content": "give_up"}
+      ]
+    },
+    {
       "screen": "error_300_notify",
       "needs": [
         {"element": "notice_frame"},

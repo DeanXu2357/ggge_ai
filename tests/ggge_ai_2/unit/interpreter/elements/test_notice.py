@@ -13,6 +13,7 @@ LEFT, RIGHT = ModelElement.NOTICE_LEFT_BUTTON, ModelElement.NOTICE_RIGHT_BUTTON
 CENTER = ModelElement.NOTICE_CENTER_BUTTON
 READ = {
     "retry_battle_check": [FRAME, (TITLE, "retry"), (LEFT, "cancel"), (RIGHT, "retry")],
+    "give_up_battle_check": [FRAME, (TITLE, "give_up"), (LEFT, "cancel"), (RIGHT, "give_up")],
     "error_300_notify": [
         FRAME,
         (TITLE, "error"),
