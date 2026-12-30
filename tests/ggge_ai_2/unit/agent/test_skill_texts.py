@@ -9,6 +9,8 @@ import pytest
 
 from ggge_ai_2.agent.stage_survey import UnitAbilities
 from ggge_ai_2.agent.skill_texts import (
+    SurveyTexts,
+    unit_data,
     unit_abilities,
     unit_combinations,
     unit_lists,
@@ -39,7 +41,9 @@ from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedSkill, SurveyedWeapon
 from ggge_ai_2.stagedata import contract as stage
+from ggge_ai_2.textreader.background import BackgroundTextReader
 from ggge_ai_2.textreader.contract import TextKind
+from tests.ggge_ai_2.unit.planner.test_traced import FakeSync
 
 
 class FakeReader:
@@ -466,3 +470,27 @@ def test_an_empty_crop_stays_unread_and_does_not_raise(
     assert set(mech.crops) == {"name"}
     assert reader.kinds == [TextKind.NAME]
     assert any(record.message == "empty crop" for record in caplog.records)
+
+
+def test_a_new_visit_reads_only_the_changed_crops_and_its_text_wins(tmp_path: Path) -> None:
+    def skills(description: int) -> SurveyedList:
+        skill = SurveyedSkill(0, SkillCard(0, 90, None, None, crop(4), crop(description)))
+        return SurveyedList((), (skill,), ())
+
+    inner = FakeReader({4: ("單位技能",), 5: ("舊",), 6: ("新",)})
+    anchor = (3, 4)
+    with BackgroundTextReader(inner, 1) as reader:
+        texts = SurveyTexts(reader, tmp_path, Path("crops"))
+        sync = FakeSync(lists={anchor: skills(5)}, visits={anchor: 1})
+        texts.read_ahead(sync)
+        texts.read_ahead(sync)
+        sync.lists, sync.visits = {anchor: skills(6)}, {anchor: 2}
+        texts.read_ahead(sync)
+        lists = unit_data(sync, reader, tmp_path, Path("crops")).lists[anchor]
+
+    assert lists is not None
+    (skill,) = lists[1]
+    assert (skill.name, skill.description) == (("單位技能",), ("新",))
+    assert len(inner.kinds) == 3
+    saved = cv2.imread(str(tmp_path / skill.crops["description"]))
+    assert saved is not None and saved[0, 0, 0] == 6

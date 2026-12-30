@@ -192,7 +192,7 @@ git cannot tell these facts, so look at the table of the versions:
 | `map sync: explore` | the first step on the map | `explore_minutes` |
 | `map sync: confirm units` | all four borders and each cell are known | `confirm_minutes` |
 | `map sync: harvest` | each unit is known also. The map is then finished | the three parts below |
-| `text` | the terrain and the units are read. The text reader starts | `text_minutes` |
+| `text` | the terrain and the units are read. The run waits for the texts that are not read yet | `text_minutes` |
 | `result` | the survey wrote its result | |
 
 The harvest does its work by turns, so its time has three parts:
@@ -237,7 +237,7 @@ answer, and has no time for a call of the interpreter.
 |---|---|
 | `llm_calls` | all calls, also the failed calls |
 | `llm_unusable` | the calls that gave no usable answer: a failed call, or an answer that the code refused |
-| `llm_minutes` | the total time of the calls. The loop waits for each call, so this time is a part of `run_minutes` |
+| `llm_minutes` | the total time of the calls. The text reader reads during the survey and can make calls at the same time, so this time is not a part of `run_minutes` |
 | `llm_input_tokens` | all input tokens, also those from the cache |
 | `llm_cached_tokens` | the part of `llm_input_tokens` that came from the cache |
 | `llm_output_tokens` | the output tokens |

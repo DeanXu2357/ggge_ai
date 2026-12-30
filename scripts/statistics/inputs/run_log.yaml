@@ -54,7 +54,7 @@ survey result:
 
 terrain survey:
   when: occurs
-  meaning: The harvest is at its end. The text reader starts.
+  meaning: The harvest is at its end. The run waits for the texts that are not read yet.
   fields:
     read: number # the cells with a terrain, also those under a unit
 

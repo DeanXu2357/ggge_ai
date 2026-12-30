@@ -35,6 +35,7 @@ from ggge_ai_2.agent.stage_plan_controller import (
     StagePlanController,
     StageSurvey,
 )
+from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
 from ggge_ai_2.mapgeom import contract as geo
@@ -51,6 +52,7 @@ from ggge_ai_2.stagedata.contract import (
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisearch.contract import UiSearch
+from ggge_ai_2.textreader.background import BackgroundTextReader
 from ggge_ai_2.textreader.contract import TextKind
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiSim, UiState
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -208,6 +210,9 @@ def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -
     sync = MapSyncPlanner(
         STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng, ScreenCameraRoom(SCREEN)
     )
+    reader = setup.text_reader
+    ahead = isinstance(reader, BackgroundTextReader)
+    texts = SurveyTexts(reader, setup.run_dir, Path("crops")) if ahead else None
     return StagePlan(
         GOAL,
         BATTLE_SIM,
@@ -216,7 +221,7 @@ def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -
         AutoOffPlan(BATTLE_SIM, SCREEN),
         TapToContinuePlan(SCREEN),
         entry=entry,
-        survey=MapSyncPlan(sync, BATTLE_SIM, SCREEN) if surveying else None,
+        survey=MapSyncPlan(sync, BATTLE_SIM, SCREEN, texts) if surveying else None,
     )
 
 
@@ -677,6 +682,43 @@ def test_after_the_terrain_the_texts_are_read_once_and_the_data_is_saved_once():
 
     assert read_once > 0 and reader.calls == read_once
     assert len(store.stored) == 1
+
+
+class RecordingBackground(BackgroundTextReader):
+    ahead = 0
+
+    def read_ahead(self, image: np.ndarray, kind: TextKind) -> None:
+        self.ahead += 1
+        super().read_ahead(image, kind)
+
+
+def test_a_background_reader_reads_during_the_survey_and_gives_the_same_data(tmp_path: Path):
+    stores = MockStageStore(), MockStageStore()
+    inner = CountingReader(("射程增幅",))
+    plain = replace(survey(stores[0], board()), text_reader=inner, run_dir=tmp_path / "plain")
+    previous, belief = surveyed(plain, LISTED_TABS)
+    controller(plain).think(belief, [previous])
+
+    with RecordingBackground(inner, 2) as reader:
+        ahead = replace(plain, store=stores[1], text_reader=reader, run_dir=tmp_path / "ahead")
+        previous, belief = surveyed(ahead, LISTED_TABS)
+        assert reader.ahead > 0 and stores[1].stored == []
+        started = reader.ahead
+        assert list((tmp_path / "ahead" / "crops").glob("*.png"))
+        controller(ahead).think(belief, [previous])
+
+    assert reader.ahead == started
+    details = [[unit.detail for unit in store.stored[0].units] for store in stores]
+    assert details[0] == details[1] and details[0][0].pilot_skills
+
+
+def test_the_survey_gets_the_background_reader():
+    with BackgroundTextReader(ConstantReader(("文字",)), 1) as reader:
+        setup = replace(survey(MockStageStore()), text_reader=reader)
+        plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
+
+    assert plan is not None and plan.survey is not None
+    assert plan.survey.texts is not None
 
 
 @pytest.mark.parametrize("label", [None, read.FactionLabel.ENEMY])

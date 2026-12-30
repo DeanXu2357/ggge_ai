@@ -1,21 +1,23 @@
 """Turn the surveyed lists, tabs and names of the units into stage data, with the text that
 the LLM reads.
 
-The planner keeps the crops of the text, and this module reads them after the survey, so
-a slow LLM does not stall the survey. Each crop is bound to its item from the start, so
-nothing needs to relate an answer back to its unit.
+The planner keeps the crops of the text. With 'ReadAhead' this module only starts the reads
+of a unit, so a slow LLM does not stall the survey. After the survey it collects the texts.
+Each crop is bound to its item from the start, so nothing needs to relate an answer back to
+its unit.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from ggge_ai_2.agent.stage_survey import UnitAbilities, UnitLists
+from ggge_ai_2.agent.stage_survey import UnitAbilities, UnitData, UnitLists
 from ggge_ai_2.belief.contract import (
     AbilityCard,
     AbilityChip,
@@ -31,8 +33,10 @@ from ggge_ai_2.belief.contract import (
 from ggge_ai_2.mapgeom.contract import MapCell
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
+from ggge_ai_2.planner.map_sync import MapSync
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedSkill, SurveyedWeapon
 from ggge_ai_2.stagedata import contract as stage
+from ggge_ai_2.textreader.background import BackgroundTextReader
 from ggge_ai_2.textreader.contract import TextKind, TextReader
 
 log = logging.getLogger(__name__)
@@ -43,9 +47,56 @@ NONE = "無"
 TEXT_READS = 3
 
 
+@dataclass(frozen=True)
+class ReadAhead:
+    """Start each read and leave its text None. A later pass with the reader gets the text."""
+
+    reader: BackgroundTextReader
+
+
+def unit_data(
+    survey: MapSync,
+    reader: TextReader | ReadAhead | None,
+    run_dir: Path | None,
+    crops: Path,
+    only: MapCell | None = None,
+) -> UnitData:
+    """Read the texts of all units, or of the unit 'only', as 'unit_lists' reads its lists."""
+
+    def chosen[T](units: Mapping[MapCell, T]) -> Mapping[MapCell, T]:
+        return {anchor: unit for anchor, unit in units.items() if only in (None, anchor)}
+
+    details = chosen(survey.details)
+    return UnitData(
+        details=details,
+        lists=unit_lists(chosen(survey.lists), reader, run_dir, crops),
+        abilities=unit_abilities(
+            chosen(survey.abilities), chosen(survey.mech_properties), reader, run_dir, crops
+        ),
+        combinations=unit_combinations(chosen(survey.combinations), reader, run_dir, crops),
+        names=unit_names(details, reader, run_dir, crops),
+    )
+
+
+class SurveyTexts:
+    """Start to read the texts of each unit when its visit ends."""
+
+    def __init__(self, reader: BackgroundTextReader, run_dir: Path | None, crops: Path) -> None:
+        self._ahead = ReadAhead(reader)
+        self._run_dir = run_dir
+        self._crops = crops
+        self._visits: dict[MapCell, int] = {}
+
+    def read_ahead(self, survey: MapSync) -> None:
+        for anchor, visits in survey.visits.items():
+            if self._visits.get(anchor) != visits:
+                self._visits[anchor] = visits
+                unit_data(survey, self._ahead, self._run_dir, self._crops, only=anchor)
+
+
 def unit_lists(
     lists: Mapping[MapCell, SurveyedList | None],
-    reader: TextReader | None,
+    reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
 ) -> dict[MapCell, UnitLists | None]:
@@ -82,7 +133,7 @@ def unit_lists(
 def unit_abilities(
     abilities: Mapping[MapCell, SurveyedAbilities | None],
     properties: Mapping[MapCell, tuple[MechPropertyRow, ...] | None],
-    reader: TextReader | None,
+    reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
 ) -> dict[MapCell, UnitAbilities]:
@@ -124,7 +175,7 @@ def unit_abilities(
 
 def unit_combinations(
     combinations: Mapping[MapCell, SurveyedCombination | None],
-    reader: TextReader | None,
+    reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
 ) -> dict[MapCell, stage.StageCombination | None]:
@@ -165,7 +216,7 @@ def unit_combinations(
 
 def unit_names(
     details: Mapping[MapCell, Sequence[UnitDetailReading]],
-    reader: TextReader | None,
+    reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
 ) -> dict[MapCell, stage.StageNames | None]:
@@ -188,7 +239,9 @@ def unit_names(
 
 
 class _Texts:
-    def __init__(self, reader: TextReader | None, run_dir: Path | None, prefix: Path) -> None:
+    def __init__(
+        self, reader: TextReader | ReadAhead | None, run_dir: Path | None, prefix: Path
+    ) -> None:
         self.reader = reader
         self.run_dir = run_dir
         self.prefix = prefix
@@ -207,7 +260,8 @@ class _ItemTexts:
         if image is None:
             return
         if image.size == 0:
-            log.warning("empty crop", extra={"item": self.name, "field": field})
+            if not isinstance(self.texts.reader, ReadAhead):
+                log.warning("empty crop", extra={"item": self.name, "field": field})
             return
         if self.texts.run_dir is None:
             return
@@ -219,20 +273,25 @@ class _ItemTexts:
         self.save(field, crop.image)
         if crop.none:
             return (NONE,)
-        if crop.image.size == 0 or self.texts.reader is None:
+        reader = self.texts.reader
+        if crop.image.size == 0 or reader is None:
+            return None
+        if isinstance(reader, ReadAhead):
+            reader.reader.read_ahead(crop.image, kind)
             return None
         for _ in range(TEXT_READS):
-            lines = self.texts.reader.read(crop.image, kind)
+            lines = reader.read(crop.image, kind)
             if lines is not None:
                 return lines
         log.warning("text unread", extra={"item": self.name, "field": field})
         return None
 
     def to_chinese(self, lines: tuple[str, ...]) -> str | None:
-        if self.texts.reader is None:
+        reader = self.texts.reader
+        if reader is None or isinstance(reader, ReadAhead):
             return None
         for _ in range(TEXT_READS):
-            name = self.texts.reader.to_chinese(lines)
+            name = reader.to_chinese(lines)
             if name is not None:
                 return name
         log.warning("chinese name unread", extra={"item": self.name, "lines": lines})

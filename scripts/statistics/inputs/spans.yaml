@@ -14,7 +14,7 @@
 # '-', and the run counts.
 
 llm:
-  meaning: One LLM call. The loop waits for the answer. A failed call has a span also.
+  meaning: One LLM call. The loop waits only for the interpreter. A failed call has a span also.
   fields:
     llm.caller: string # 'text_reader' or 'interpreter'
     llm.model: string # the model that the caller asked for
