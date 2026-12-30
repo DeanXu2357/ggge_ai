@@ -86,6 +86,12 @@ def test_a_stage_that_the_edge_cuts_has_no_state() -> None:
     assert (node.state, node.stars) == (None, None)
 
 
+def test_a_line_of_the_background_is_no_stage() -> None:
+    nodes = stage_nodes(_image("cap20261230-vm_stage_list_n6_n12"))
+
+    assert [str(node.stage) for node in nodes] == [f"normal_{n}" for n in range(6, 13)]
+
+
 def test_a_number_that_the_edge_cuts_is_no_stage() -> None:
     image = _image("cap20261230-vm_gundam_clear")
     assert "normal_12" in {str(node.stage) for node in stage_nodes(image)}

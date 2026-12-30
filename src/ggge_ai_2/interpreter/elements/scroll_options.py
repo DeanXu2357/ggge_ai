@@ -55,7 +55,8 @@ STRIP_RIGHT = 1330
 NUMBER_TOPS = (640, 700)
 NUMBER_HEIGHT = 55
 NUMBER_SLACK = 3
-DIGIT_SCORE = 0.8
+# The background gives up to 0.81 for a "1". The digits of 61 stage lists give 0.91 or more.
+DIGIT_SCORE = 0.86
 DIGIT_PADDING = 4
 DIGIT_GAP = 20
 # A number nearer to the edge of the strip can miss a digit: "12" then reads as "1".
