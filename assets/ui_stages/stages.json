@@ -1822,6 +1822,31 @@
       ]
     },
     {
+      "name": "download_check",
+      "zh": "下載確認",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題畫面上標題「下載」的視窗，內文「即將下載開始遊戲所需的資料。」與資料大小，底部有「取消」「下載」。",
+      "buttons": [
+        {
+          "name": "download_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」",
+          "to": [],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "download_check__download",
+          "zh": "下載",
+          "description": "右下藍色「下載」",
+          "to": ["download_progress"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
       "name": "download_progress",
       "zh": "下載進度",
       "kind": "page",
@@ -1882,7 +1907,7 @@
           "name": "game_title__start",
           "zh": "開始",
           "description": "畫面任意處（TAP TO START）",
-          "to": [],
+          "to": ["download_check"],
           "rect": [0.0, 0.0, 1.0, 1.0],
           "deadline": 15.0
         },

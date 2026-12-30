@@ -239,6 +239,15 @@
       ]
     },
     {
+      "screen": "download_check",
+      "needs": [
+        {"element": "notice_frame"},
+        {"element": "notice_title", "content": "download"},
+        {"element": "notice_left_button", "content": "cancel"},
+        {"element": "notice_right_button", "content": "download"}
+      ]
+    },
+    {
       "screen": "download_progress",
       "needs": [
         {"element": "download_label"},

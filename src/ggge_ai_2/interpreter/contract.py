@@ -52,6 +52,7 @@ class Screen(StrEnum):
     GAME_TITLE = "game_title"
     RETRY_BATTLE_CHECK = "retry_battle_check"
     ERROR_300_NOTIFY = "error_300_notify"
+    DOWNLOAD_CHECK = "download_check"
     DOWNLOAD_PROGRESS = "download_progress"
 
 

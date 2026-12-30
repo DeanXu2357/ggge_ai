@@ -29,6 +29,7 @@ TEXT_SCORE = 0.8
 class NoticeTitle(StrEnum):
     RETRY = "retry"
     ERROR = "error"
+    DOWNLOAD = "download"
 
 
 class NoticePlace(StrEnum):
@@ -40,6 +41,7 @@ class NoticePlace(StrEnum):
 class NoticeButton(StrEnum):
     CANCEL = "cancel"
     RETRY = "retry"
+    DOWNLOAD = "download"
     RETURN_TO_TITLE = "return_to_title"
 
 
@@ -51,6 +53,7 @@ class ErrorCode(StrEnum):
 PLACES: Mapping[NoticeTitle, tuple[NoticePlace, ...]] = {
     NoticeTitle.RETRY: (NoticePlace.LEFT, NoticePlace.RIGHT),
     NoticeTitle.ERROR: (NoticePlace.CENTER,),
+    NoticeTitle.DOWNLOAD: (NoticePlace.LEFT, NoticePlace.RIGHT),
 }
 
 # The boxes, in pixels of the key frames of the run 20261230-131219.
@@ -58,6 +61,7 @@ FRAME_BOX: Rect = (640, 162, 1720, 914)
 TITLE_BOXES: Mapping[NoticeTitle, Rect] = {
     NoticeTitle.RETRY: (1095, 215, 1266, 261),
     NoticeTitle.ERROR: (1137, 215, 1225, 261),
+    NoticeTitle.DOWNLOAD: (1137, 215, 1225, 261),
 }
 BUTTON_BOXES: Mapping[NoticePlace, Rect] = {
     NoticePlace.LEFT: (806, 784, 1176, 916),
@@ -70,6 +74,7 @@ LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
     },
     NoticePlace.RIGHT: {
         NoticeButton.RETRY: (1329, 828, 1410, 872),
+        NoticeButton.DOWNLOAD: (1329, 828, 1410, 872),
     },
     NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1106, 828, 1255, 872)},
 }

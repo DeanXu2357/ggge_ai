@@ -19,6 +19,7 @@ READ = {
         (CENTER, "return_to_title"),
         (CODE, "300"),
     ],
+    "download_check": [FRAME, (TITLE, "download"), (LEFT, "cancel"), (RIGHT, "download")],
 }
 # Windows with the same shape and the same places of the buttons, but with other titles.
 SAME_SHAPE = {
@@ -46,6 +47,13 @@ def test_reads_the_parts_that_the_title_gives(screen: str) -> None:
 @pytest.mark.parametrize("screen", sorted(SAME_SHAPE))
 def test_gives_no_buttons_for_a_window_with_another_title(screen: str) -> None:
     assert _read(_image(screen)) == [FRAME]
+
+
+def test_reads_the_text_of_the_button_and_not_only_the_title() -> None:
+    image = _image("retry_battle_check").copy()
+    image[826:874, 1200:1540] = _image("download_check")[826:874, 1200:1540]
+
+    assert _read(image) == [FRAME, (TITLE, "retry"), (LEFT, "cancel"), (RIGHT, "download")]
 
 
 def test_gives_a_button_without_content_when_its_text_is_unknown() -> None:
