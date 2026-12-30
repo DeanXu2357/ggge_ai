@@ -11,19 +11,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-import cv2
 import numpy as np
 
 from ggge_ai_2.interpreter.elements.region import template
 from ggge_ai_2.interpreter.elements.shape import SHAPE_DIRECTIONS, direction_edges, edge_near
-from ggge_ai_2.interpreter.elements.weapon_info import SHIFT, search
+from ggge_ai_2.interpreter.elements.text import read_text
+from ggge_ai_2.interpreter.elements.weapon_info import SHIFT
 from ggge_ai_2.screenmodel.contract import Rect
 
 FRAME_SCORE = 0.8
 # The title of another window of this shape gives up to 0.78 (rec20261014-126).
 TITLE_SCORE = 0.9
 BUTTON_SCORE = 0.8
-TEXT_SCORE = 0.8
 
 
 class NoticeTitle(StrEnum):
@@ -75,17 +74,17 @@ BUTTON_BOXES: Mapping[NoticePlace, Rect] = {
 }
 LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
     NoticePlace.LEFT: {
-        NoticeButton.CANCEL: (951, 828, 1034, 872),
-        NoticeButton.LEAVE: (951, 828, 1034, 872),
+        NoticeButton.CANCEL: (956, 831, 1028, 869),
+        NoticeButton.LEAVE: (957, 831, 1028, 869),
     },
     NoticePlace.RIGHT: {
-        NoticeButton.RETRY: (1329, 828, 1410, 872),
-        NoticeButton.DOWNLOAD: (1329, 828, 1410, 872),
-        NoticeButton.SORTIE_AGAIN: (1295, 828, 1442, 872),
+        NoticeButton.RETRY: (1333, 831, 1405, 869),
+        NoticeButton.DOWNLOAD: (1333, 831, 1405, 870),
+        NoticeButton.SORTIE_AGAIN: (1300, 831, 1438, 870),
     },
-    NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1106, 828, 1255, 872)},
+    NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1112, 831, 1250, 869)},
 }
-ERROR_CODE_BOXES: Mapping[ErrorCode, Rect] = {ErrorCode.SESSION: (1061, 407, 1300, 446)}
+ERROR_CODE_BOXES: Mapping[ErrorCode, Rect] = {ErrorCode.SESSION: (1062, 408, 1299, 445)}
 
 
 @dataclass(frozen=True)
@@ -134,29 +133,9 @@ def notice_button(image: np.ndarray, place: NoticePlace) -> Outline:
 
 def notice_label(image: np.ndarray, place: NoticePlace) -> NoticeButton | None:
     """Return the button that the text at this place names, or None for an unknown text."""
-    text, score, _ = _text(image, LABEL_BOXES[place], "notice_label")
-    return text if score >= TEXT_SCORE else None
+    return read_text(image, LABEL_BOXES[place], "notice_label")
 
 
 def notice_error_code(image: np.ndarray) -> tuple[ErrorCode, Rect] | None:
-    code, score, box = _text(image, ERROR_CODE_BOXES, "notice_error_code")
-    return (code, box) if score >= TEXT_SCORE else None
-
-
-def _text[T: StrEnum](
-    image: np.ndarray, boxes: Mapping[T, Rect], prefix: str
-) -> tuple[T, float, Rect]:
-    """Return the text that fits best, its score and its box."""
-
-    def fit(text: T) -> tuple[T, float, Rect]:
-        left, top, right, bottom = boxes[text]
-        x0, y0, x1, y1 = search(boxes[text])
-        # The blue of a button and its white label have almost the same HSV value, so the
-        # match reads the gray image and not the value channel.
-        gray = cv2.cvtColor(image[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
-        found = cv2.matchTemplate(gray, template(f"{prefix}_{text.value}"), cv2.TM_CCOEFF_NORMED)
-        _, score, _, (dx, dy) = cv2.minMaxLoc(found)
-        x, y = x0 + dx, y0 + dy
-        return text, float(score), (x, y, x + right - left, y + bottom - top)
-
-    return max((fit(text) for text in boxes), key=lambda found: found[1])
+    code = read_text(image, ERROR_CODE_BOXES, "notice_error_code")
+    return None if code is None else (code, ERROR_CODE_BOXES[code])

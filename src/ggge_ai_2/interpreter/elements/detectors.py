@@ -59,11 +59,9 @@ from ggge_ai_2.interpreter.elements.session import (
     DOWNLOAD_NOTE_BOX,
     GAME_TITLE_DATA_SYNC_BOX,
     GAME_TITLE_MENU_BOX,
-    SESSION_SCORE,
-    has_download_label,
-    has_download_note,
 )
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
+from ggge_ai_2.interpreter.elements.text import has_text
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
 from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, turn_box_shift
 from ggge_ai_2.interpreter.elements.unit_detail import (
@@ -328,8 +326,8 @@ def _unit_detail_bottom(image: np.ndarray) -> str | None:
     return None if bottom is UnitDetailBottom.ABSENT else bottom.value
 
 
-def _session_text(element: ModelElement, name: str, box: Rect) -> TemplateDetector:
-    return TemplateDetector(element, name, search(box), SESSION_SCORE, element_box(box))
+def _text(element: ModelElement, name: str, box: Rect) -> ShapeDetector:
+    return ShapeDetector(element, _region(box), lambda image: has_text(image, box, name))
 
 
 def _region(box: Rect) -> Region:
@@ -454,19 +452,15 @@ DETECTORS: tuple[ElementDetector, ...] = (
         element_box(MECH_PROPERTY_TITLE_BOX),
     ),
     NoticeDetector(),
-    _session_text(ModelElement.BATTLE_MENU_TITLE, "battle_menu_title", BATTLE_MENU_TITLE_BOX),
-    _session_text(
-        ModelElement.BATTLE_MENU_GIVE_UP_BUTTON, "battle_menu_give_up", BATTLE_MENU_GIVE_UP_BOX
-    ),
-    _session_text(
-        ModelElement.BATTLE_MENU_RETRY_BUTTON, "battle_menu_retry", BATTLE_MENU_RETRY_BOX
-    ),
-    _session_text(ModelElement.GAME_TITLE_MENU_BUTTON, "game_title_menu", GAME_TITLE_MENU_BOX),
-    _session_text(
+    _text(ModelElement.BATTLE_MENU_TITLE, "battle_menu_title", BATTLE_MENU_TITLE_BOX),
+    _text(ModelElement.BATTLE_MENU_GIVE_UP_BUTTON, "battle_menu_give_up", BATTLE_MENU_GIVE_UP_BOX),
+    _text(ModelElement.BATTLE_MENU_RETRY_BUTTON, "battle_menu_retry", BATTLE_MENU_RETRY_BOX),
+    _text(ModelElement.GAME_TITLE_MENU_BUTTON, "game_title_menu", GAME_TITLE_MENU_BOX),
+    _text(
         ModelElement.GAME_TITLE_DATA_SYNC_BUTTON,
         "game_title_data_sync",
         GAME_TITLE_DATA_SYNC_BOX,
     ),
-    ShapeDetector(ModelElement.DOWNLOAD_LABEL, _region(DOWNLOAD_LABEL_BOX), has_download_label),
-    ShapeDetector(ModelElement.DOWNLOAD_NOTE, _region(DOWNLOAD_NOTE_BOX), has_download_note),
+    _text(ModelElement.DOWNLOAD_LABEL, "download_label", DOWNLOAD_LABEL_BOX),
+    _text(ModelElement.DOWNLOAD_NOTE, "download_note", DOWNLOAD_NOTE_BOX),
 )
