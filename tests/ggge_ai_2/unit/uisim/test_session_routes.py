@@ -63,6 +63,19 @@ def test_leaving_the_interrupted_battle_goes_to_the_hall() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("start", "button"),
+    [
+        (UiScreen.DAY_CHANGE_NOTIFY, "day_change_notify__go_home"),
+        (UiScreen.LOGIN_PAGE, "login_page__next"),
+        (UiScreen.EVENT_LOGIN_PAGE, "event_login_page__next"),
+        (UiScreen.GAME_NEWS_ALL, "game_news_all__close"),
+    ],
+)
+def test_each_page_of_a_new_day_leads_to_the_hall(start: UiScreen, button: str) -> None:
+    assert _names(start, UiScreen.HALL_PAGE) == [button]
+
+
 def test_the_hall_leads_to_the_sortie_preparation() -> None:
     assert _names(UiScreen.HALL_PAGE, UiScreen.SORTIE_PREP) == [
         "hall_page__nav_stage",

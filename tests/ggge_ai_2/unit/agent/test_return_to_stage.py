@@ -8,8 +8,14 @@ from pathlib import Path
 import pytest
 
 from ggge_ai_2.agent.contract import UnreachableGoal
-from ggge_ai_2.agent.return_to_stage_plan import LEAVE_BUTTONS, RETURN_BUTTONS
-from ggge_ai_2.agent.stage_plan_controller import MAX_RETURNS, StageEntry, StagePlan
+from ggge_ai_2.agent.return_to_stage_plan import LEAVE_BUTTONS, RETURN_BUTTONS, ReturnToStagePlan
+from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.stage_plan_controller import (
+    MAX_RETURNS,
+    StageEntry,
+    StagePlan,
+    StagePlanController,
+)
 from ggge_ai_2.belief.contract import Belief
 from ggge_ai_2.screenmodel.scroll_order import Difficulty, Series, Stage
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen
@@ -73,6 +79,66 @@ def test_a_survey_that_sees_the_hall_returns_to_the_same_stage():
     assert surveying.survey is not None
     assert again.survey.planner is not surveying.survey.planner
     assert again.returns == 1
+
+
+NEW_DAY = [
+    UiScreen.DAY_CHANGE_NOTIFY,
+    UiScreen.LOGIN_PAGE,
+    UiScreen.EVENT_LOGIN_PAGE,
+    UiScreen.GAME_NEWS_ALL,
+]
+
+
+@pytest.mark.parametrize("screen", NEW_DAY)
+@pytest.mark.parametrize("surveying", [True, False], ids=["survey", "battle"])
+def test_a_new_day_leads_back_to_the_same_stage(screen: UiScreen, surveying: bool):
+    game = StageLists(screen=screen)
+    before = CONTROLLER.think(
+        StageLists(screen=PREVIEW, auto=UiAutoMode.MANUAL).sense(),
+        [stage_plan(StageEntry.PASSED, SETUP, surveying)],
+    )
+    assert before is not None
+
+    plan, _ = run(game, before)
+
+    assert game.series is Series.GUNDAM
+    assert game.selected == Stage(Difficulty.HARD, 1)
+    assert game.log.count("sortie") == 1
+    assert plan.returns == 1
+
+
+def test_a_day_that_changes_at_the_end_of_the_survey_leads_back_to_the_stage(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    done = stage_plan(StageEntry.PASSED, SETUP, surveying=True)
+    monkeypatch.setattr(MapSyncPlan, "finished", lambda _: True)
+    monkeypatch.setattr(StagePlanController, "_surveyed", lambda *_: None)
+    monkeypatch.setattr(StagePlanController, "_settle", lambda *_: None)
+
+    plan = CONTROLLER.think(StageLists(screen=UiScreen.DAY_CHANGE_NOTIFY).sense(), [done])
+
+    assert plan is not None and plan.to_stage is not None
+
+
+def test_a_new_day_passes_each_page_on_the_way_to_the_hall():
+    game = StageLists(screen=UiScreen.DAY_CHANGE_NOTIFY)
+
+    run(game, stage_plan(StageEntry.PASSED, SETUP, surveying=True))
+
+    assert game.log[:5] == ["go_home", "next", "next", "close", "nav_stage"]
+
+
+def test_a_battle_without_a_place_in_the_lists_does_not_enter_another_stage():
+    own = controller(replace(SETUP, stage="event-1"))
+    battle = own.think(
+        StageLists(screen=PREVIEW, auto=UiAutoMode.MANUAL).sense(),
+        [stage_plan(StageEntry.PASSED, SETUP)],
+    )
+    assert battle is not None
+    hall = StageLists(screen=UiScreen.HALL_PAGE).sense()
+
+    assert not battle.still_valid(hall)
+    assert own.think(hall, [battle]) is None
 
 
 def test_a_battle_that_the_game_offers_to_resume_is_resumed():
@@ -152,13 +218,25 @@ def test_a_menu_of_the_battle_keeps_the_survey(screen: UiScreen):
     assert plan.still_valid(StageLists(screen=screen).sense())
 
 
-def test_the_plan_never_presses_the_sortie_a_second_time():
+@pytest.mark.parametrize("fresh", [True, False], ids=["start", "return"])
+def test_a_day_that_changes_at_the_sortie_leads_to_a_second_sortie(fresh: bool):
+    game = StageLists(screen=UiScreen.HALL_PAGE, new_day_at_sortie=True)
+    plan = start(game) if fresh else stage_plan(StageEntry.PASSED, SETUP, surveying=True)
+
+    run(game, plan)
+
+    assert game.log.count("sortie") == 2
+    assert game.series is Series.GUNDAM
+    assert game.selected == Stage(Difficulty.HARD, 1)
+
+
+def test_a_sortie_that_never_starts_stops_the_run():
     game = StageLists(screen=UiScreen.HALL_PAGE, dead_sortie=True)
 
     with pytest.raises(UnreachableGoal):
         run(game, stage_plan(StageEntry.PASSED, SETUP, surveying=True))
 
-    assert game.log.count("sortie") == 1
+    assert game.log.count("sortie") == ReturnToStagePlan.MAX_SORTIES
 
 
 @pytest.mark.parametrize(

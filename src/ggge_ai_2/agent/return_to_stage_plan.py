@@ -36,6 +36,10 @@ RETURN_BUTTONS = frozenset(
         "game_title__start",
         DOWNLOAD,
         "ad_window__close",
+        "day_change_notify__go_home",
+        "login_page__next",
+        "event_login_page__next",
+        "game_news_all__close",
         "unit_vacancy_check__cancel",
         "hall_page__nav_stage",
         "stage_chosen__main_stage",
@@ -72,12 +76,17 @@ class ReturnToStagePlan:
     # The screens that open after the start of the stage.
     ARRIVED: ClassVar[frozenset[UiScreen]] = frozenset({PREVIEW, UiScreen.PLAYER_PHASE_OVERVIEW})
 
+    # The game takes AP only for a stage that is completed (user ruling, 2026-12-30), so another
+    # sortie costs nothing. The limit stops a run whose sortie never starts.
+    MAX_SORTIES: ClassVar[int] = 3
+
     planner: FindStagePlanner
     uisim: UiSim
     search: UiSearch
     screen: tuple[int, int]
     fresh: bool = False
     _started: bool = field(default=False, init=False)
+    _sorties: int = field(default=0, init=False)
     _sortie_deadline: float | None = field(default=None, init=False)
     _pressed: tuple[UiScreen, str] | None = field(default=None, init=False)
     _wait_until: float = field(default=0.0, init=False)
@@ -122,10 +131,9 @@ class ReturnToStagePlan:
     def _sortie(self, belief: Belief) -> Step:
         still = belief.current_still
         assert still is not None and belief.ui is not None
-        if self._sortie_deadline is not None:
-            # Each sortie uses AP, so the plan never presses the button a second time.
-            if still.since <= self._sortie_deadline:
-                return WAIT
+        if self._sortie_deadline is not None and still.since <= self._sortie_deadline:
+            return WAIT
+        if self._sorties >= self.MAX_SORTIES:
             log.error("the sortie did not start")
             raise UnreachableGoal(belief, PREVIEW)
         operation = next(
@@ -134,6 +142,7 @@ class ReturnToStagePlan:
             if operation.name == UiOperation.SORTIE_PREP_SORTIE
         )
         self._sortie_deadline = still.until + operation.deadline
+        self._sorties += 1
         self._started = True
         return self._operation_step(operation, belief)
 
@@ -144,7 +153,8 @@ class ReturnToStagePlan:
             for operation in self.uisim.successors(belief.ui, history):
                 if operation.name in (SORTIE_WITH_VACANCY, DOWNLOAD):
                     return operation
-            raise UnreachableGoal(belief, PREVIEW)
+            log.warning("the sortie was interrupted", extra={"screen": belief.ui.screen.value})
+            self._sortie_deadline = None
         paths = [
             path
             for goal in self._goals()
