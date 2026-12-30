@@ -5,7 +5,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ggge_ai_2.agent.runmeta import RunMeta, script_version
+from ggge_ai_2.agent.runmeta import RunMeta, llm_config, script_version
 from ggge_ai_2.device.status import ServiceInfo
 
 TAIPEI = timezone(timedelta(hours=8))
@@ -31,6 +31,7 @@ META = RunMeta(
     serial="R5CRC37JBYJ",
     service=SERVICE,
     environment={"script": {"revision": "b59f811a"}, "device_service": {"game": {}}},
+    llm_config={"path": "my-llm.yaml", "content": {"text_reader_workers": 2}},
 )
 
 
@@ -65,6 +66,20 @@ def test_a_started_run_has_no_end(tmp_path: Path) -> None:
             "max_size": 0,
         },
         "environment": {"script": {"revision": "b59f811a"}, "device_service": {"game": {}}},
+        "llm_config": {"path": "my-llm.yaml", "content": {"text_reader_workers": 2}},
+    }
+
+
+def test_the_run_keeps_the_llm_config_when_the_file_changes(tmp_path: Path) -> None:
+    path = tmp_path / "my-llm.yaml"
+    path.write_text("use:\n  text_reader: [a, b]\ntext_reader_workers: 2\n", encoding="utf-8")
+
+    used = llm_config(path)
+    path.unlink()
+
+    assert used == {
+        "path": str(path),
+        "content": {"use": {"text_reader": ["a", "b"]}, "text_reader_workers": 2},
     }
 
 

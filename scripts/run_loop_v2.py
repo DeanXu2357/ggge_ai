@@ -55,7 +55,7 @@ from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.retention import prune_frames
 from ggge_ai_2.agent.runlog import RunLog
-from ggge_ai_2.agent.runmeta import RunMeta, script_version
+from ggge_ai_2.agent.runmeta import RunMeta, llm_config, script_version
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
@@ -254,6 +254,7 @@ def main() -> int:
     interpreter_llm = load_llm(args.llm_config, LlmCaller.INTERPRETER)
     text_llm = load_llm(args.llm_config, LlmCaller.TEXT_READER)
     text_workers = load_workers(args.llm_config)
+    used_llm_config = llm_config(args.llm_config)
     try:
         interpreter_llm.check()
         text_llm.check()
@@ -313,6 +314,7 @@ def main() -> int:
         serial=args.serial,
         service=service,
         environment=environment,
+        llm_config=used_llm_config,
     )
     meta.write(run_dir)
     exit_code: int | None = None

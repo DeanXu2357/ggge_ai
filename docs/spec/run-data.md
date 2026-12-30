@@ -31,6 +31,7 @@ process stops before the second write, for example on `SIGKILL`,
 | `serial` | string | The value of `--serial`. |
 | `service` | object or null | The device service. `null` when `device` is `adb`. |
 | `environment` | object | The versions and the parameters around the run. |
+| `llm_config` | object | The LLM config that the run used. A run from before this field does not have it. |
 
 The run reads the `service` object with `GetStatus` before it opens the
 control session:
@@ -55,6 +56,16 @@ The `environment` object has two fields:
 An enum value is its name in the contract, for example
 `PLATFORM_KIND_PHONE`. A 64-bit number, such as `version_code`, is a string,
 as in the JSON form of protobuf.
+
+The `llm_config` object has two fields:
+
+| Field | Type | Value |
+|---|---|---|
+| `path` | string | The value of `--llm-config`. |
+| `content` | object | The whole content of the file at the start of the run, for example `use`, `models` and `text_reader_workers`. |
+
+The API key is not in this file, because the client reads it from the
+environment. Do not put a password in a `base_url`.
 
 The second record of `run.log`, `environment`, has the same two fields. When
 the service does not answer `GetEnvironment`, the run does not start.
