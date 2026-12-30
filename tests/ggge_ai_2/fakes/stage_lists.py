@@ -37,6 +37,8 @@ class StageLists:
     fling: int = 0
     dead_taps: bool = False
     dead_sortie: bool = False
+    # The day changes when the player presses the sortie for the first time.
+    new_day_at_sortie: bool = False
     # The game downloads the data of the stage after the sortie, and then starts the stage.
     download_first: bool = False
     # The game asks first when the formation has an empty place.
@@ -138,6 +140,10 @@ class StageLists:
                 self.selected = Stage.parse(hit)
             return
         if name == "sortie" and self.dead_sortie:
+            return
+        if name == "sortie" and self.new_day_at_sortie:
+            self.new_day_at_sortie = False
+            self._open(UiScreen.DAY_CHANGE_NOTIFY)
             return
         if step.name == "sortie_prep__sortie" and self.vacancy:
             self._open(UiScreen.UNIT_VACANCY_CHECK)

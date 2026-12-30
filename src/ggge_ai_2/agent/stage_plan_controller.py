@@ -56,7 +56,7 @@ GREEDY_BUTTONS: Mapping[UiScreen, str] = {
     UiScreen.BATTLE_MAIN_SETTING: "battle_main_setting__close",
 }
 FALLBACK_WEAPON_BUTTON = "select_weapon_in_battle__wait"
-# Each return can start the stage again, which uses AP (user ruling, 2026-12-30).
+# The limit stops a run that leaves its stage again and again (user ruling, 2026-12-30).
 MAX_RETURNS = 2
 
 
@@ -73,6 +73,28 @@ ENTRY_HOLDS: Mapping[StageEntry, frozenset[UiScreen]] = {
     StageEntry.SURVEY_CHECK: frozenset({UiScreen.PLAYER_PHASE_OVERVIEW}),
     StageEntry.PASSED: frozenset(),
 }
+
+
+# A route from these screens to the end of a battle goes through any series and any stage, so the
+# run could play another stage.
+OUTSIDE_STAGE = frozenset(
+    {
+        UiScreen.DAY_CHANGE_NOTIFY,
+        UiScreen.LOGIN_PAGE,
+        UiScreen.EVENT_LOGIN_PAGE,
+        UiScreen.GAME_NEWS_ALL,
+        UiScreen.AD_WINDOW,
+        UiScreen.ERROR_300_NOTIFY,
+        UiScreen.GAME_TITLE,
+        UiScreen.DOWNLOAD_CHECK,
+        UiScreen.DOWNLOAD_PROGRESS,
+        UiScreen.RESUME_BATTLE_CHECK,
+        UiScreen.HALL_PAGE,
+        UiScreen.STAGE_CHOSEN,
+        UiScreen.SERIES_LIST,
+        UiScreen.SERIES_STAGE_INFO,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -111,6 +133,8 @@ class StagePlan:
     survey: MapSyncPlan | None = None
     to_stage: ReturnToStagePlan | None = None
     returns: int = 0
+    # The run belongs to one stage, so the plan must not enter another one.
+    one_stage: bool = False
 
     def still_valid(self, belief: Belief) -> bool:
         if self._generic(belief) is not None:
@@ -122,6 +146,8 @@ class StagePlan:
         if self.to_stage is not None:
             return self.to_stage.still_valid(belief)
         if belief.ui is None or belief.ui.screen in ENTRY_HOLDS[self.entry]:
+            return False
+        if self.one_stage and belief.ui.screen in OUTSIDE_STAGE:
             return False
         return self._operation(belief) is not None
 
@@ -229,8 +255,11 @@ class StagePlanController:
             entry=entry,
             survey=survey,
             returns=0 if previous is None else previous.returns,
+            one_stage=self.stage_survey is not None,
         )
-        return plan if plan.still_valid(belief) else None
+        if plan.still_valid(belief):
+            return plan
+        return self._return_to_stage(plan, belief) if _left_stage(plan, belief) else None
 
     def _start(self, belief: Belief) -> StagePlan | None:
         """Return the plan that enters the stage of the run from any screen, or None when the run
@@ -269,9 +298,9 @@ class StagePlanController:
         details = {"stage": stage, "screen": belief.ui.screen.value, "returns": previous.returns}
         target = StageTarget.parse(stage)
         if target is None or previous.returns >= MAX_RETURNS:
-            log.error("the survey left the stage and cannot return", extra=details)
+            log.error("the run left the stage and cannot return", extra=details)
             return None
-        log.warning("the survey left the stage", extra=details)
+        log.warning("the run left the stage", extra=details)
         plan = replace(previous, returns=previous.returns + 1)
         return self._entering(plan, target, fresh=False)
 
@@ -395,5 +424,9 @@ class StagePlanController:
 
 
 def _left_stage(plan: StagePlan, belief: Belief) -> bool:
+    if plan.to_stage is not None:
+        return False
     survey = plan.survey
-    return survey is not None and not survey.finished() and not survey.still_valid(belief)
+    if survey is None:
+        return plan.one_stage and belief.ui is not None and belief.ui.screen in OUTSIDE_STAGE
+    return not survey.finished() and not survey.still_valid(belief)

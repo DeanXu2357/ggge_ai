@@ -1774,7 +1774,8 @@
           "name": "day_change_notify__go_home",
           "zh": "前往主畫面",
           "description": "視窗底部的「前往主畫面」",
-          "to": [],
+          "to": ["login_page", "event_login_page", "game_news_all", "hall_page"],
+          "rect": [0.428, 0.733, 0.58, 0.839],
           "deadline": 15.0
         }
       ]
@@ -2073,7 +2074,8 @@
           "name": "game_news_all__close",
           "zh": "關閉",
           "description": "「關閉」",
-          "to": [],
+          "to": ["hall_page", "login_page", "event_login_page"],
+          "rect": [0.428, 0.867, 0.58, 0.972],
           "deadline": 15.0
         }
       ]
@@ -3725,6 +3727,14 @@
           "description": "右上「略過」",
           "to": [],
           "deadline": 15.0
+        },
+        {
+          "name": "event_login_page__next",
+          "zh": "點擊畫面",
+          "description": "點擊畫面任意位置就會跳過；位置和每日登入獎勵頁的「TAP TO NEXT」相同，認錯頁面時也有效",
+          "to": ["game_news_all", "login_page", "hall_page"],
+          "rect": [0.43, 0.93, 0.58, 0.972],
+          "deadline": 5.0
         }
       ]
     },
@@ -3741,6 +3751,14 @@
           "description": "右上「略過」",
           "to": [],
           "deadline": 15.0
+        },
+        {
+          "name": "login_page__next",
+          "zh": "TAP TO NEXT",
+          "description": "底部「- TAP TO NEXT -」",
+          "to": ["event_login_page", "game_news_all", "hall_page"],
+          "rect": [0.43, 0.93, 0.58, 0.972],
+          "deadline": 5.0
         }
       ]
     },
