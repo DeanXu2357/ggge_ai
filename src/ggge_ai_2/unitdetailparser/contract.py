@@ -173,6 +173,9 @@ class SkillCard:
     name: TextImage
     description: TextImage
     cut: Cut | None = None
+    # A dark icon with a padlock: the level of the pilot is under the level of the skill.
+    # None when no icon is found.
+    locked: bool | None = None
 
 
 # The '無' that a section shows when it has no card.

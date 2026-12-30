@@ -253,6 +253,8 @@ class SkillCard:
     name: TextCrop
     description: TextCrop
     cut: Cut | None = None
+    # True when the level of the pilot is under the level of the skill.
+    locked: bool | None = None
 
 
 # The '無' that a section shows when it has no card.

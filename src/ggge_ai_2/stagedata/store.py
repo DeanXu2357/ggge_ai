@@ -401,6 +401,7 @@ def _skill_json(skill: StageSkill) -> dict[str, object]:
         "sp": skill.sp,
         "description": _text_json(skill.description),
         "crops": dict(skill.crops),
+        "locked": skill.locked,
     }
 
 
@@ -482,6 +483,7 @@ def _skill(item: dict[str, Any]) -> StageSkill:
         sp=item["sp"],
         description=_text(item["description"]),
         crops=dict(item["crops"]),
+        locked=item.get("locked"),
     )
 
 

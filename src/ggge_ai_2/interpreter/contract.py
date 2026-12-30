@@ -304,6 +304,7 @@ class SeenSkillCard:
     name: SeenText
     description: SeenText
     cut: SeenCut | None = None
+    locked: bool | None = None
 
 
 # The '無' that a section shows when it has no card.

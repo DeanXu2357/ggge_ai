@@ -292,3 +292,36 @@ def test_reads_the_values_when_a_cell_holds_the_column_line() -> None:
         ("1-3", 3200, 24),
     ]
     assert unmatched == []
+
+
+LOCKED_LIST = (
+    Path(__file__).resolve().parents[3] / "fixtures/decoded/skill_list_locked_x430_y210.png"
+)
+
+
+def test_reads_the_lock_of_a_skill_from_its_icon() -> None:
+    crop = cv2.imread(str(LOCKED_LIST))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[210 : 210 + crop.shape[0], 430 : 430 + crop.shape[1]] = crop
+    unmatched: list[str] = []
+
+    skills = [
+        item
+        for item in read_weapon_skill_list(image, unmatched, 2).items
+        if isinstance(item, SkillCard) and item.cut is None
+    ]
+
+    assert [(skill.level, skill.sp, skill.locked) for skill in skills] == [
+        (4, 5, False),
+        (4, None, True),
+    ]
+    assert unmatched == []
+
+
+@pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
+def test_reads_no_lock_on_the_skills_of_the_labeled_frames(case: Case) -> None:
+    listing, _ = _read(case)
+
+    skills = [skill for skill in listing.skills if skill.cut is None]
+    assert {skill.locked for skill in skills} <= {False}
