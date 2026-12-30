@@ -239,6 +239,16 @@
       ]
     },
     {
+      "screen": "unit_vacancy_check",
+      "needs": [
+        {"element": "notice_frame"},
+        {"element": "notice_title", "content": "confirm"},
+        {"element": "notice_message", "content": "unit_vacancy"},
+        {"element": "notice_left_button", "content": "cancel"},
+        {"element": "notice_right_button", "content": "sortie"}
+      ]
+    },
+    {
       "screen": "error_300_notify",
       "needs": [
         {"element": "notice_frame"},

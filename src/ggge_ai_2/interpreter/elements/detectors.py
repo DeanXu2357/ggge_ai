@@ -52,6 +52,7 @@ from ggge_ai_2.interpreter.elements.notice import (
     notice_error_code,
     notice_frame,
     notice_label,
+    notice_message,
     notice_title,
     outline,
 )
@@ -224,6 +225,11 @@ class NoticeDetector:
             if read is not None:
                 code, box = read
                 found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
+        if title is NoticeTitle.CONFIRM:
+            read = notice_message(image)
+            if read is not None:
+                message, box = read
+                found.append(SeenElement(ModelElement.NOTICE_MESSAGE, message.value, box))
         return found
 
 

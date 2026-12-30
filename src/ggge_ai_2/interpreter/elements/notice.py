@@ -31,6 +31,7 @@ class NoticeTitle(StrEnum):
     ERROR = "error"
     DOWNLOAD = "download"
     RESUME_BATTLE = "resume_battle"
+    CONFIRM = "confirm"
 
 
 class NoticePlace(StrEnum):
@@ -45,12 +46,17 @@ class NoticeButton(StrEnum):
     RETRY = "retry"
     GIVE_UP = "give_up"
     DOWNLOAD = "download"
+    SORTIE = "sortie"
     SORTIE_AGAIN = "sortie_again"
     RETURN_TO_TITLE = "return_to_title"
 
 
 class ErrorCode(StrEnum):
     SESSION = "300"
+
+
+class NoticeMessage(StrEnum):
+    UNIT_VACANCY = "unit_vacancy"
 
 
 # The places of the buttons in the window of each title.
@@ -60,6 +66,7 @@ PLACES: Mapping[NoticeTitle, tuple[NoticePlace, ...]] = {
     NoticeTitle.ERROR: (NoticePlace.CENTER,),
     NoticeTitle.DOWNLOAD: (NoticePlace.LEFT, NoticePlace.RIGHT),
     NoticeTitle.RESUME_BATTLE: (NoticePlace.LEFT, NoticePlace.RIGHT),
+    NoticeTitle.CONFIRM: (NoticePlace.LEFT, NoticePlace.RIGHT),
 }
 
 # The boxes, in pixels of the key frames of the run 20261230-131219.
@@ -70,6 +77,7 @@ TITLE_BOXES: Mapping[NoticeTitle, Rect] = {
     NoticeTitle.ERROR: (1137, 215, 1225, 261),
     NoticeTitle.DOWNLOAD: (1137, 215, 1225, 261),
     NoticeTitle.RESUME_BATTLE: (1034, 215, 1327, 261),
+    NoticeTitle.CONFIRM: (1137, 215, 1225, 261),
 }
 BUTTON_BOXES: Mapping[NoticePlace, Rect] = {
     NoticePlace.LEFT: (806, 784, 1176, 916),
@@ -85,11 +93,13 @@ LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
         NoticeButton.RETRY: (1333, 831, 1405, 869),
         NoticeButton.GIVE_UP: (1333, 831, 1405, 869),
         NoticeButton.DOWNLOAD: (1333, 831, 1405, 870),
+        NoticeButton.SORTIE: (1333, 831, 1405, 869),
         NoticeButton.SORTIE_AGAIN: (1300, 831, 1438, 870),
     },
     NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1112, 831, 1250, 869)},
 }
 ERROR_CODE_BOXES: Mapping[ErrorCode, Rect] = {ErrorCode.SESSION: (1062, 408, 1299, 445)}
+MESSAGE_BOXES: Mapping[NoticeMessage, Rect] = {NoticeMessage.UNIT_VACANCY: (1062, 344, 1288, 380)}
 
 
 @dataclass(frozen=True)
@@ -144,3 +154,8 @@ def notice_label(image: np.ndarray, place: NoticePlace) -> NoticeButton | None:
 def notice_error_code(image: np.ndarray) -> tuple[ErrorCode, Rect] | None:
     code = read_text(image, ERROR_CODE_BOXES, "notice_error_code")
     return None if code is None else (code, ERROR_CODE_BOXES[code])
+
+
+def notice_message(image: np.ndarray) -> tuple[NoticeMessage, Rect] | None:
+    message = read_text(image, MESSAGE_BOXES, "notice_message")
+    return None if message is None else (message, MESSAGE_BOXES[message])

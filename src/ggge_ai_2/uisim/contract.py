@@ -80,6 +80,7 @@ class UiScreen(StrEnum):
     HALL_PAGE = "hall_page"
     RETRY_BATTLE_CHECK = "retry_battle_check"
     GIVE_UP_BATTLE_CHECK = "give_up_battle_check"
+    UNIT_VACANCY_CHECK = "unit_vacancy_check"
     ERROR_300_NOTIFY = "error_300_notify"
     DOWNLOAD_CHECK = "download_check"
     AD_WINDOW = "ad_window"
