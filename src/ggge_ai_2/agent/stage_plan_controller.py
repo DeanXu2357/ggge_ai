@@ -18,6 +18,7 @@ from ggge_ai_2.agent.generic_plans import (
     TapToContinuePlan,
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.return_to_stage_plan import ReturnToStagePlan
 from ggge_ai_2.agent.skill_texts import (
     unit_abilities,
     unit_combinations,
@@ -31,6 +32,7 @@ from ggge_ai_2.agent.survey_result import SurveyResult, write_result
 from ggge_ai_2.agent.ui_steps import any_operation, operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
+from ggge_ai_2.planner.find_stage import FindStagePlanner, StageTarget
 from ggge_ai_2.planner.map_sync import MapSyncFactory, MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
@@ -54,6 +56,8 @@ GREEDY_BUTTONS: Mapping[UiScreen, str] = {
     UiScreen.BATTLE_MAIN_SETTING: "battle_main_setting__close",
 }
 FALLBACK_WEAPON_BUTTON = "select_weapon_in_battle__wait"
+# Each return can start the stage again, which uses AP (user ruling, 2026-12-30).
+MAX_RETURNS = 2
 
 
 class StageEntry(StrEnum):
@@ -105,6 +109,8 @@ class StagePlan:
     passing_wait: PassingWaitPlan = PassingWaitPlan()
     entry: StageEntry = StageEntry.PASSED
     survey: MapSyncPlan | None = None
+    to_stage: ReturnToStagePlan | None = None
+    returns: int = 0
 
     def still_valid(self, belief: Belief) -> bool:
         if self._generic(belief) is not None:
@@ -113,6 +119,8 @@ class StagePlan:
             return False
         if self.survey is not None:
             return self.survey.still_valid(belief)
+        if self.to_stage is not None:
+            return self.to_stage.still_valid(belief)
         if belief.ui is None or belief.ui.screen in ENTRY_HOLDS[self.entry]:
             return False
         return self._operation(belief) is not None
@@ -123,6 +131,8 @@ class StagePlan:
             return generic.next(belief)
         if self.survey is not None:
             return self.survey.next(belief)
+        if self.to_stage is not None:
+            return self.to_stage.next(belief)
         operation = self._operation(belief)
         assert operation is not None, "the main loop takes a step only from a valid plan"
         return operation_step(operation, belief, self.uisim, self.screen)
@@ -177,6 +187,18 @@ class StagePlanController:
 
     def think(self, belief: Belief, history: Sequence[object]) -> StagePlan | None:
         previous = history[-1] if history and isinstance(history[-1], StagePlan) else None
+        if previous is not None and _left_stage(previous, belief):
+            return self._return_to_stage(previous, belief)
+        if previous is not None and previous.to_stage is not None:
+            if not previous.to_stage.arrived(belief):
+                return previous
+            # The units and AUTO can differ from the last visit, so nothing of it stays valid.
+            previous = replace(
+                previous,
+                auto_off=AutoOffPlan(self.uisim, self.screen),
+                entry=StageEntry.AUTO_CHECK,
+                to_stage=None,
+            )
         if previous is None:
             auto_off = AutoOffPlan(self.uisim, self.screen)
         else:
@@ -204,8 +226,28 @@ class StagePlanController:
             fallback,
             entry=entry,
             survey=survey,
+            returns=0 if previous is None else previous.returns,
         )
         return plan if plan.still_valid(belief) else None
+
+    def _return_to_stage(self, previous: StagePlan, belief: Belief) -> StagePlan | None:
+        assert self.stage_survey is not None and belief.ui is not None
+        stage = self.stage_survey.stage
+        details = {"stage": stage, "screen": belief.ui.screen.value, "returns": previous.returns}
+        target = StageTarget.parse(stage)
+        if target is None or previous.returns >= MAX_RETURNS:
+            log.error("the survey left the stage and cannot return", extra=details)
+            return None
+        log.warning("the survey left the stage", extra=details)
+        return replace(
+            previous,
+            auto_off=AutoOffPlan(self.uisim, self.screen),
+            survey=None,
+            to_stage=ReturnToStagePlan(
+                FindStagePlanner(target, self.uisim), self.uisim, self.search, self.screen
+            ),
+            returns=previous.returns + 1,
+        )
 
     def review(self, plan: StagePlan, belief: Belief) -> object:
         return replace(plan, auto_off=copy.copy(plan.auto_off))
@@ -324,3 +366,8 @@ class StagePlanController:
             return
         setup.store.save(result.stage)
         log.info("stage data saved", extra={"stage": setup.stage, "run_id": setup.run_id})
+
+
+def _left_stage(plan: StagePlan, belief: Belief) -> bool:
+    survey = plan.survey
+    return survey is not None and not survey.finished() and not survey.still_valid(belief)

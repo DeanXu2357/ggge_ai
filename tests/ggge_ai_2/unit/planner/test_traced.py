@@ -43,6 +43,9 @@ class FakeSync:
     done: bool = False
     phase: MapSyncPhase = MapSyncPhase.EXPLORE
 
+    def can_continue(self, belief: Belief) -> bool:
+        return True
+
     def finished(self) -> bool:
         return self.done
 
