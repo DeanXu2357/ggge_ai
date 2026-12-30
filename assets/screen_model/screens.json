@@ -212,6 +212,13 @@
         {"element": "battle_menu_retry_button"},
         {"element": "unit_detail_close_button"}
       ]
+    },
+    {
+      "screen": "game_title",
+      "needs": [
+        {"element": "game_title_menu_button"},
+        {"element": "game_title_data_sync_button"}
+      ]
     }
   ]
 }

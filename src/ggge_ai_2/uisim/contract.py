@@ -76,6 +76,7 @@ class UiScreen(StrEnum):
     WEAPON_INFO = "weapon_info"
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
     MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
+    GAME_TITLE = "game_title"
 
 
 class UiAutoMode(StrEnum):

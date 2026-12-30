@@ -42,6 +42,8 @@ from ggge_ai_2.interpreter.elements.session import (
     BATTLE_MENU_GIVE_UP_BOX,
     BATTLE_MENU_RETRY_BOX,
     BATTLE_MENU_TITLE_BOX,
+    GAME_TITLE_DATA_SYNC_BOX,
+    GAME_TITLE_MENU_BOX,
     SESSION_SCORE,
 )
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
@@ -401,5 +403,11 @@ DETECTORS: tuple[ElementDetector, ...] = (
     ),
     _session_text(
         ModelElement.BATTLE_MENU_RETRY_BUTTON, "battle_menu_retry", BATTLE_MENU_RETRY_BOX
+    ),
+    _session_text(ModelElement.GAME_TITLE_MENU_BUTTON, "game_title_menu", GAME_TITLE_MENU_BOX),
+    _session_text(
+        ModelElement.GAME_TITLE_DATA_SYNC_BUTTON,
+        "game_title_data_sync",
+        GAME_TITLE_DATA_SYNC_BOX,
     ),
 )
