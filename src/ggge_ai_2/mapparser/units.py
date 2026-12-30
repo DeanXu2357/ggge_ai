@@ -100,6 +100,10 @@ CIRCLE_ON = 0.5
 RED_GLOW_HUES = ((0, 10), (165, 179))
 RED_GLOW_SATURATION = 25
 RED_GLOW_VALUE = 240
+# On dark ground the translucent circle is darker than RED_GLOW_VALUE. There its saturation
+# is 98 to 140, and the tint of the move range has 245 (run 20261224-015614).
+DIM_GLOW_SATURATION = (80, 160)
+DIM_GLOW_VALUE = 170
 # The circle is dashed and the sprite hides part of it, so a circle is fitted to the glow
 # around each cell. Bounds in cells, from 24 frames with a selected enemy of one cell and
 # 3556 other cells (ruled frames and run 20261115-213514): the circle of a selected enemy
@@ -112,6 +116,10 @@ RED_RING_CENTER_OFF = 0.1
 RED_RING_RADIUS = (0.615, 0.65)
 RED_RING_SECTOR = 30
 RED_RING_SECTORS = 5
+# The dim glow also lets in the tint of the move range on bright ground. The share of the glow
+# in the window that lies on the circle is 0.41 to 0.46 for a lock and at most 0.25 for a tint
+# (runs 20261224-015614 and verify-uc-hard-2-20261201-101654).
+DIM_RING_SHARE = 0.33
 # The sprite of a wide unit can hide most of the red circle (map20261112-1, -4). The move
 # range of the selected enemy lies around its cell, so a weaker circle counts in a cell
 # near the center of the range. The value lies between the best circle share of a
@@ -341,11 +349,20 @@ def _enemy_selected(view: TopView, cells: frozenset[ViewCell]) -> _Footprint | N
         )
         >= 2
     )
-    return _red_circle(view, glow, near, RED_CIRCLE_AT_CENTER)
+    hidden = _red_circle(view, glow, near, RED_CIRCLE_AT_CENTER)
+    if hidden is not None:
+        return hidden
+    dim = (
+        red
+        & (saturation >= DIM_GLOW_SATURATION[0])
+        & (saturation <= DIM_GLOW_SATURATION[1])
+        & (value >= DIM_GLOW_VALUE)
+    )
+    return _fitted_red_circle(view, (glow | dim) & view.visible, cells - tinted, DIM_RING_SHARE)
 
 
 def _fitted_red_circle(
-    view: TopView, glow: np.ndarray, cells: frozenset[ViewCell]
+    view: TopView, glow: np.ndarray, cells: frozenset[ViewCell], least_share: float = 0.0
 ) -> _Footprint | None:
     """Return the one-cell footprint whose surrounding glow fits the red circle, or None."""
     inner, outer = (bound * CELL for bound in RED_RING_WINDOW)
@@ -368,10 +385,11 @@ def _fitted_red_circle(
         circle = _fit_circle(xs[keep], ys[keep])
         if circle is None:
             continue
-        center_x, center_y, radius, sectors = circle
+        center_x, center_y, radius, sectors, share = circle
         if (
             math.hypot(center_x, center_y) > RED_RING_CENTER_OFF * CELL
             or not RED_RING_RADIUS[0] * CELL <= radius <= RED_RING_RADIUS[1] * CELL
+            or share < least_share
         ):
             continue
         left_sectors = sum(1 for sector in sectors if 90 <= sector * RED_RING_SECTOR < 270)
@@ -383,10 +401,10 @@ def _fitted_red_circle(
 
 def _fit_circle(
     xs: np.ndarray, ys: np.ndarray
-) -> tuple[float, float, float, frozenset[int]] | None:
-    """Return the center, the radius and the sectors with inliers of the circle through the
-    points, or None for too few points. The second fit uses only the points within
-    RED_RING_INLIER pixels of the first circle."""
+) -> tuple[float, float, float, frozenset[int], float] | None:
+    """Return the center, the radius, the sectors with inliers and the share of inliers of
+    the circle through the points, or None for too few points. The second fit uses only the
+    points within RED_RING_INLIER pixels of the first circle."""
     xs, ys = xs.astype(np.float64), ys.astype(np.float64)
     if len(xs) < 20:
         return None
@@ -397,7 +415,8 @@ def _fit_circle(
     center_x, center_y, radius = _least_squares_circle(xs[near], ys[near])
     near = np.abs(np.hypot(xs - center_x, ys - center_y) - radius) <= RED_RING_INLIER
     angles = np.degrees(np.arctan2(ys[near] - center_y, xs[near] - center_x)) % 360
-    return center_x, center_y, radius, frozenset((angles // RED_RING_SECTOR).astype(int).tolist())
+    sectors = frozenset((angles // RED_RING_SECTOR).astype(int).tolist())
+    return center_x, center_y, radius, sectors, float(near.mean())
 
 
 def _least_squares_circle(xs: np.ndarray, ys: np.ndarray) -> tuple[float, float, float]:
