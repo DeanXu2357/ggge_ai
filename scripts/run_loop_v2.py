@@ -5,8 +5,9 @@ usage:
       [--serial R5CRC37JBYJ] [--device adb|service] [--device-socket PATH]
 
 Start on the story stage list. --stage gives the id of the stage that the run enters.
-The run does not check the id. The anthropic client reads ANTHROPIC_API_KEY from the
-environment, and the stage store reads GGGE_DATABASE_URL. Evidence:
+The run does not check the id. --llm-config names the models that the run asks, and the
+order of their fallback. The run needs ANTHROPIC_API_KEY in the environment only when the config
+uses a model of Anthropic. The stage store reads GGGE_DATABASE_URL. Evidence:
 data/runs/<timestamp>/run.json, run.log, steps.jsonl and frames/. run.json gives the
 versions, the start options, and the start and the end of the run. With --keep-frames,
 stream/ holds each frame that the interpreter reads as <seq>.png, and frames.csv gives the
@@ -34,7 +35,6 @@ from threading import Event
 from types import FrameType
 from typing import Any
 
-import anthropic
 
 from ggge_ai_2.actuator.adb import AdbActuator
 from ggge_ai_2.actuator.contract import Actuator
@@ -72,7 +72,9 @@ from ggge_ai_2.device.session import DeviceSession
 from ggge_ai_2.device.status import read_environment, service_info
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.service import ServiceStream
-from ggge_ai_2.textreader.config import load_text_reader
+from ggge_ai_2.textreader.llm import LlmTextReader
+from ggge_ai_2.llm.config import load_llm
+from ggge_ai_2.llm.contract import LlmCaller, LlmUnavailable
 from ggge_ai_2.textreader.traced import TracedTextReader
 from ggge_ai_2.telemetry.log_filter import TraceContextFilter
 from ggge_ai_2.telemetry.setup import start_tracing
@@ -146,7 +148,6 @@ def parse_args() -> argparse.Namespace:
         default=default_socket(),
         help="the Unix socket of the device service",
     )
-    parser.add_argument("--interpreter", choices=["llm"], default="llm")
     parser.add_argument("--stages", type=Path, default=Path("assets/ui_stages/stages.json"))
     parser.add_argument("--stage", required=True, help="the id of the stage that the run plays")
     parser.add_argument(
@@ -166,10 +167,10 @@ def parse_args() -> argparse.Namespace:
         help="start on the overview of a stage in progress; AUTO was turned off by hand",
     )
     parser.add_argument(
-        "--text-reader",
+        "--llm-config",
         type=Path,
-        default=Path("config/text_reader.yaml"),
-        help="the local LLM that reads the weapon and skill text of the survey",
+        default=Path("config/llm.yaml"),
+        help="the models that name the unknown screens and read the text of the survey",
     )
     parser.add_argument(
         "--otlp-endpoint",
@@ -242,9 +243,13 @@ def main() -> int:
     with args.stages.open(encoding="utf-8") as stages_file:
         raw_stages = json.load(stages_file)
     uisim = ChartUiSim(load_chart(args.stages))
-    client = anthropic.Anthropic()
-    if client.api_key is None:
-        print("ANTHROPIC_API_KEY is not set.", file=sys.stderr)
+    interpreter_llm = load_llm(args.llm_config, LlmCaller.INTERPRETER)
+    text_llm = load_llm(args.llm_config, LlmCaller.TEXT_READER)
+    try:
+        interpreter_llm.check()
+        text_llm.check()
+    except LlmUnavailable as error:
+        print(f"LLM not ready: {error}", file=sys.stderr)
         return 2
     started = datetime.now().astimezone()
     run_dir = Path("data/runs") / started.strftime("%Y%m%d-%H%M%S")
@@ -267,7 +272,7 @@ def main() -> int:
     fallback = TracedInterpreter(
         AutoCueInterpreter(
             UnitListCueInterpreter(
-                LoggedInterpreter(LlmInterpreter(client, system_prompt(raw_stages)))
+                LoggedInterpreter(LlmInterpreter(interpreter_llm, system_prompt(raw_stages)))
             )
         ),
         "fallback",
@@ -314,7 +319,7 @@ def main() -> int:
                 StitchMapGeometry(),
                 Random(seed),
                 args.auto_checked,
-                TracedTextReader(load_text_reader(args.text_reader)),
+                TracedTextReader(LlmTextReader(text_llm)),
                 run_dir,
                 TracedMapSyncFactory(MapSyncPlanner),
             )

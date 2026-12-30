@@ -1,0 +1,34 @@
+# The models that the agent asks, and the use of each. 'use' gives a list of model names for
+# each caller. The agent asks the first one. When a model is not available or gives no whole
+# answer, the agent asks the next one. The run starts only when each model in 'use' is ready.
+use:
+  # Names the screen when the element interpreter does not know it.
+  interpreter: [qwen4-35b]
+  # Reads the text crops of the survey.
+  text_reader: [qwen4-35b]
+
+# 'provider' is 'anthropic', 'llama_swap' or 'ollama'.
+models:
+  # The client reads ANTHROPIC_API_KEY from the environment. The benchmark of 2026-11-30
+  # ('scripts/benchmark_text_reader.py') gave 44 of 46 exact, 1.20 s a crop.
+  claude-haiku:
+    provider: anthropic
+    model: claude-haiku-5-5
+    timeout_s: 60
+
+  # llama-swap removes a model from memory after 10 idle minutes. The timeout includes the time
+  # to load it again.
+  qwen4-35b:
+    provider: llama_swap
+    base_url: http://localhost:9292
+    model: qwen4-35b
+    timeout_s: 120
+
+  # The model won the benchmark of 2026-11-26 on the labeled crops
+  # ('scripts/benchmark_text_reader.py'): 22 of 23 exact, 0.58 s a crop on the RTX 4090.
+  ollama-gemma4-31b:
+    provider: ollama
+    base_url: http://localhost:11434
+    model: gemma4:31b
+    timeout_s: 60
+    num_ctx: 8192
