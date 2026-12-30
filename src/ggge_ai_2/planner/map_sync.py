@@ -76,6 +76,11 @@ class MapSync(Protocol):
     def panels(self) -> Mapping[MapCell, UnitPanel | None]: ...
     @property
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]: ...
+    @property
+    def visits(self) -> Mapping[MapCell, int]:
+        """The number of finished visits of each visited unit. A new visit can change the
+        parts of the unit."""
+        ...
     def finished(self) -> bool: ...
     def can_continue(self, belief: Belief) -> bool: ...
     def decide(self, belief: Belief) -> MapSyncAction: ...
@@ -235,6 +240,10 @@ class MapSyncPlanner:
     @property
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
         return self._visited(UnitSurvey.surveyed_properties)
+
+    @property
+    def visits(self) -> Mapping[MapCell, int]:
+        return self._visited(lambda unit: 1 + unit.revisits)
 
     @property
     def panels(self) -> Mapping[MapCell, UnitPanel | None]:

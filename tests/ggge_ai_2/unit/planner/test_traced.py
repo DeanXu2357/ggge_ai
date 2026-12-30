@@ -40,6 +40,7 @@ class FakeSync:
     mech_properties: Mapping[MapCell, tuple[MechPropertyRow, ...] | None] = field(
         default_factory=dict
     )
+    visits: Mapping[MapCell, int] = field(default_factory=lambda: {CELL: 2})
     done: bool = False
     phase: MapSyncPhase = MapSyncPhase.EXPLORE
 
@@ -73,6 +74,7 @@ def test_the_survey_results_come_from_the_inner_map_sync():
 
     assert sync.finished()
     assert sync.terrain_unread == {CELL: "unread"}
+    assert sync.visits == {CELL: 2}
     assert sync.judgment is inner.judgment
 
 

@@ -55,7 +55,7 @@ from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.retention import prune_frames
 from ggge_ai_2.agent.runlog import RunLog
-from ggge_ai_2.agent.runmeta import RunMeta, script_version
+from ggge_ai_2.agent.runmeta import RunMeta, llm_config, script_version
 from ggge_ai_2.interpreter.auto_cue import AutoCueInterpreter
 from ggge_ai_2.interpreter.contract import Interpreter
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
@@ -78,6 +78,8 @@ from ggge_ai_2.device.session import DeviceSession
 from ggge_ai_2.device.status import read_environment, service_info
 from ggge_ai_2.stream.adb import AdbScreencapStream
 from ggge_ai_2.stream.service import ServiceStream
+from ggge_ai_2.textreader.background import BackgroundTextReader
+from ggge_ai_2.textreader.config import load_workers
 from ggge_ai_2.textreader.llm import LlmTextReader
 from ggge_ai_2.llm.config import load_llm
 from ggge_ai_2.llm.contract import LlmCaller, LlmUnavailable
@@ -251,6 +253,8 @@ def main() -> int:
     uisim = ChartUiSim(load_chart(args.stages))
     interpreter_llm = load_llm(args.llm_config, LlmCaller.INTERPRETER)
     text_llm = load_llm(args.llm_config, LlmCaller.TEXT_READER)
+    text_workers = load_workers(args.llm_config)
+    used_llm_config = llm_config(args.llm_config)
     try:
         interpreter_llm.check()
         text_llm.check()
@@ -310,12 +314,18 @@ def main() -> int:
         serial=args.serial,
         service=service,
         environment=environment,
+        llm_config=used_llm_config,
     )
     meta.write(run_dir)
     exit_code: int | None = None
     error: str | None = None
     try:
-        with PostgresStageStore() as store:
+        with (
+            PostgresStageStore() as store,
+            BackgroundTextReader(
+                TracedTextReader(LlmTextReader(text_llm)), text_workers
+            ) as text_reader,
+        ):
             survey = StageSurvey(
                 store,
                 args.stage,
@@ -325,7 +335,7 @@ def main() -> int:
                 StitchMapGeometry(),
                 Random(seed),
                 args.auto_checked,
-                TracedTextReader(LlmTextReader(text_llm)),
+                text_reader,
                 run_dir,
                 TracedMapSyncFactory(MapSyncPlanner),
             )

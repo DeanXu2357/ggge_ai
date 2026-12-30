@@ -73,6 +73,10 @@ class TracedMapSync:
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
         return self.inner.mech_properties
 
+    @property
+    def visits(self) -> Mapping[MapCell, int]:
+        return self.inner.visits
+
     def finished(self) -> bool:
         return self.inner.finished()
 

@@ -42,6 +42,21 @@ last error comes out when no model gives a whole answer.
 An answer that is whole but wrong does not start the fallback. Examples are the screen
 `unknown` and a text with a Simplified Chinese form.
 
+## Reads during the survey
+
+`BackgroundTextReader` reads the crops of a unit in its threads when the visit of the unit ends.
+The survey goes on at the same time. After the survey, the loop waits for the reads that are not
+complete.
+
+- `text_reader_workers` in `config/llm.yaml` is the number of threads. All threads use the
+  same `Llm`.
+- A thread only returns its answer. The thread of the loop writes the crops, the result file and
+  the stage store. It writes the result and the store one time, after all reads.
+- The kind and the pixels of a crop identify its read. A second visit reads only the crops that
+  changed, and an old answer cannot replace a new one.
+- A crop without a usable answer is asked again after the survey, at most three times in total.
+- At the end of a run, the reads that did not start are dropped.
+
 ## Start of a run
 
 `run_loop_v2.py` checks the interpreter and the text reader, and it does not start when one of

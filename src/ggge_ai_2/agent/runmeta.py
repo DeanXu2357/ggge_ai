@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from ggge_ai_2.device.status import ServiceInfo
 
 META_FILE = "run.json"
@@ -25,6 +27,12 @@ def script_version(repo: Path) -> dict[str, Any]:
     return {"revision": revision, "time": time, "modified": modified}
 
 
+def llm_config(path: Path) -> dict[str, Any]:
+    """Return the path and the whole content of the LLM config. The file can change after the
+    run."""
+    return {"path": str(path), "content": yaml.safe_load(path.read_text(encoding="utf-8"))}
+
+
 @dataclass(frozen=True)
 class RunMeta:
     """The facts of one run that its logs do not give: the versions, the start options, and
@@ -41,6 +49,7 @@ class RunMeta:
     serial: str
     service: ServiceInfo | None
     environment: dict[str, Any]
+    llm_config: dict[str, Any]
     ended_at: datetime | None = None
     exit_code: int | None = None
     error: str | None = None
@@ -69,6 +78,7 @@ class RunMeta:
             "serial": self.serial,
             "service": None if self.service is None else asdict(self.service),
             "environment": self.environment,
+            "llm_config": self.llm_config,
         }
         # A reader never sees a half-written file, also when the run stops during the write.
         partial = run_dir / f"{META_FILE}.partial"

@@ -19,13 +19,8 @@ from ggge_ai_2.agent.generic_plans import (
 )
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.return_to_stage_plan import ReturnToStagePlan
-from ggge_ai_2.agent.skill_texts import (
-    unit_abilities,
-    unit_combinations,
-    unit_lists,
-    unit_names,
-)
-from ggge_ai_2.agent.stage_survey import UnitData, sortie_units, stage_data
+from ggge_ai_2.agent.skill_texts import SurveyTexts, unit_data
+from ggge_ai_2.agent.stage_survey import sortie_units, stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
 from ggge_ai_2.agent.survey_check import missing_data, tag_spellings
 from ggge_ai_2.agent.survey_result import SurveyResult, write_result
@@ -36,6 +31,7 @@ from ggge_ai_2.planner.find_stage import FindStagePlanner, StageTarget
 from ggge_ai_2.planner.map_sync import MapSyncFactory, MapSyncPlanner
 from ggge_ai_2.stagedata.contract import StageStore
 from ggge_ai_2.uisearch.contract import AlreadyAtGoal, UiMove, UiSearch, Unreachable
+from ggge_ai_2.textreader.background import BackgroundTextReader
 from ggge_ai_2.textreader.contract import TextReader
 from ggge_ai_2.uisim.contract import Operation, UiAutoMode, UiScreen, UiSim
 
@@ -111,7 +107,8 @@ class StageSurvey:
     # Warning: only for a run that starts on the overview of a stage in progress. The
     # caller checked by hand that AUTO is off and that no unit moved.
     auto_checked: bool = False
-    # The reader of the weapon and skill text. None leaves the texts None.
+    # The reader of the weapon and skill text. None leaves the texts None. Only a
+    # 'BackgroundTextReader' reads during the survey; another reader starts after it.
     text_reader: TextReader | None = None
     # The run directory that keeps the text crops. None keeps no crop.
     run_dir: Path | None = None
@@ -347,7 +344,13 @@ class StagePlanController:
                 setup.rng,
                 ScreenCameraRoom(self.screen),
             )
-            return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen)
+            reader = setup.text_reader
+            texts = (
+                SurveyTexts(reader, setup.run_dir, CROPS)
+                if isinstance(reader, BackgroundTextReader)
+                else None
+            )
+            return StageEntry.PASSED, MapSyncPlan(sync, self.uisim, self.screen, texts)
         return entry, None
 
     def _surveyed(self, setup: StageSurvey, survey: MapSyncPlan) -> SurveyResult:
@@ -365,16 +368,7 @@ class StagePlanController:
                 ],
             },
         )
-        reader, run_dir = setup.text_reader, setup.run_dir
-        units = UnitData(
-            details=survey.details,
-            lists=unit_lists(survey.lists, reader, run_dir, CROPS),
-            abilities=unit_abilities(
-                survey.abilities, survey.mech_properties, reader, run_dir, CROPS
-            ),
-            combinations=unit_combinations(survey.combinations, reader, run_dir, CROPS),
-            names=unit_names(survey.details, reader, run_dir, CROPS),
-        )
+        units = unit_data(survey.planner, setup.text_reader, setup.run_dir, CROPS)
         data = stage_data(
             judgment, setup.stage, setup.app_version, setup.code_version, units, terrain
         )

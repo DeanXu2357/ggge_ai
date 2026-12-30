@@ -8,6 +8,7 @@ from typing import ClassVar
 from ggge_ai_2.actuator.contract import Tap
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.map_swipe import camera_swipe
+from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
 from ggge_ai_2.belief.contract import (
@@ -50,6 +51,8 @@ class MapSyncPlan:
     planner: MapSync
     uisim: UiSim
     screen: tuple[int, int]
+    # None reads no text before the end of the survey.
+    texts: SurveyTexts | None = None
 
     @property
     def judgment(self) -> MapJudgment | None:
@@ -103,7 +106,10 @@ class MapSyncPlan:
 
     @traced
     def next(self, belief: Belief) -> Step:
-        match self.planner.decide(belief):
+        action = self.planner.decide(belief)
+        if self.texts is not None:
+            self.texts.read_ahead(self.planner)
+        match action:
             case Wait() | SurveyDone():
                 return WAIT
             case UiAction(operation, point, reverse):
