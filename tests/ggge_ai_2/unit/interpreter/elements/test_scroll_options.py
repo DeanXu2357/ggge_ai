@@ -80,7 +80,19 @@ def test_reads_a_locked_stage_and_the_open_one_before_it() -> None:
 
 
 def test_a_stage_that_the_edge_cuts_has_no_state() -> None:
-    assert _states("cap20261230-vm_gundam_clear")["normal_7"] == (None, None)
+    image = np.roll(_image("cap20261230-vm_gundam_clear"), 25, axis=1)
+    node = next(node for node in stage_nodes(image) if str(node.stage) == "normal_7")
+
+    assert (node.state, node.stars) == (None, None)
+
+
+def test_a_number_that_the_edge_cuts_is_no_stage() -> None:
+    image = _image("cap20261230-vm_gundam_clear")
+    assert "normal_12" in {str(node.stage) for node in stage_nodes(image)}
+
+    cut = {str(node.stage) for node in stage_nodes(np.roll(image, 325, axis=1))}
+
+    assert "normal_1" not in cut
 
 
 def test_the_logo_of_a_sequel_is_not_the_first_series() -> None:

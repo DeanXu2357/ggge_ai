@@ -58,6 +58,8 @@ NUMBER_SLACK = 3
 DIGIT_SCORE = 0.8
 DIGIT_PADDING = 4
 DIGIT_GAP = 20
+# A number nearer to the edge of the strip can miss a digit: "12" then reads as "1".
+NUMBER_MARGIN = 40
 # From the top of the number: the label 'HARD' above it and the platform below it.
 LABEL_ROWS = (-66, -8)
 LABEL_HALF_WIDTH = 76
@@ -241,7 +243,9 @@ def _numbers(strip: np.ndarray, top: int) -> Iterator[tuple[int, int, int]]:
         else:
             groups.append([item])
     for group in groups:
-        yield int("".join(digit for *_, digit in group)), group[0][0], group[-1][1]
+        left, right = group[0][0], group[-1][1]
+        if left >= NUMBER_MARGIN and right <= strip.shape[1] - NUMBER_MARGIN:
+            yield int("".join(digit for *_, digit in group)), left, right
 
 
 def _digits(rows: np.ndarray, limit: float) -> list[tuple[int, int, str]]:
