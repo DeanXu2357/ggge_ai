@@ -417,7 +417,7 @@ class AbilityTitle:
 class AbilityPanel:
     top: int
     bottom: int
-    chip: AbilityChip | None
+    chips: tuple[AbilityChip, ...]
     lines: TextCrop
 
 
@@ -467,7 +467,7 @@ class AbilityList:
 
 @dataclass(frozen=True)
 class AbilityEntry:
-    chip: AbilityChip | None
+    chips: tuple[AbilityChip, ...]
     lines: TextCrop
 
 

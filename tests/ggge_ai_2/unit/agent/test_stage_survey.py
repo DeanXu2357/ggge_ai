@@ -226,7 +226,7 @@ def test_a_unit_takes_the_lists_surveyed_at_its_anchor():
 def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anchor():
     found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
     ability = stage.StageAbility(
-        ("新人類",), 3, False, (stage.StageAbilityEntry(None, ("命中率提升",)),), {}
+        ("新人類",), 3, False, (stage.StageAbilityEntry((), ("命中率提升",)),), {}
     )
     item = stage.StageTextItem(("I力場",), ("光束傷害減輕",), {})
     abilities = {(1, 1): UnitAbilities((ability,), (), (item,), None)}

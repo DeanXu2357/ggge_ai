@@ -63,6 +63,12 @@ CHIP_SATURATION = 60
 CHIP_SHARE = 0.3
 CHIP_SEARCH = 8
 CHIP_SCORE = 0.8
+# An '&' stands between two chips. It starts 44 px left of the second chip.
+CHIP_AND = 50
+# The line of two chips covers the panel color of its rows, so the panel falls apart there. The
+# card color covers the whole band between two panels, but at most 0.54 of a line with two
+# chips (runs 20261224-023002 and 20261224-041940).
+PANEL_GAP_SHARE = 0.8
 ICON_ROWS = 40
 # The rule under a title is a gray line across the panel band, 40 darker than the card in
 # luminance. A video stream spreads it over up to 3 rows, and the darkest row is 30 darker.
@@ -179,8 +185,18 @@ def _whole_panels(pixels: np.ndarray, outside: np.ndarray, dx: int) -> list[tupl
 
     The list background has the panel color too, so only rows inside a card count.
     """
-    band = share(_band(pixels, PANEL_BAND, dx), PANEL, PANEL_TOLERANCE) > DESCRIPTION_SHARE
-    return _whole(runs(band & ~outside, DESCRIPTION_ROWS))
+    band = _band(pixels, PANEL_BAND, dx)
+    panel = share(band, PANEL, PANEL_TOLERANCE) > DESCRIPTION_SHARE
+    gap = share(band, CARD, CARD_TOLERANCE) > PANEL_GAP_SHARE
+    found: list[tuple[int, int]] = []
+    for top, bottom in runs(panel & ~outside, 1):
+        if found:
+            between = slice(found[-1][1] + 1 - LIST_TOP, top - LIST_TOP)
+            if not (gap | outside)[between].any():
+                found[-1] = (found[-1][0], bottom)
+                continue
+        found.append((top, bottom))
+    return _whole([(top, bottom) for top, bottom in found if bottom - top + 1 >= DESCRIPTION_ROWS])
 
 
 def _whole_icons(
@@ -212,10 +228,10 @@ def _title(
 
 
 def _panel(image: np.ndarray, top: int, bottom: int, dx: int, unmatched: list[str]) -> AbilityPanel:
-    chip = _chip(image, top, dx, unmatched)
-    lines_top = top + CHIP_BOX[1] if chip is not None else top
+    chips = _chips(image, top, dx, unmatched)
+    lines_top = top + CHIP_BOX[1] if chips else top
     lines = image[lines_top : bottom + 1, LINES[0] + dx : LINES[1] + dx]
-    return AbilityPanel(top, bottom, chip, TextImage(lines.copy()))
+    return AbilityPanel(top, bottom, chips, TextImage(lines.copy()))
 
 
 def _band(pixels: np.ndarray, columns: tuple[int, int], dx: int) -> np.ndarray:
@@ -265,17 +281,18 @@ def section_headers(image: np.ndarray, dx: int) -> list[tuple[AbilityHeader, int
     return found
 
 
-def _chip(image: np.ndarray, panel_top: int, dx: int, unmatched: list[str]) -> AbilityChip | None:
+def _chips(
+    image: np.ndarray, panel_top: int, dx: int, unmatched: list[str]
+) -> tuple[AbilityChip, ...]:
+    """Return the chips on the first line of a panel, from left to right."""
     up, down = CHIP_ROWS
     mark = image[panel_top + up : panel_top + down, CHIP_MARK[0] + dx : CHIP_MARK[1] + dx]
     saturation = mark.max(axis=2).astype(np.int32) - mark.min(axis=2)
     if (saturation > CHIP_SATURATION).mean() < CHIP_SHARE:
-        return None
+        return ()
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    area = gray[
-        panel_top + up - CHIP_SEARCH : panel_top + down + CHIP_SEARCH,
-        CHIP_KIND[0] + dx - CHIP_SEARCH : CHIP_KIND[1] + dx + CHIP_SEARCH,
-    ]
+    rows = slice(panel_top + up - CHIP_SEARCH, panel_top + down + CHIP_SEARCH)
+    area = gray[rows, CHIP_KIND[0] + dx - CHIP_SEARCH : CHIP_KIND[1] + dx + CHIP_SEARCH]
     kind, score = max(
         (
             (ChipKind(name), similarity(area, template))
@@ -285,9 +302,32 @@ def _chip(image: np.ndarray, panel_top: int, dx: int, unmatched: list[str]) -> A
     )
     if score < CHIP_SCORE:
         unmatched.append("ability_list.chip")
+    after = CHIP_KIND[1] + dx + CHIP_SEARCH
+    more = _more_chips(gray[rows, after : LINES[1] + dx], after)
+    lefts = [LINES[0] + dx, *(left - CHIP_KIND[0] + CHIP_MARK[0] for _, left in more)]
+    rights = [*(left - CHIP_AND for left in lefts[1:]), LINES[1] + dx]
+    kinds = [kind if score >= CHIP_SCORE else None, *(found for found, _ in more)]
     box_up, box_down = CHIP_BOX
-    crop = image[panel_top + box_up : panel_top + box_down, LINES[0] + dx : LINES[1] + dx]
-    return AbilityChip(kind if score >= CHIP_SCORE else None, TextImage(crop.copy()))
+    return tuple(
+        AbilityChip(
+            found, TextImage(image[panel_top + box_up : panel_top + box_down, left:right].copy())
+        )
+        for found, left, right in zip(kinds, lefts, rights, strict=True)
+    )
+
+
+def _more_chips(area: np.ndarray, offset: int) -> list[tuple[ChipKind, int]]:
+    """Return each further kind box on the line of the first chip, with its left column."""
+    found: list[tuple[ChipKind, int]] = []
+    for name, template in templates("chip").items():
+        scores = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED)
+        while True:
+            _, score, _, (x, _) = cv2.minMaxLoc(scores)
+            if score < CHIP_SCORE:
+                break
+            found.append((ChipKind(name), offset + x))
+            scores[:, max(0, x - template.shape[1]) : x + template.shape[1]] = -1
+    return sorted(found, key=lambda item: item[1])
 
 
 def _none_sections(

@@ -59,7 +59,7 @@ ABILITY = StageAbility(
     ("新人類",),
     3,
     False,
-    (StageAbilityEntry(StageChip(ChipKind.TAG, "TAG", "主角"), ("命中率+10%",)),),
+    (StageAbilityEntry((StageChip(ChipKind.TAG, "TAG", "主角"),), ("命中率+10%",)),),
     {},
 )
 COMBINATION = StageCombination(
@@ -117,7 +117,7 @@ def test_whole_data_with_a_section_that_the_page_does_not_show_misses_nothing() 
         (
             replace(
                 DETAIL,
-                mech_abilities=(replace(ABILITY, entries=(StageAbilityEntry(None, None),)),),
+                mech_abilities=(replace(ABILITY, entries=(StageAbilityEntry((), None),)),),
             ),
             "mech_abilities[0].entries[0].lines",
         ),
@@ -127,11 +127,11 @@ def test_whole_data_with_a_section_that_the_page_does_not_show_misses_nothing() 
                 mech_abilities=(
                     replace(
                         ABILITY,
-                        entries=(StageAbilityEntry(StageChip(None, "TAG", None), ("a",)),),
+                        entries=(StageAbilityEntry((StageChip(None, "TAG", None),), ("a",)),),
                     ),
                 ),
             ),
-            "mech_abilities[0].entries[0].chip.text",
+            "mech_abilities[0].entries[0].chips[0].text",
         ),
         (
             replace(DETAIL, optional_parts=(StageTextItem(("推進器",), None, {}),)),

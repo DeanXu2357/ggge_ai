@@ -122,27 +122,27 @@ def test_the_elements_of_all_frames_give_the_whole_list() -> None:
         gather("headers"), [], gather("titles"), gather("panels"), gather("icons")
     )
 
-    def summary(section: AbilitySection) -> list[tuple[int | None, bool, list[str | None]]]:
+    def summary(section: AbilitySection) -> list[tuple[int | None, bool, list[list[str | None]]]]:
         return [
             (
                 card.level,
                 card.group,
-                [e.chip and e.chip.kind and e.chip.kind.value for e in card.entries],
+                [[c.kind and c.kind.value for c in e.chips] for e in card.entries],
             )
             for card in cards[section]
         ]
 
     assert set(cards) == set(AbilitySection)
     assert summary(AbilitySection.MECH_ABILITIES) == [
-        (3, False, [None]),
-        (3, False, [None]),
-        (2, False, [None]),
+        (3, False, [[]]),
+        (3, False, [[]]),
+        (2, False, [[]]),
     ]
     assert summary(AbilitySection.PILOT_ABILITIES) == [
-        (4, False, [None]),
-        (5, False, ["series"]),
-        (None, True, [None, "tag", "tag"]),
-        (1, False, [None]),
+        (4, False, [[]]),
+        (5, False, [["series"]]),
+        (None, True, [[], ["tag"], ["tag"]]),
+        (1, False, [[]]),
     ]
-    assert summary(AbilitySection.OPTIONAL_PARTS) == [(None, False, [None])]
+    assert summary(AbilitySection.OPTIONAL_PARTS) == [(None, False, [[]])]
     assert [card.icon is not None for found in cards.values() for card in found] == [True] * 8

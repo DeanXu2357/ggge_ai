@@ -226,7 +226,8 @@ class StageChip:
 
 @dataclass(frozen=True)
 class StageAbilityEntry:
-    chip: StageChip | None
+    # From left to right: the text can ask for a tag and a series.
+    chips: tuple[StageChip, ...]
     lines: Text
 
 

@@ -61,8 +61,8 @@ def ability_crops(data: Path) -> dict[str, np.ndarray]:
                 found[f"{row['id']}/title{index}"] = title.name.image
             for index, panel in enumerate(listing.panels):
                 found[f"{row['id']}/panel{index}"] = panel.lines.image
-                if panel.chip is not None:
-                    found[f"{row['id']}/panel{index}/chip"] = panel.chip.image.image
+                for number, chip in enumerate(panel.chips):
+                    found[f"{row['id']}/panel{index}/chip{number or ''}"] = chip.image.image
         if row.get("mech_property_list") is not None:
             properties = parser.parse(
                 frame, frozenset({ReadingBlock.MECH_PROPERTY_LIST})

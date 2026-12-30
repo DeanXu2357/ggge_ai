@@ -12,7 +12,7 @@ import pytest
 from ggge_ai_2.planner.list_scroll import list_shift
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.ability_list import (
-    _chip,  # pyright: ignore[reportPrivateUsage]
+    _chips,  # pyright: ignore[reportPrivateUsage]
     read_ability_list,
 )
 from ggge_ai_2.unitdetailparser.contract import (
@@ -85,8 +85,8 @@ def test_reads_the_whole_titles_panels_and_icons(case: Case) -> None:
     assert [(t.level, t.group) for t in listing.titles] == [
         (t["level"], t["group"]) for t in labeled["titles"]
     ]
-    assert [p.chip and p.chip.kind and p.chip.kind.value for p in listing.panels] == [
-        p["chip"] and p["chip"]["kind"] for p in labeled["panels"]
+    assert [[c.kind and c.kind.value for c in p.chips] for p in listing.panels] == [
+        [p["chip"]["kind"]] if p["chip"] else [] for p in labeled["panels"]
     ]
     assert _rows(listing.titles, labeled["titles"])
     assert _rows(listing.panels, labeled["panels"])
@@ -125,9 +125,36 @@ def test_reads_the_chip_kind_of_a_panel(name: str, panel_top: int, kind: ChipKin
     dx = block_shifts(image, frozenset({ReadingBlock.ABILITY_LIST}))[0][ReadingBlock.ABILITY_LIST]
     unmatched: list[str] = []
 
-    chip = _chip(image, panel_top, dx, unmatched)
+    chips = _chips(image, panel_top, dx, unmatched)
 
-    assert (chip and chip.kind) == kind
+    assert [chip.kind for chip in chips] == ([] if kind is None else [kind])
+    assert unmatched == []
+
+
+# A crop of an emulator frame, run 20261224-041940, frame 398381. The first line of the panel
+# of the ability shows 'TAG 主角 & SERIES 機動戰士Gundam GQuuuuuuX'.
+TWO_CHIPS = Path(__file__).resolve().parents[3] / "fixtures/decoded/ability_two_chips_x780_y230.png"
+TWO_CHIPS_DX = 2
+
+
+def test_a_line_with_two_chips_does_not_split_its_panel() -> None:
+    crop = cv2.imread(str(TWO_CHIPS))
+    assert crop is not None
+    image = np.full((1080, 2340, 3), (215, 200, 194), np.uint8)
+    image[230 : 230 + crop.shape[0], 780 : 780 + crop.shape[1]] = crop
+    unmatched: list[str] = []
+
+    panels = read_ability_list(image, unmatched, TWO_CHIPS_DX).panels
+
+    assert [[chip.kind for chip in panel.chips] for panel in panels[-2:]] == [
+        [ChipKind.TAG, ChipKind.SERIES],
+        [],
+    ]
+    panel = panels[-2]
+    assert _near(panel.top, 454) and _near(panel.bottom, 627)
+    # The '&' starts at column 1152 of the frame. It is in no crop.
+    first, second = (chip.image.image for chip in panel.chips)
+    assert 937 + first.shape[1] < 1152 < 2005 - second.shape[1]
     assert unmatched == []
 
 

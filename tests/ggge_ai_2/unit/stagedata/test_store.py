@@ -139,7 +139,7 @@ ABILITY = StageAbility(
     level=3,
     group=False,
     entries=(
-        StageAbilityEntry(StageChip(ChipKind.SERIES, "SERIES", "逆襲的夏亞"), ("命中率+10%",)),
+        StageAbilityEntry((StageChip(ChipKind.SERIES, "SERIES", "逆襲的夏亞"),), ("命中率+10%",)),
     ),
     crops={"name": "crops/u0-a0-name.png", "icon": "crops/u0-a0-icon.png"},
 )
@@ -149,9 +149,11 @@ GROUP = StageAbility(
     level=None,
     group=True,
     entries=(
-        StageAbilityEntry(StageChip(ChipKind.TAG, "SERIES", None), ("攻擊力+20%", "（剩餘1/1次）")),
-        StageAbilityEntry(StageChip(None, None, None), None),
-        StageAbilityEntry(None, ()),
+        StageAbilityEntry(
+            (StageChip(ChipKind.TAG, "SERIES", None),), ("攻擊力+20%", "（剩餘1/1次）")
+        ),
+        StageAbilityEntry((StageChip(None, None, None),) * 2, None),
+        StageAbilityEntry((), ()),
     ),
     crops={},
 )

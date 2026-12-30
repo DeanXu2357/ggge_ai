@@ -180,8 +180,10 @@ def add_unread_crops(item: Row, run_dir: Path) -> None:
         texts["entry0-lines"] = (item, "description", "description")
     for index, entry in enumerate(item.get("entries", ())):
         texts[f"entry{index}-lines"] = (entry, "lines", "lines")
-        if entry["chip"] is not None:
-            texts[f"entry{index}-chip"] = (entry["chip"], "text", "text")
+        # A run from before a panel could hold two chips has one 'chip'.
+        entry.setdefault("chips", [chip] if (chip := entry.pop("chip", None)) else [])
+        for number, chip in enumerate(entry["chips"]):
+            texts[f"entry{index}-chip{number or ''}"] = (chip, "text", "text")
     for name, path in crops.items():
         owner, field, label = texts.get(name, (None, "", ""))
         if owner is None or owner[field] is not None:

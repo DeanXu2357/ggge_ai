@@ -430,7 +430,7 @@ class SeenAbilityTitle:
 class SeenAbilityPanel:
     top: int
     bottom: int
-    chip: SeenAbilityChip | None
+    chips: tuple[SeenAbilityChip, ...]
     lines: SeenText
 
 

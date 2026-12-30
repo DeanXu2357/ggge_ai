@@ -348,7 +348,8 @@ class AbilityTitle:
 class AbilityPanel:
     top: int
     bottom: int
-    chip: AbilityChip | None
+    # From left to right. A text can name a tag and a series.
+    chips: tuple[AbilityChip, ...]
     lines: TextImage
 
 

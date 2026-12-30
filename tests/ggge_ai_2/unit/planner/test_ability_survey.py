@@ -47,9 +47,7 @@ def listing(
     headers: tuple[AbilityHeader, ...] = (),
     titles: tuple[AbilityTitle, ...] = (),
 ) -> AbilityList:
-    panels = tuple(
-        AbilityPanel(item.bottom + 5, item.bottom + 120, None, crop()) for item in titles
-    )
+    panels = tuple(AbilityPanel(item.bottom + 5, item.bottom + 120, (), crop()) for item in titles)
     icons = tuple(AbilityIcon(item.top + 5, item.top + 100, np.zeros((4, 4))) for item in titles)
     slices = slice_by_headers(
         tuple((header.section, header.top) for header in headers),

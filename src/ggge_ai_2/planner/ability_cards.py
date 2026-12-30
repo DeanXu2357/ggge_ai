@@ -48,7 +48,7 @@ def ability_cards(
                 group=title.group,
                 name=title.name,
                 icon=icon,
-                entries=tuple(AbilityEntry(panel.chip, panel.lines) for panel in own),
+                entries=tuple(AbilityEntry(panel.chips, panel.lines) for panel in own),
             )
         )
     return {section: tuple(found) for section, found in cards.items()}

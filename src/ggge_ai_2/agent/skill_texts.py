@@ -343,7 +343,10 @@ def _ability(card: AbilityCard, texts: _ItemTexts) -> stage.StageAbility:
         group=card.group,
         entries=tuple(
             stage.StageAbilityEntry(
-                chip=_chip(entry.chip, texts, f"entry{index}-chip"),
+                chips=tuple(
+                    _chip(chip, texts, f"entry{index}-chip{place or ''}")
+                    for place, chip in enumerate(entry.chips)
+                ),
                 lines=texts.read(f"entry{index}-lines", entry.lines, TextKind.TEXT),
             )
             for index, entry in enumerate(card.entries)
@@ -352,9 +355,7 @@ def _ability(card: AbilityCard, texts: _ItemTexts) -> stage.StageAbility:
     )
 
 
-def _chip(chip: AbilityChip | None, texts: _ItemTexts, field: str) -> stage.StageChip | None:
-    if chip is None:
-        return None
+def _chip(chip: AbilityChip, texts: _ItemTexts, field: str) -> stage.StageChip:
     lines = texts.read(field, chip.image, TextKind.CHIP)
     label, text = lines if lines is not None and len(lines) == 2 else (None, None)
     if lines is not None and label is None:
