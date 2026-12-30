@@ -63,6 +63,16 @@ def test_leaving_the_interrupted_battle_goes_to_the_hall() -> None:
     ]
 
 
+def test_the_hall_leads_to_the_sortie_preparation() -> None:
+    assert _names(UiScreen.HALL_PAGE, UiScreen.SORTIE_PREP) == [
+        "hall_page__nav_stage",
+        "stage_chosen__main_stage",
+        "series_list__series",
+        "series_stage_info__select",
+        "story_stage_list__sortie_prepare",
+    ]
+
+
 @pytest.mark.parametrize(
     "start",
     [

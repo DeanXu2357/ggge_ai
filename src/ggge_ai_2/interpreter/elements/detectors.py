@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 import numpy as np
 
@@ -60,6 +61,7 @@ from ggge_ai_2.interpreter.elements.session import (
     GAME_TITLE_DATA_SYNC_BOX,
     GAME_TITLE_MENU_BOX,
 )
+from ggge_ai_2.interpreter.elements import stage_select
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
 from ggge_ai_2.interpreter.elements.text import has_text
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
@@ -215,6 +217,42 @@ class NoticeDetector:
                 code, box = read
                 found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
         return found
+
+
+@dataclass(frozen=True)
+class StageSelectDetector:
+    """Detect the navigation bar, then only the parts that the selected page can have."""
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        found: list[SeenElement] = []
+        bar = stage_select.shape_box(image, stage_select.NAV_BAR_BOX, "nav_bar")
+        if bar is None:
+            return found
+        tab = stage_select.nav_tab(image)
+        found.append(_seen(ModelElement.NAV_BAR, tab, bar))
+        found += [
+            _seen(ModelElement.NAV_BUTTON, button, box)
+            for button, box in stage_select.nav_buttons(image)
+        ]
+        if tab is stage_select.NavTab.HOME:
+            found += _hall_parts(image)
+        return found
+
+
+def _seen(element: ModelElement, content: StrEnum | None, box: Rect) -> SeenElement:
+    return SeenElement(element, None if content is None else content.value, box)
+
+
+def _hall_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    side = stage_select.shape_box(image, stage_select.HALL_SIDE_BAR_BOX, "hall_side_bar")
+    if side is not None:
+        yield SeenElement(ModelElement.HALL_SIDE_BAR, None, side)
+        for button, box in stage_select.side_buttons(image):
+            yield _seen(ModelElement.HALL_SIDE_BUTTON, button, box)
+    sortie = stage_select.shape_box(image, stage_select.HALL_SORTIE_BOX, "hall_sortie")
+    if sortie is not None:
+        read = has_text(image, stage_select.HALL_SORTIE_TEXT_BOX, "text_hall_sortie")
+        yield SeenElement(ModelElement.HALL_SORTIE_BUTTON, "sortie" if read else None, sortie)
 
 
 @dataclass(frozen=True)
@@ -463,4 +501,5 @@ DETECTORS: tuple[ElementDetector, ...] = (
     ),
     _text(ModelElement.DOWNLOAD_LABEL, "download_label", DOWNLOAD_LABEL_BOX),
     _text(ModelElement.DOWNLOAD_NOTE, "download_note", DOWNLOAD_NOTE_BOX),
+    StageSelectDetector(),
 )

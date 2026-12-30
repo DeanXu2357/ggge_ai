@@ -32,6 +32,7 @@ class ModelScreen(StrEnum):
     DOWNLOAD_CHECK = "download_check"
     DOWNLOAD_PROGRESS = "download_progress"
     RESUME_BATTLE_CHECK = "resume_battle_check"
+    HALL_PAGE = "hall_page"
 
 
 class ModelElement(StrEnum):
@@ -95,6 +96,11 @@ class ModelElement(StrEnum):
     GAME_TITLE_DATA_SYNC_BUTTON = "game_title_data_sync_button"
     DOWNLOAD_LABEL = "download_label"
     DOWNLOAD_NOTE = "download_note"
+    HALL_SORTIE_BUTTON = "hall_sortie_button"
+    NAV_BAR = "nav_bar"
+    NAV_BUTTON = "nav_button"
+    HALL_SIDE_BAR = "hall_side_bar"
+    HALL_SIDE_BUTTON = "hall_side_button"
 
 
 class ModelPhase(StrEnum):

@@ -262,6 +262,14 @@
         {"element": "notice_left_button", "content": "leave"},
         {"element": "notice_right_button", "content": "sortie_again"}
       ]
+    },
+    {
+      "screen": "hall_page",
+      "needs": [
+        {"element": "nav_bar", "content": "home"},
+        {"element": "hall_side_bar"},
+        {"element": "hall_sortie_button", "content": "sortie"}
+      ]
     }
   ]
 }
