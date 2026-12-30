@@ -292,6 +292,15 @@
         {"element": "series_challenge_button"},
         {"element": "series_history_stage_button"}
       ]
+    },
+    {
+      "screen": "series_stage_info",
+      "needs": [
+        {"element": "nav_bar", "content": "stage"},
+        {"element": "page_title", "content": "main_stages"},
+        {"element": "page_button", "content": "select"},
+        {"element": "series_roadmap_button"}
+      ]
     }
   ]
 }

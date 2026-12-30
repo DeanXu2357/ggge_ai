@@ -13,6 +13,7 @@ from tests.ggge_ai_2.dataset import cases, load_image
 TEXTS = [
     ("text_series_challenge", stage_select.CHALLENGE_BOX, "series_list"),
     ("text_series_history_stage", stage_select.HISTORY_STAGE_BOX, "series_list"),
+    ("text_series_roadmap", stage_select.ROADMAP_BOX, "series_stage_info"),
     ("download_label", session.DOWNLOAD_LABEL_BOX, "download_progress"),
     ("download_note", session.DOWNLOAD_NOTE_BOX, "download_progress"),
     ("battle_menu_title", session.BATTLE_MENU_TITLE_BOX, "battle_main_setting"),

@@ -35,6 +35,7 @@ class ModelScreen(StrEnum):
     HALL_PAGE = "hall_page"
     STAGE_CHOSEN = "stage_chosen"
     SERIES_LIST = "series_list"
+    SERIES_STAGE_INFO = "series_stage_info"
 
 
 class ModelElement(StrEnum):
@@ -99,8 +100,10 @@ class ModelElement(StrEnum):
     DOWNLOAD_LABEL = "download_label"
     DOWNLOAD_NOTE = "download_note"
     PAGE_TITLE = "page_title"
+    PAGE_BUTTON = "page_button"
     SERIES_CHALLENGE_BUTTON = "series_challenge_button"
     SERIES_HISTORY_STAGE_BUTTON = "series_history_stage_button"
+    SERIES_ROADMAP_BUTTON = "series_roadmap_button"
     HALL_SORTIE_BUTTON = "hall_sortie_button"
     NAV_BAR = "nav_bar"
     NAV_BUTTON = "nav_button"

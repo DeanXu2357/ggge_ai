@@ -44,6 +44,10 @@ class SideButton(StrEnum):
     SHOP = "shop"
 
 
+class PageButton(StrEnum):
+    SELECT = "select"
+
+
 class Entrance(StrEnum):
     MAIN_STAGE = "main_stage"
     EVENT = "event"
@@ -91,6 +95,11 @@ SERIES_STRIP_BOX: Rect = (0, 95, 2340, 700)
 SERIES_TAG_ROWS = (420, 470)
 CHALLENGE_BOX: Rect = (182, 837, 403, 882)
 HISTORY_STAGE_BOX: Rect = (543, 894, 665, 929)
+ROADMAP_BOX: Rect = (1552, 895, 1722, 934)
+PAGE_BUTTON_BOX: Rect = (1804, 831, 2170, 954)
+PAGE_BUTTON_TEXT_BOXES: Mapping[PageButton, Rect] = {
+    PageButton.SELECT: (1948, 872, 2020, 912),
+}
 
 
 def shape_box(image: np.ndarray, box: Rect, name: str) -> Rect | None:
@@ -139,6 +148,10 @@ def entrances(image: np.ndarray) -> Iterator[tuple[Entrance | None, Rect]]:
         text = ENTRANCE_TEXT_BOXES[entrance]
         read = has_text(image, text, f"text_entrance_{entrance.value}")
         yield entrance if read else None, found
+
+
+def page_button_text(image: np.ndarray) -> PageButton | None:
+    return read_text(image, PAGE_BUTTON_TEXT_BOXES, "text_page_button")
 
 
 def has_series_tags(image: np.ndarray) -> bool:

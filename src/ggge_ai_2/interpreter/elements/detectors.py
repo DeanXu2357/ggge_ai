@@ -246,7 +246,7 @@ class StageSelectDetector:
                 for entrance, box in stage_select.entrances(image)
             ]
         elif title is stage_select.PageTitle.MAIN_STAGES:
-            found += _series_parts(image)
+            found += [*_series_parts(image), *_page_button(image)]
         return found
 
 
@@ -272,9 +272,16 @@ def _series_parts(image: np.ndarray) -> Iterator[SeenElement]:
     for element, box, name in (
         (ModelElement.SERIES_CHALLENGE_BUTTON, stage_select.CHALLENGE_BOX, "challenge"),
         (ModelElement.SERIES_HISTORY_STAGE_BUTTON, stage_select.HISTORY_STAGE_BOX, "history_stage"),
+        (ModelElement.SERIES_ROADMAP_BUTTON, stage_select.ROADMAP_BOX, "roadmap"),
     ):
         if has_text(image, box, f"text_series_{name}"):
             yield SeenElement(element, None, box)
+
+
+def _page_button(image: np.ndarray) -> Iterator[SeenElement]:
+    box = stage_select.shape_box(image, stage_select.PAGE_BUTTON_BOX, "page_button")
+    if box is not None:
+        yield _seen(ModelElement.PAGE_BUTTON, stage_select.page_button_text(image), box)
 
 
 @dataclass(frozen=True)
