@@ -77,6 +77,7 @@ class MapSync(Protocol):
     @property
     def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]: ...
     def finished(self) -> bool: ...
+    def can_continue(self, belief: Belief) -> bool: ...
     def decide(self, belief: Belief) -> MapSyncAction: ...
 
 
@@ -272,6 +273,12 @@ class MapSyncPlanner:
             and not self._pending_units(terrain.judgment)
             and not terrain.empty_cells()
         )
+
+    def can_continue(self, belief: Belief) -> bool:
+        """Tell whether the battle is still open. An unknown screen can be a part of it."""
+        if belief.ui is None or belief.ui.screen is OVERVIEW:
+            return True
+        return isinstance(self._navigate(belief, (OVERVIEW,), way_back), UiAction)
 
     def decide(self, belief: Belief) -> MapSyncAction:
         last_map: MapReading | None = None

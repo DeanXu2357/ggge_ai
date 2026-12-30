@@ -76,6 +76,9 @@ class TracedMapSync:
     def finished(self) -> bool:
         return self.inner.finished()
 
+    def can_continue(self, belief: Belief) -> bool:
+        return self.inner.can_continue(belief)
+
     def decide(self, belief: Belief) -> MapSyncAction:
         with tracer.start_as_current_span("map_sync.decide") as span:
             action = self.inner.decide(belief)

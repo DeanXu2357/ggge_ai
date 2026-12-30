@@ -76,6 +76,16 @@ class UiScreen(StrEnum):
     WEAPON_INFO = "weapon_info"
     WEAPON_INFO_IN_UNIT_DETAIL = "weapon_info_in_unit_detail"
     MECH_PROPERTY_LIST_IN_UNIT_DETAIL = "mech_property_list_in_unit_detail"
+    GAME_TITLE = "game_title"
+    HALL_PAGE = "hall_page"
+    RETRY_BATTLE_CHECK = "retry_battle_check"
+    GIVE_UP_BATTLE_CHECK = "give_up_battle_check"
+    UNIT_VACANCY_CHECK = "unit_vacancy_check"
+    ERROR_300_NOTIFY = "error_300_notify"
+    DOWNLOAD_CHECK = "download_check"
+    AD_WINDOW = "ad_window"
+    DOWNLOAD_PROGRESS = "download_progress"
+    RESUME_BATTLE_CHECK = "resume_battle_check"
 
 
 class UiAutoMode(StrEnum):
@@ -99,6 +109,16 @@ class UiOperation(StrEnum):
     UNIT_DETAIL_ABILITY_SCROLL = "unit_detail_ability__scroll"
     UNIT_DETAIL_STATE_SCROLL = "unit_detail_state__scroll"
     UNIT_DETAIL_SUMMARY_MECH_PROPERTY = "unit_detail_summary__mech_property"
+    SERIES_LIST_SERIES = "series_list__series"
+    SERIES_LIST_SCROLL = "series_list__series_strip"
+    SERIES_STAGE_INFO_BACK = "series_stage_info__back"
+    SERIES_STAGE_INFO_SELECT = "series_stage_info__select"
+    STORY_STAGE_LIST_BACK = "story_stage_list__back"
+    STORY_STAGE_LIST_STAGE = "story_stage_list__stage_node"
+    STORY_STAGE_LIST_SCROLL = "story_stage_list__stage_strip"
+    STORY_STAGE_LIST_SORTIE_PREPARE = "story_stage_list__sortie_prepare"
+    SORTIE_PREP_BACK = "sortie_prep__back"
+    SORTIE_PREP_SORTIE = "sortie_prep__sortie"
 
 
 @dataclass(frozen=True)

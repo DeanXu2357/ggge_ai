@@ -7,10 +7,13 @@ usage:
 
 docs/spec/run-loop-options.md describes each option.
 
-Start on the story stage list. --stage gives the id of the stage that the run enters.
-The run does not check the id. --llm-config names the models that the run asks, and the
-order of their fallback. The run needs ANTHROPIC_API_KEY in the environment only when the config
-uses a model of Anthropic. The stage store reads GGGE_DATABASE_URL. Evidence:
+Start on any screen that the agent knows. --stage gives the id of the stage that the run
+enters, for example story-1-1-hard. The run finds the stage in the lists. A battle that is open
+at the start is always given up, also when it is a battle of the same stage. With
+--auto-checked, the run stays in the open battle and does not check its stage.
+--llm-config names the models that the run asks, and the order of their fallback. The run needs
+ANTHROPIC_API_KEY in the environment only when the config uses a model of Anthropic. The stage
+store reads GGGE_DATABASE_URL. Evidence:
 data/runs/<timestamp>/run.json, run.log, steps.jsonl and frames/. run.json gives the
 versions, the start options, and the start and the end of the run. With --keep-frames,
 stream/ holds each frame that the interpreter reads as <seq>.png, and frames.csv gives the

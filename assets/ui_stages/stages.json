@@ -1780,6 +1780,182 @@
       ]
     },
     {
+      "name": "retry_battle_check",
+      "zh": "確認重試",
+      "kind": "overlay",
+      "control": "player",
+      "description": "戰鬥中標題「確認重試」的視窗，內文「確定要重試這場戰鬥嗎？」「重試戰鬥不會消耗AP／挑戰次數。」，底部有「取消」「重試」。",
+      "buttons": [
+        {
+          "name": "retry_battle_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」，回到戰鬥選單",
+          "to": ["battle_main_setting"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "retry_battle_check__retry",
+          "zh": "重試",
+          "description": "右下藍色「重試」，從頭開始這場戰鬥",
+          "to": ["player_phase_overview"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "give_up_battle_check",
+      "zh": "確認放棄",
+      "kind": "overlay",
+      "control": "player",
+      "description": "戰鬥中標題「確認放棄」的視窗，內文「確定要放棄這場戰鬥嗎？」「放棄戰鬥不會消耗AP／挑戰次數。」「在這場戰鬥中奪取的單位將會無效。」，底部有「取消」「放棄」。",
+      "buttons": [
+        {
+          "name": "give_up_battle_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」，回到戰鬥選單",
+          "to": ["battle_main_setting"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "give_up_battle_check__give_up",
+          "zh": "放棄",
+          "description": "右下「放棄」，離開這場戰鬥，回到該系列的故事關卡列表",
+          "to": ["story_stage_list"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "unit_vacancy_check",
+      "zh": "確認編制空位",
+      "kind": "overlay",
+      "control": "player",
+      "description": "出擊準備按「出擊」後的視窗，標題「確認」，內文「編制內有空位。」「確定要直接出擊嗎？」，中央有「開發」，底部有「取消」「出擊」。",
+      "buttons": [
+        {
+          "name": "unit_vacancy_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」，回到出擊準備",
+          "to": ["sortie_prep"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "unit_vacancy_check__sortie",
+          "zh": "出擊",
+          "description": "右下藍色「出擊」，以目前的編制進入關卡",
+          "to": ["battle_info_preview", "download_check"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "error_300_notify",
+      "zh": "錯誤 300 通知",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題「錯誤」的視窗，內文「錯誤代碼：300」「發生工作階段錯誤。」「將返回標題。」，底部只有「返回標題」。任何畫面和遊戲伺服器連線時都可能跳出。",
+      "buttons": [
+        {
+          "name": "error_300_notify__return_to_title",
+          "zh": "返回標題",
+          "description": "底部中央「返回標題」",
+          "to": ["game_title"],
+          "rect": [0.428, 0.733, 0.58, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "download_check",
+      "zh": "下載確認",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題畫面上標題「下載」的視窗，內文「即將下載開始遊戲所需的資料。」與資料大小，底部有「取消」「下載」。",
+      "buttons": [
+        {
+          "name": "download_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」",
+          "to": [],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "download_check__download",
+          "zh": "下載",
+          "description": "右下藍色「下載」",
+          "to": ["download_progress"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "ad_window",
+      "zh": "廣告視窗",
+      "kind": "overlay",
+      "control": "player",
+      "description": "蓋在遊戲大廳上的販售廣告：大張宣傳圖片，圖片下方有「關閉」「移動」。圖片內容隨商品改變。關閉後可能接著跳出下一則廣告。",
+      "buttons": [
+        {
+          "name": "ad_window__close",
+          "zh": "關閉",
+          "description": "左下灰色「關閉」",
+          "to": ["hall_page"],
+          "rect": [0.348, 0.865, 0.502, 0.977],
+          "deadline": 15.0
+        },
+        {
+          "name": "ad_window__move",
+          "zh": "移動",
+          "description": "右下藍色「移動」，前往販售頁面，不要按",
+          "to": [],
+          "rect": [0.509, 0.869, 0.663, 0.977],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
+      "name": "download_progress",
+      "zh": "下載進度",
+      "kind": "page",
+      "control": "game",
+      "description": "下載遊戲資料的畫面：滿版的作品插圖，下方有「Downloading...」、百分比、資料大小與進度條，底部說明「根據連線環境，下載完畢可能需要花費一些時間。」。沒有可按的按鈕，下載完會自己回到標題畫面。",
+      "buttons": [],
+      "game_to": ["game_title"]
+    },
+    {
+      "name": "resume_battle_check",
+      "zh": "回到中斷的戰鬥",
+      "kind": "overlay",
+      "control": "player",
+      "description": "標題畫面上標題「回到中斷的戰鬥」的視窗，內文「資料已更新，未能取得進行中戰鬥的中斷資料。」「要回到戰鬥開頭，再次出擊嗎？」，底部有「退出」「再次出擊」。",
+      "buttons": [
+        {
+          "name": "resume_battle_check__leave",
+          "zh": "退出",
+          "description": "左下「退出」，放棄這場戰鬥，進入主畫面",
+          "to": ["hall_page"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "resume_battle_check__sortie_again",
+          "zh": "再次出擊",
+          "description": "右下藍色「再次出擊」，從頭開始這場戰鬥",
+          "to": ["battle_info_preview"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 20.0
+        }
+      ]
+    },
+    {
       "name": "skip_result_list",
       "zh": "略過關卡的獎勵確認頁",
       "kind": "page",
@@ -1831,7 +2007,7 @@
           "name": "game_title__start",
           "zh": "開始",
           "description": "畫面任意處（TAP TO START）",
-          "to": [],
+          "to": ["download_check", "resume_battle_check"],
           "rect": [0.0, 0.0, 1.0, 1.0],
           "deadline": 15.0
         },
@@ -2372,6 +2548,7 @@
           "zh": "公告",
           "description": "左側「公告」",
           "to": [],
+          "rect": [0.067, 0.343, 0.14, 0.469],
           "deadline": 15.0
         },
         {
@@ -2379,6 +2556,7 @@
           "zh": "獎勵",
           "description": "左側禮物圖示",
           "to": [],
+          "rect": [0.067, 0.469, 0.14, 0.593],
           "deadline": 15.0
         },
         {
@@ -2386,6 +2564,7 @@
           "zh": "使命",
           "description": "左側「使命」",
           "to": [],
+          "rect": [0.067, 0.593, 0.14, 0.716],
           "deadline": 15.0
         },
         {
@@ -2393,6 +2572,7 @@
           "zh": "商店",
           "description": "左側「商店」",
           "to": [],
+          "rect": [0.067, 0.716, 0.14, 0.847],
           "deadline": 15.0
         },
         {
@@ -2421,6 +2601,7 @@
           "zh": "出擊",
           "description": "右下「出擊 MAIN STAGE」",
           "to": [],
+          "rect": [0.699, 0.653, 0.932, 0.844],
           "deadline": 15.0
         },
         {
@@ -2428,6 +2609,7 @@
           "zh": "主畫面",
           "description": "主導覽列的「主畫面」",
           "to": [],
+          "rect": [0.068, 0.912, 0.188, 0.993],
           "deadline": 15.0
         },
         {
@@ -2435,6 +2617,7 @@
           "zh": "強化",
           "description": "主導覽列的「強化」",
           "to": [],
+          "rect": [0.188, 0.912, 0.308, 0.993],
           "deadline": 15.0
         },
         {
@@ -2442,13 +2625,17 @@
           "zh": "開發",
           "description": "主導覽列的「開發」",
           "to": [],
+          "rect": [0.308, 0.912, 0.429, 0.993],
           "deadline": 15.0
         },
         {
           "name": "hall_page__nav_stage",
           "zh": "關卡",
           "description": "主導覽列的「關卡」",
-          "to": [],
+          "to": [
+            "stage_chosen"
+          ],
+          "rect": [0.429, 0.912, 0.578, 0.993],
           "deadline": 15.0
         },
         {
@@ -2456,6 +2643,7 @@
           "zh": "個人基地",
           "description": "主導覽列的「個人基地」",
           "to": [],
+          "rect": [0.578, 0.912, 0.699, 0.993],
           "deadline": 15.0
         },
         {
@@ -2463,6 +2651,7 @@
           "zh": "機體補給",
           "description": "主導覽列的「機體補給」",
           "to": [],
+          "rect": [0.699, 0.912, 0.82, 0.993],
           "deadline": 15.0
         },
         {
@@ -2470,6 +2659,7 @@
           "zh": "選單",
           "description": "主導覽列的「選單」",
           "to": [],
+          "rect": [0.82, 0.912, 0.94, 0.993],
           "deadline": 15.0
         }
       ]
@@ -2685,7 +2875,9 @@
           "name": "series_list__back",
           "zh": "返回",
           "description": "標題左邊的返回箭頭",
-          "to": [],
+          "to": [
+            "stage_chosen"
+          ],
           "rect": [0.075, 0.016, 0.143, 0.076],
           "deadline": 15.0
         },
@@ -2698,7 +2890,7 @@
             "series_intro_anime"
           ],
           "dynamic": true,
-          "rect": [0.338, 0.357, 0.525, 0.65],
+          "rect": [0.0, 0.088, 1.0, 0.83],
           "deadline": 12.2
         },
         {
@@ -2706,9 +2898,12 @@
           "zh": "作品列捲動",
           "description": "中間橫向排列的作品區，左右滑動露出其他作品",
           "gesture": "swipe_x",
-          "to": [],
-          "rect": [0.0, 0.065, 1.0, 0.65],
-          "deadline": 15.0
+          "to": [
+            "series_list"
+          ],
+          "rect": [0.2, 0.3, 0.8, 0.44],
+          "duration": 0.9,
+          "deadline": 3.0
         },
         {
           "name": "series_list__challenge",
@@ -2918,19 +3113,24 @@
           "name": "story_stage_list__stage_node",
           "zh": "關卡台座",
           "description": "左側的一個關卡",
-          "to": [],
+          "to": [
+            "story_stage_list"
+          ],
           "dynamic": true,
-          "rect": [0.188, 0.574, 0.263, 0.878],
-          "deadline": 15.0
+          "rect": [0.0, 0.52, 0.57, 0.885],
+          "deadline": 4.0
         },
         {
           "name": "story_stage_list__stage_strip",
           "zh": "關卡列捲動",
           "description": "左下的關卡台座列，左右滑動露出其他關卡",
           "gesture": "swipe_x",
-          "to": [],
+          "to": [
+            "story_stage_list"
+          ],
           "rect": [0.0, 0.57, 0.525, 0.885],
-          "deadline": 15.0
+          "duration": 0.9,
+          "deadline": 3.0
         },
         {
           "name": "story_stage_list__roadmap",
@@ -3169,7 +3369,8 @@
           "zh": "返回",
           "description": "標題左邊的返回箭頭",
           "to": [
-            "eternal_stage_list"
+            "eternal_stage_list",
+            "story_stage_list"
           ],
           "rect": [0.075, 0.016, 0.143, 0.081],
           "deadline": 3.1
@@ -3209,9 +3410,17 @@
         {
           "name": "sortie_prep__unit_card",
           "zh": "機體卡片",
-          "description": "五張機體卡片中的一張",
+          "description": "五張機體卡片中的一張，不含右下的駕駛員頭像。按下後進入選擇選單，選單還沒有定義",
           "to": [],
           "rect": [0.37, 0.2, 0.765, 0.683],
+          "deadline": 15.0
+        },
+        {
+          "name": "sortie_prep__pilot_card",
+          "zh": "駕駛員頭像",
+          "description": "機體卡片右下的駕駛員頭像，每張卡片一個。按下後進入選擇選單，選單還沒有定義",
+          "to": [],
+          "rect": [0.563, 0.538, 0.632, 0.683],
           "deadline": 15.0
         },
         {
@@ -3225,7 +3434,7 @@
         {
           "name": "sortie_prep__support",
           "zh": "支援人員",
-          "description": "下方支援人員欄",
+          "description": "下方支援人員欄。按下後進入選擇選單，選單還沒有定義",
           "to": [],
           "rect": [0.233, 0.71, 0.693, 0.872],
           "deadline": 15.0
@@ -3271,7 +3480,9 @@
           "zh": "出擊",
           "description": "右下橘色「出擊」，經過 loading 進入關卡說明。編隊有不符合關卡標籤的單位時不會出擊：畫面中央跳出全寬提示「編制內含有不符合標籤的角色。」約 0.5 秒，畫面留在出擊準備（裝置運行 20261024-182741）",
           "to": [
-            "battle_info_preview"
+            "battle_info_preview",
+            "unit_vacancy_check",
+            "download_check"
           ],
           "rect": [0.733, 0.861, 0.888, 0.97],
           "deadline": 15.0
@@ -4363,7 +4574,9 @@
           "name": "battle_main_setting__give_up",
           "zh": "放棄",
           "description": "紅色「放棄」",
-          "to": [],
+          "to": [
+            "give_up_battle_check"
+          ],
           "rect": [0.149, 0.753, 0.259, 0.818],
           "deadline": 15.0
         },
@@ -4371,7 +4584,7 @@
           "name": "battle_main_setting__retry",
           "zh": "重試",
           "description": "「重試」",
-          "to": [],
+          "to": ["retry_battle_check"],
           "rect": [0.268, 0.753, 0.375, 0.818],
           "deadline": 15.0
         },

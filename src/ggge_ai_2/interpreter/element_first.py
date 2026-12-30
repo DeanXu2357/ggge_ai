@@ -13,9 +13,10 @@ from ggge_ai_2.interpreter.contract import (
 )
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.seen_map import seen_map
+from ggge_ai_2.interpreter.seen_options import seen_options
 from ggge_ai_2.interpreter.seen_unit_detail import seen_unit_detail
 from ggge_ai_2.mapparser.contract import MapParser, MapScope
-from ggge_ai_2.screenmodel.contract import ScreenModel
+from ggge_ai_2.screenmodel.contract import ModelElement, ScreenModel
 from ggge_ai_2.stream.contract import Frame
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock, UnitDetailParser
 
@@ -56,4 +57,8 @@ class ElementFirstInterpreter:
             turn=judgment.turn,
             map=None if reading is None else seen_map(reading),
             unit_detail=None if detail is None else seen_unit_detail(detail),
+            options=seen_options(elements),
+            page_button_locked=any(
+                found.element is ModelElement.PAGE_BUTTON_LOCK for found in elements
+            ),
         )

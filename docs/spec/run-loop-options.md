@@ -7,15 +7,17 @@
 uv run python scripts/run_loop_v2.py --stage STAGE [options]
 ```
 
-Start the run on the story stage list. `--stage` is the only necessary option.
+Start the run on any screen that the agent knows. The run finds the stage in the lists and enters
+it. It always gives up a battle that is open at the start, also a battle of the same stage.
+`--stage` is the only necessary option.
 
 ## Stage and survey
 
 | Option | Default | Effect |
 |---|---|---|
-| `--stage STAGE` | necessary | The id of the stage that the run plays, for example `uc-hard-1`. The run does not check the id. |
+| `--stage STAGE` | necessary | The id of the stage that the run enters, for example `story-1-1-hard`: the place of the series in the list, the number of the stage, and the difficulty. With an id of another form, the run logs a warning and does not look for the stage. |
 | `--resurvey` | off | Survey the stage again, and compare the result with the stored data. |
-| `--auto-checked` | off | Start on the overview of a stage in progress. First turn AUTO off by hand. |
+| `--auto-checked` | off | Start on the overview of a stage in progress, and stay in that battle. The run does not check its stage. First turn AUTO off by hand. |
 
 ## Phone
 

@@ -651,6 +651,17 @@ class UiBasis:
 
 
 @dataclass(frozen=True)
+class OptionReading:
+    """One option in the scroll area of a list: a series or a stage."""
+
+    # The value of a 'Series', or the text of a 'Stage'.
+    name: str
+    box: tuple[int, int, int, int]
+    selected: bool = False
+    locked: bool = False
+
+
+@dataclass(frozen=True)
 class Sensed:
     still: StillWindow
     # None on a lock, on a passing screen, and on a frame that the interpreter does not know.
@@ -664,6 +675,8 @@ class Sensed:
     map: MapReading | None = None
     detail: UnitDetailReading | None = None
     fallback_checked: bool = False
+    options: tuple[OptionReading, ...] = ()
+    page_button_locked: bool = False
 
 
 @dataclass(frozen=True)

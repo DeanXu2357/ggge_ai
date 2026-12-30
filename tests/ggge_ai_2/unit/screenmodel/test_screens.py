@@ -101,7 +101,7 @@ def test_check_rejects_allowed_elements_that_are_unknown_repeated_or_not_a_list(
 def test_check_lists_names_that_the_model_does_not_define() -> None:
     data = _every_screen(
         _screen(OVERVIEW, needs=[{"element": "turn_bx"}]),
-        _screen("game_title"),
+        _screen("login_page"),
     )
 
     with pytest.raises(InvalidScreens) as raised:
@@ -109,7 +109,7 @@ def test_check_lists_names_that_the_model_does_not_define() -> None:
 
     assert raised.value.problems == (
         "player_phase_overview: 'turn_bx' is not a ModelElement",
-        "'game_title' is not a ModelScreen",
+        "'login_page' is not a ModelScreen",
     )
 
 

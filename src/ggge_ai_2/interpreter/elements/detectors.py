@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 import numpy as np
 
@@ -28,17 +29,50 @@ from ggge_ai_2.interpreter.elements.battle_hud import (
     SWITCH_UNIT_SEARCH,
     TEMPLATE_SCORE,
 )
+from ggge_ai_2.interpreter.elements.ad import (
+    AD_BUTTON_BOXES,
+    AD_FRAME_BOX,
+    AD_FRAME_SCORE,
+    AD_LABEL_BOXES,
+)
 from ggge_ai_2.interpreter.elements.choice_button import choice_buttons
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.elements.description_panel import description_panel
 from ggge_ai_2.interpreter.elements.fast_forward import has_fast_forward
 from ggge_ai_2.interpreter.elements.mech_property_list import CORNER_BOX as MECH_PROPERTY_CORNER_BOX
 from ggge_ai_2.interpreter.elements.mech_property_list import TITLE_BOX as MECH_PROPERTY_TITLE_BOX
+from ggge_ai_2.interpreter.elements.notice import (
+    BUTTON_SCORE,
+    FRAME_SCORE,
+    PLACES,
+    TITLE_SCORE,
+    NoticePlace,
+    NoticeTitle,
+    notice_button,
+    notice_error_code,
+    notice_frame,
+    notice_label,
+    notice_message,
+    notice_title,
+    outline,
+)
 from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
 from ggge_ai_2.interpreter.elements.region import Region, locate
 from ggge_ai_2.interpreter.elements.round_button import ROUND_CENTER, ROUND_RADII, round_button
+from ggge_ai_2.interpreter.elements.scroll_options import series_cards, stage_nodes
+from ggge_ai_2.interpreter.elements.session import (
+    BATTLE_MENU_GIVE_UP_BOX,
+    BATTLE_MENU_RETRY_BOX,
+    BATTLE_MENU_TITLE_BOX,
+    DOWNLOAD_LABEL_BOX,
+    DOWNLOAD_NOTE_BOX,
+    GAME_TITLE_DATA_SYNC_BOX,
+    GAME_TITLE_MENU_BOX,
+)
+from ggge_ai_2.interpreter.elements import stage_select
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
+from ggge_ai_2.interpreter.elements.text import has_text
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
 from ggge_ai_2.interpreter.elements.turn_box import TURN_BOX_REGION, turn_box_shift
 from ggge_ai_2.interpreter.elements.unit_detail import (
@@ -160,6 +194,197 @@ class TemplateDetector:
         return (SeenElement(self.element, None, (x + left, y + top, x + right, y + bottom)),)
 
 
+NOTICE_BUTTONS = {
+    NoticePlace.LEFT: ModelElement.NOTICE_LEFT_BUTTON,
+    NoticePlace.RIGHT: ModelElement.NOTICE_RIGHT_BUTTON,
+    NoticePlace.CENTER: ModelElement.NOTICE_CENTER_BUTTON,
+}
+
+
+@dataclass(frozen=True)
+class NoticeDetector:
+    """Detect the notice window, then its title, then the parts that the title gives."""
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        frame = notice_frame(image)
+        if frame.score < FRAME_SCORE:
+            return ()
+        found = [SeenElement(ModelElement.NOTICE_FRAME, None, frame.box)]
+        title, fit = notice_title(image)
+        if fit.score < TITLE_SCORE:
+            return found
+        found.append(SeenElement(ModelElement.NOTICE_TITLE, title.value, fit.box))
+        for place in PLACES[title]:
+            shape = notice_button(image, place)
+            if shape.score >= BUTTON_SCORE:
+                label = notice_label(image, place)
+                content = None if label is None else label.value
+                found.append(SeenElement(NOTICE_BUTTONS[place], content, shape.box))
+        if title is NoticeTitle.ERROR:
+            read = notice_error_code(image)
+            if read is not None:
+                code, box = read
+                found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
+        if title is NoticeTitle.CONFIRM:
+            read = notice_message(image)
+            if read is not None:
+                message, box = read
+                found.append(SeenElement(ModelElement.NOTICE_MESSAGE, message.value, box))
+        return found
+
+
+@dataclass(frozen=True)
+class AdDetector:
+    """Detect the frame of an advertisement, then its buttons with their text."""
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        frame = outline(image, AD_FRAME_BOX, "ad_frame")
+        if frame.score < AD_FRAME_SCORE:
+            return ()
+        found = [SeenElement(ModelElement.AD_FRAME, None, frame.box)]
+        for button, box in AD_BUTTON_BOXES.items():
+            shape = outline(image, box, f"ad_button_{button.value}")
+            if shape.score >= BUTTON_SCORE and has_text(
+                image, AD_LABEL_BOXES[button], f"ad_label_{button.value}"
+            ):
+                found.append(SeenElement(ModelElement.AD_BUTTON, button.value, shape.box))
+        return found
+
+
+@dataclass(frozen=True)
+class StageSelectDetector:
+    """Detect the bar and the title of a page, then only the parts that this page can have."""
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        found: list[SeenElement] = []
+        titled = stage_select.page_title(image)
+        title = None if titled is None else titled[0]
+        if titled is not None:
+            found.append(SeenElement(ModelElement.PAGE_TITLE, titled[0].value, titled[1]))
+        if title is stage_select.PageTitle.SORTIE_PREP:
+            return (*found, *_sortie_prep_parts(image))
+        bar = stage_select.shape_box(image, stage_select.NAV_BAR_BOX, "nav_bar")
+        if bar is None:
+            return found
+        tab = stage_select.nav_tab(image)
+        found.append(_seen(ModelElement.NAV_BAR, tab, bar))
+        found += [
+            _seen(ModelElement.NAV_BUTTON, button, box)
+            for button, box in stage_select.nav_buttons(image)
+        ]
+        if tab is stage_select.NavTab.HOME:
+            found += _hall_parts(image)
+        elif title is stage_select.PageTitle.STAGES:
+            found += [
+                _seen(ModelElement.ENTRANCE_CARD, entrance, box)
+                for entrance, box in stage_select.entrances(image)
+            ]
+            found += [
+                _seen(ModelElement.ENTRANCE_LOCK, entrance, box)
+                for entrance, box in stage_select.locked_entrances(image)
+            ]
+        elif title is stage_select.PageTitle.MAIN_STAGES:
+            found += [*_series_parts(image), *_page_button(image)]
+        elif title is stage_select.PageTitle.SELECT_STAGE:
+            found += [*_stage_list_parts(image), *_page_button(image)]
+        return found
+
+
+def _seen(element: ModelElement, content: StrEnum | None, box: Rect) -> SeenElement:
+    return SeenElement(element, None if content is None else content.value, box)
+
+
+def _hall_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    side = stage_select.shape_box(image, stage_select.HALL_SIDE_BAR_BOX, "hall_side_bar")
+    if side is not None:
+        yield SeenElement(ModelElement.HALL_SIDE_BAR, None, side)
+        for button, box in stage_select.side_buttons(image):
+            yield _seen(ModelElement.HALL_SIDE_BUTTON, button, box)
+    sortie = stage_select.shape_box(image, stage_select.HALL_SORTIE_BOX, "hall_sortie")
+    if sortie is not None:
+        read = has_text(image, stage_select.HALL_SORTIE_TEXT_BOX, "text_hall_sortie")
+        yield SeenElement(ModelElement.HALL_SORTIE_BUTTON, "sortie" if read else None, sortie)
+
+
+def _series_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    cards = list(series_cards(image))
+    if cards:
+        yield SeenElement(ModelElement.SERIES_STRIP, None, stage_select.SERIES_STRIP_BOX)
+    for series, box in cards:
+        yield _seen(ModelElement.SERIES_CARD, series, box)
+    for element, box, name in (
+        (ModelElement.SERIES_CHALLENGE_BUTTON, stage_select.CHALLENGE_BOX, "challenge"),
+        (ModelElement.SERIES_HISTORY_STAGE_BUTTON, stage_select.HISTORY_STAGE_BOX, "history_stage"),
+        (ModelElement.SERIES_ROADMAP_BUTTON, stage_select.ROADMAP_BOX, "roadmap"),
+    ):
+        if has_text(image, box, f"text_series_{name}"):
+            yield SeenElement(element, None, box)
+
+
+def _stage_list_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    if stage_select.has_stage_nodes(image):
+        yield SeenElement(ModelElement.STAGE_STRIP, None, stage_select.STAGE_STRIP_BOX)
+        for node in stage_nodes(image):
+            yield SeenElement(ModelElement.STAGE_NODE, str(node.stage), node.box)
+            if node.selected:
+                yield SeenElement(ModelElement.SELECTED_STAGE, str(node.stage), node.box)
+            # Both have the box of their stage, which tells the stage that they belong to.
+            if node.state is not None:
+                yield SeenElement(ModelElement.STAGE_STATE, node.state.value, node.box)
+            if node.stars is not None:
+                yield SeenElement(ModelElement.STAGE_STARS, str(node.stars), node.box)
+    info = stage_select.shape_box(image, stage_select.STAGE_INFO_BOX, "stage_info")
+    if info is not None:
+        yield SeenElement(ModelElement.STAGE_INFO_PANEL, None, info)
+    skip = stage_select.shape_box(image, stage_select.SKIP_BUTTON_BOX, "skip_button")
+    if skip is not None:
+        yield _seen(ModelElement.STAGE_SKIP_BUTTON, stage_select.skip_button_text(image), skip)
+
+
+def _page_button(image: np.ndarray) -> Iterator[SeenElement]:
+    box = stage_select.page_button(image)
+    if box is None:
+        return
+    button = stage_select.page_button_text(image)
+    yield _seen(ModelElement.PAGE_BUTTON, button, box)
+    if button is not None and stage_select.is_locked(image, button):
+        yield _seen(ModelElement.PAGE_BUTTON_LOCK, button, box)
+
+
+def _sortie_prep_parts(image: np.ndarray) -> Iterator[SeenElement]:
+    for squad, box in stage_select.squads(image):
+        yield _seen(ModelElement.SQUAD_BUTTON, squad, box)
+    for number, box in stage_select.unit_blocks(image):
+        yield SeenElement(ModelElement.UNIT_BLOCK, str(number), box)
+        # The state has the box of its block, which tells the block that it belongs to.
+        state = stage_select.unit_block_state(image, number)
+        if state is not None:
+            yield SeenElement(ModelElement.UNIT_BLOCK_STATE, state.value, box)
+        if state is stage_select.UnitBlockState.FILLED:
+            pilot = stage_select.pilot_block(box)
+            yield SeenElement(ModelElement.PILOT_BLOCK, str(number), pilot)
+    for element, found in (
+        (
+            ModelElement.SUPPORT_PICTURE,
+            stage_select.shape_box(image, stage_select.SUPPORT_PICTURE_BOX, "support_picture"),
+        ),
+        (ModelElement.SUPPORT_INFO, stage_select.support_info(image)),
+    ):
+        if found is not None:
+            yield SeenElement(element, None, found)
+    for button, box in stage_select.formation_buttons(image):
+        yield _seen(ModelElement.FORMATION_BUTTON, button, box)
+        if button is not None and stage_select.is_locked(image, button):
+            yield _seen(ModelElement.FORMATION_BUTTON_LOCK, button, box)
+    sortie = stage_select.shape_box(image, stage_select.SORTIE_BUTTON_BOX, "sortie_button")
+    if sortie is not None:
+        content = "sortie" if stage_select.has_sortie_text(image) else None
+        yield SeenElement(ModelElement.SORTIE_BUTTON, content, sortie)
+        cost = stage_select.sortie_cost(image)
+        if cost is not None:
+            yield SeenElement(ModelElement.SORTIE_COST, str(cost), stage_select.SORTIE_COST_BOX)
+
+
 @dataclass(frozen=True)
 class PlaceDetector:
     element: ModelElement
@@ -267,6 +492,15 @@ def _unit_detail_tab(image: np.ndarray) -> str | None:
 def _unit_detail_bottom(image: np.ndarray) -> str | None:
     bottom = unit_detail_bottom(image)
     return None if bottom is UnitDetailBottom.ABSENT else bottom.value
+
+
+def _text(element: ModelElement, name: str, box: Rect) -> ShapeDetector:
+    return ShapeDetector(element, _region(box), lambda image: has_text(image, box, name))
+
+
+def _region(box: Rect) -> Region:
+    left, top, right, bottom = box
+    return left / WIDTH, top / HEIGHT, right / WIDTH, bottom / HEIGHT
 
 
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
@@ -385,4 +619,18 @@ DETECTORS: tuple[ElementDetector, ...] = (
         WEAPON_INFO_SCORE,
         element_box(MECH_PROPERTY_TITLE_BOX),
     ),
+    NoticeDetector(),
+    AdDetector(),
+    _text(ModelElement.BATTLE_MENU_TITLE, "battle_menu_title", BATTLE_MENU_TITLE_BOX),
+    _text(ModelElement.BATTLE_MENU_GIVE_UP_BUTTON, "battle_menu_give_up", BATTLE_MENU_GIVE_UP_BOX),
+    _text(ModelElement.BATTLE_MENU_RETRY_BUTTON, "battle_menu_retry", BATTLE_MENU_RETRY_BOX),
+    _text(ModelElement.GAME_TITLE_MENU_BUTTON, "game_title_menu", GAME_TITLE_MENU_BOX),
+    _text(
+        ModelElement.GAME_TITLE_DATA_SYNC_BUTTON,
+        "game_title_data_sync",
+        GAME_TITLE_DATA_SYNC_BOX,
+    ),
+    _text(ModelElement.DOWNLOAD_LABEL, "download_label", DOWNLOAD_LABEL_BOX),
+    _text(ModelElement.DOWNLOAD_NOTE, "download_note", DOWNLOAD_NOTE_BOX),
+    StageSelectDetector(),
 )

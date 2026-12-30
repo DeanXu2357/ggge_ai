@@ -99,7 +99,7 @@ class MapSyncPlan:
         return self.planner.finished()
 
     def still_valid(self, belief: Belief) -> bool:
-        return not self.planner.finished()
+        return not self.planner.finished() and self.planner.can_continue(belief)
 
     @traced
     def next(self, belief: Belief) -> Step:
