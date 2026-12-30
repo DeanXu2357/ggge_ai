@@ -2,7 +2,10 @@
 
 usage:
   uv run python scripts/run_loop_v2.py --stage STAGE [--resurvey] [--keep-frames]
-      [--serial R5CRC37JBYJ] [--device adb|service] [--device-socket PATH]
+      [--auto-checked] [--serial R5CRC37JBYJ] [--device adb|service] [--device-socket PATH]
+      [--llm-config PATH] [--stages PATH] [--trace-plans] [--otlp-endpoint HOST:PORT]
+
+docs/spec/run-loop-options.md describes each option.
 
 Start on the story stage list. --stage gives the id of the stage that the run enters.
 The run does not check the id. --llm-config names the models that the run asks, and the
@@ -14,7 +17,7 @@ stream/ holds each frame that the interpreter reads as <seq>.png, and frames.csv
 capture time of each seq. At the end, the run deletes stream/ of each run before the newest
 20 runs that kept frames, as scripts/prune_runs.py does.
 --device service reaches the phone through the device service on --device-socket; the
-service must run. The app version still comes from adb on both paths.
+service must run.
 """
 
 from __future__ import annotations

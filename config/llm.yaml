@@ -1,6 +1,7 @@
 # The models that the agent asks, and the use of each. 'use' gives a list of model names for
 # each caller. The agent asks the first one. When a model is not available or gives no whole
-# answer, the agent asks the next one. The run starts only when each model in 'use' is ready.
+# answer, the agent asks the next one. The run starts only when the first model of each caller is
+# ready.
 use:
   # Names the screen when the element interpreter does not know it.
   interpreter: [qwen4-35b]

@@ -165,3 +165,8 @@ def test_the_check_needs_an_api_key_and_sends_nothing() -> None:
         claude(messages, api_key=None).check()
 
     assert not messages.calls
+
+
+def test_a_request_without_an_api_key_is_unavailable() -> None:
+    with pytest.raises(LlmUnavailable, match="ANTHROPIC_API_KEY"):
+        claude(Messages(), api_key=None).ask(REQUEST)

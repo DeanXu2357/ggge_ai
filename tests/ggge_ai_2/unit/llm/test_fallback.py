@@ -49,9 +49,11 @@ def test_the_last_error_comes_out_when_no_model_answers() -> None:
         chain.ask(REQUEST)
 
 
-def test_the_check_covers_each_model() -> None:
-    first, second = FakeLlm(), FakeLlm(error=LlmUnavailable("down"))
+def test_the_check_covers_only_the_first_model() -> None:
+    ready, down = FakeLlm(), FakeLlm(error=LlmUnavailable("down"))
 
+    FallbackLlm((ready, down)).check()
     with pytest.raises(LlmUnavailable, match="down"):
-        FallbackLlm((first, second)).check()
-    assert first.checks == 1
+        FallbackLlm((down, ready)).check()
+
+    assert (ready.checks, down.checks) == (1, 1)

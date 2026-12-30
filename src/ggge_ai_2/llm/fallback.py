@@ -24,5 +24,5 @@ class FallbackLlm:
         return last.ask(request)
 
     def check(self) -> None:
-        for llm in self.llms:
-            llm.check()
+        """Check only the first model. A run can start while a fallback is down."""
+        self.llms[0].check()

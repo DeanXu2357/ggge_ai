@@ -21,6 +21,8 @@ class ClaudeLlm:
     model: str
 
     def ask(self, request: LlmRequest) -> LlmAnswer:
+        # Without a key, the SDK raises an error that is not an 'APIError'.
+        self.check()
         system: list[TextBlockParam] = []
         if request.system:
             system.append(
