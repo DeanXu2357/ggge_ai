@@ -29,6 +29,7 @@ class ModelScreen(StrEnum):
     GAME_TITLE = "game_title"
     RETRY_BATTLE_CHECK = "retry_battle_check"
     ERROR_300_NOTIFY = "error_300_notify"
+    DOWNLOAD_PROGRESS = "download_progress"
 
 
 class ModelElement(StrEnum):
@@ -90,6 +91,8 @@ class ModelElement(StrEnum):
     BATTLE_MENU_RETRY_BUTTON = "battle_menu_retry_button"
     GAME_TITLE_MENU_BUTTON = "game_title_menu_button"
     GAME_TITLE_DATA_SYNC_BUTTON = "game_title_data_sync_button"
+    DOWNLOAD_LABEL = "download_label"
+    DOWNLOAD_NOTE = "download_note"
 
 
 class ModelPhase(StrEnum):

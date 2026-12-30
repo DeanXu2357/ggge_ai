@@ -55,9 +55,13 @@ from ggge_ai_2.interpreter.elements.session import (
     BATTLE_MENU_GIVE_UP_BOX,
     BATTLE_MENU_RETRY_BOX,
     BATTLE_MENU_TITLE_BOX,
+    DOWNLOAD_LABEL_BOX,
+    DOWNLOAD_NOTE_BOX,
     GAME_TITLE_DATA_SYNC_BOX,
     GAME_TITLE_MENU_BOX,
     SESSION_SCORE,
+    has_download_label,
+    has_download_note,
 )
 from ggge_ai_2.interpreter.elements.tap_to_next import TAP_TO_NEXT_REGION, has_tap_to_next
 from ggge_ai_2.interpreter.elements.top_left_title import top_left_title_match
@@ -328,6 +332,11 @@ def _session_text(element: ModelElement, name: str, box: Rect) -> TemplateDetect
     return TemplateDetector(element, name, search(box), SESSION_SCORE, element_box(box))
 
 
+def _region(box: Rect) -> Region:
+    left, top, right, bottom = box
+    return left / WIDTH, top / HEIGHT, right / WIDTH, bottom / HEIGHT
+
+
 UNIT_DETAIL_PARTS: dict[str, ModelElement] = {
     "detail_button": ModelElement.UNIT_DETAIL_DETAIL_BUTTON,
     "pilot_panel": ModelElement.UNIT_DETAIL_PILOT_PANEL,
@@ -458,4 +467,6 @@ DETECTORS: tuple[ElementDetector, ...] = (
         "game_title_data_sync",
         GAME_TITLE_DATA_SYNC_BOX,
     ),
+    ShapeDetector(ModelElement.DOWNLOAD_LABEL, _region(DOWNLOAD_LABEL_BOX), has_download_label),
+    ShapeDetector(ModelElement.DOWNLOAD_NOTE, _region(DOWNLOAD_NOTE_BOX), has_download_note),
 )

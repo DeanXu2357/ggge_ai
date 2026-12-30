@@ -237,6 +237,13 @@
         {"element": "notice_error_code", "content": "300"},
         {"element": "notice_center_button", "content": "return_to_title"}
       ]
+    },
+    {
+      "screen": "download_progress",
+      "needs": [
+        {"element": "download_label"},
+        {"element": "download_note"}
+      ]
     }
   ]
 }

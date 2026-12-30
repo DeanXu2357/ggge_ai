@@ -1822,6 +1822,15 @@
       ]
     },
     {
+      "name": "download_progress",
+      "zh": "下載進度",
+      "kind": "page",
+      "control": "game",
+      "description": "下載遊戲資料的畫面：滿版的作品插圖，下方有「Downloading...」、百分比、資料大小與進度條，底部說明「根據連線環境，下載完畢可能需要花費一些時間。」。沒有可按的按鈕，下載完會自己回到標題畫面。",
+      "buttons": [],
+      "game_to": ["game_title"]
+    },
+    {
       "name": "skip_result_list",
       "zh": "略過關卡的獎勵確認頁",
       "kind": "page",

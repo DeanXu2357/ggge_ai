@@ -79,6 +79,7 @@ class UiScreen(StrEnum):
     GAME_TITLE = "game_title"
     RETRY_BATTLE_CHECK = "retry_battle_check"
     ERROR_300_NOTIFY = "error_300_notify"
+    DOWNLOAD_PROGRESS = "download_progress"
 
 
 class UiAutoMode(StrEnum):
