@@ -29,6 +29,12 @@ from ggge_ai_2.interpreter.elements.battle_hud import (
     SWITCH_UNIT_SEARCH,
     TEMPLATE_SCORE,
 )
+from ggge_ai_2.interpreter.elements.ad import (
+    AD_BUTTON_BOXES,
+    AD_FRAME_BOX,
+    AD_FRAME_SCORE,
+    AD_LABEL_BOXES,
+)
 from ggge_ai_2.interpreter.elements.choice_button import choice_buttons
 from ggge_ai_2.interpreter.elements.contract import ElementDetector
 from ggge_ai_2.interpreter.elements.description_panel import description_panel
@@ -47,6 +53,7 @@ from ggge_ai_2.interpreter.elements.notice import (
     notice_frame,
     notice_label,
     notice_title,
+    outline,
 )
 from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
 from ggge_ai_2.interpreter.elements.pilot_row import pilot_row
@@ -216,6 +223,24 @@ class NoticeDetector:
             if read is not None:
                 code, box = read
                 found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
+        return found
+
+
+@dataclass(frozen=True)
+class AdDetector:
+    """Detect the frame of an advertisement, then its buttons with their text."""
+
+    def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
+        frame = outline(image, AD_FRAME_BOX, "ad_frame")
+        if frame.score < AD_FRAME_SCORE:
+            return ()
+        found = [SeenElement(ModelElement.AD_FRAME, None, frame.box)]
+        for button, box in AD_BUTTON_BOXES.items():
+            shape = outline(image, box, f"ad_button_{button.value}")
+            if shape.score >= BUTTON_SCORE and has_text(
+                image, AD_LABEL_BOXES[button], f"ad_label_{button.value}"
+            ):
+                found.append(SeenElement(ModelElement.AD_BUTTON, button.value, shape.box))
         return found
 
 
@@ -559,6 +584,7 @@ DETECTORS: tuple[ElementDetector, ...] = (
         element_box(MECH_PROPERTY_TITLE_BOX),
     ),
     NoticeDetector(),
+    AdDetector(),
     _text(ModelElement.BATTLE_MENU_TITLE, "battle_menu_title", BATTLE_MENU_TITLE_BOX),
     _text(ModelElement.BATTLE_MENU_GIVE_UP_BUTTON, "battle_menu_give_up", BATTLE_MENU_GIVE_UP_BOX),
     _text(ModelElement.BATTLE_MENU_RETRY_BUTTON, "battle_menu_retry", BATTLE_MENU_RETRY_BOX),

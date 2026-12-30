@@ -1847,6 +1847,31 @@
       ]
     },
     {
+      "name": "ad_window",
+      "zh": "廣告視窗",
+      "kind": "overlay",
+      "control": "player",
+      "description": "蓋在遊戲大廳上的販售廣告：大張宣傳圖片，圖片下方有「關閉」「移動」。圖片內容隨商品改變。關閉後可能接著跳出下一則廣告。",
+      "buttons": [
+        {
+          "name": "ad_window__close",
+          "zh": "關閉",
+          "description": "左下灰色「關閉」",
+          "to": ["hall_page"],
+          "rect": [0.348, 0.865, 0.502, 0.977],
+          "deadline": 15.0
+        },
+        {
+          "name": "ad_window__move",
+          "zh": "移動",
+          "description": "右下藍色「移動」，前往販售頁面，不要按",
+          "to": [],
+          "rect": [0.509, 0.869, 0.663, 0.977],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
       "name": "download_progress",
       "zh": "下載進度",
       "kind": "page",

@@ -54,6 +54,7 @@ class Screen(StrEnum):
     RETRY_BATTLE_CHECK = "retry_battle_check"
     ERROR_300_NOTIFY = "error_300_notify"
     DOWNLOAD_CHECK = "download_check"
+    AD_WINDOW = "ad_window"
     DOWNLOAD_PROGRESS = "download_progress"
     RESUME_BATTLE_CHECK = "resume_battle_check"
 

@@ -248,6 +248,14 @@
       ]
     },
     {
+      "screen": "ad_window",
+      "needs": [
+        {"element": "ad_frame"},
+        {"element": "ad_button", "content": "close"},
+        {"element": "ad_button", "content": "move"}
+      ]
+    },
+    {
       "screen": "download_progress",
       "needs": [
         {"element": "download_label"},
