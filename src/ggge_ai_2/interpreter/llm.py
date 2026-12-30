@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-import base64
 import logging
 from dataclasses import dataclass
 
-import anthropic
 import cv2
-from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 
 from ggge_ai_2.interpreter.contract import Screen, Situation
+from ggge_ai_2.llm.contract import Llm, LlmCaller, LlmImage, LlmIncomplete, LlmRequest
 from ggge_ai_2.stream.contract import Frame
 
 log = logging.getLogger(__name__)
-tracer = trace.get_tracer(__name__)
+
+MAX_TOKENS = 1024
 
 ANSWER_SCHEMA: dict[str, object] = {
     "type": "object",
@@ -33,78 +32,55 @@ class Answer(BaseModel):
 
 @dataclass(frozen=True)
 class LlmInterpreter:
-    client: anthropic.Anthropic
+    llm: Llm
     system: str
-    model: str = "claude-haiku-5-5"
     width: int = 1170
 
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
-        attributes = {"llm.model": self.model, "llm.caller": "interpreter"}
-        with tracer.start_as_current_span("llm", attributes=attributes):
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=1024,
-                system=[
-                    {"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}
-                ],
-                output_config={
-                    "effort": "low",
-                    "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
-                },
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "image",
-                                "source": {
-                                    "type": "base64",
-                                    "media_type": "image/jpeg",
-                                    "data": self._encode(frame),
-                                },
-                            },
-                            {
-                                "type": "text",
-                                "text": "Candidate screens: "
-                                + ", ".join(sorted(c.value for c in candidates)),
-                            },
-                        ],
-                    }
-                ],
-            )
-        if response.stop_reason == "refusal":
-            log.warning("llm refusal", extra={"frame_seq": frame.seq})
-            return None
-        text = next((block.text for block in response.content if block.type == "text"), None)
+        request = LlmRequest(
+            LlmCaller.INTERPRETER,
+            "Candidate screens: " + ", ".join(sorted(c.value for c in candidates)),
+            ANSWER_SCHEMA,
+            MAX_TOKENS,
+            self.system,
+            LlmImage("image/jpeg", self._encode(frame)),
+        )
+        # 'LlmUnavailable' goes to the loop. None would tell it that no known screen shows, and
+        # the recovery then taps the screen.
         try:
-            answer = None if text is None else Answer.model_validate_json(text)
-        except ValidationError:
-            answer = None
-        if answer is None:
+            reply = self.llm.ask(request)
+        except LlmIncomplete as error:
             log.warning(
-                "llm answer unreadable",
-                extra={"frame_seq": frame.seq, "stop_reason": response.stop_reason},
+                "llm answer incomplete", extra={"frame_seq": frame.seq, "error": str(error)}
+            )
+            return None
+        try:
+            answer = Answer.model_validate_json(reply.text)
+        except ValidationError:
+            log.warning(
+                "llm answer unreadable", extra={"frame_seq": frame.seq, "model": reply.model}
             )
             return None
         log.info(
             "llm answer",
             extra={
                 "frame_seq": frame.seq,
+                "model": reply.model,
                 "screen": answer.screen,
                 "reason": answer.reason,
-                "cache_read_input_tokens": response.usage.cache_read_input_tokens,
-                "input_tokens": response.usage.input_tokens,
+                "cache_read_input_tokens": reply.cached_tokens,
+                "input_tokens": reply.input_tokens,
             },
         )
         if answer.screen not in Screen:
             return None
         return Situation(frame.seq, Screen(answer.screen))
 
-    def _encode(self, frame: Frame) -> str:
+    def _encode(self, frame: Frame) -> bytes:
         h, w = frame.image.shape[:2]
         size = (self.width, round(h * self.width / w))
         small = cv2.resize(frame.image, size, interpolation=cv2.INTER_AREA)
         ok, jpeg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 85])
         if not ok:
             raise ValueError("JPEG encoding failed")
-        return base64.standard_b64encode(jpeg.tobytes()).decode()
+        return jpeg.tobytes()

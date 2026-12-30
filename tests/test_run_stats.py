@@ -18,8 +18,9 @@ import pytest
 import yaml
 
 from ggge_ai_2.telemetry.otlp_file import OtlpJsonFileExporter
-from ggge_ai_2.textreader.claude import ClaudeTextReader
+from ggge_ai_2.llm.claude import ClaudeLlm
 from ggge_ai_2.textreader.contract import TextKind
+from ggge_ai_2.textreader.llm import LlmTextReader
 from ggge_ai_2.textreader.traced import TracedTextReader
 from scripts.statistics.run_stats import (
     MetricError,
@@ -383,7 +384,7 @@ def test_the_spans_of_the_sdk_give_the_llm_metrics(
     transport = httpx2.MockTransport(lambda request: httpx2.Response(200, json=message))
     client = anthropic.Anthropic(api_key="test", http_client=httpx2.Client(transport=transport))
     image = np.full((40, 200, 3), 220, np.uint8)
-    reader = TracedTextReader(ClaudeTextReader(client, HAIKU))
+    reader = TracedTextReader(LlmTextReader(ClaudeLlm(client, HAIKU)))
     assert reader.read(image, TextKind.NAME) == ("光之翼",)
     new = commit(repo, "fix")
     run_dir = write_run(tmp_path / "runs", "20261202-000000", new, [record("text read", 1.0)])

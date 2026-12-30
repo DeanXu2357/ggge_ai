@@ -2,8 +2,7 @@
 
 Usage: uv run python scripts/benchmark_text_reader.py data OUT_DIR MODEL [MODEL ...]
 
-A model with a name that starts with 'claude-' goes to the Anthropic API, and the client
-reads ANTHROPIC_API_KEY from the environment. Each other model goes to the local Ollama.
+MODEL is the name of a model in 'config/llm.yaml'.
 
 The script cuts the crops with the OpenCV parser, so a crop is the crop of a live survey.
 Each crop goes to each model once after one warm-up call. The script writes the crops, the
@@ -17,18 +16,17 @@ import time
 import unicodedata
 from pathlib import Path
 
-import anthropic
 import cv2
 import numpy as np
 
 from ggge_ai_2.stream.contract import Frame
-from ggge_ai_2.textreader.claude import ClaudeTextReader
-from ggge_ai_2.textreader.contract import TextKind, TextReader
-from ggge_ai_2.textreader.ollama import OllamaTextReader
+from ggge_ai_2.llm.config import load_model
+from ggge_ai_2.textreader.contract import TextKind
+from ggge_ai_2.textreader.llm import LlmTextReader
 from ggge_ai_2.unitdetailparser.contract import ReadingBlock
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 
-BASE_URL = "http://localhost:11434"
+CONFIG = Path("config/llm.yaml")
 # The crops that show only '無': the survey gives them by OpenCV, so no model reads them.
 NONE_CROPS: set[str] = set()
 
@@ -105,12 +103,6 @@ def loose(lines: list[str]) -> list[str]:
     return [unicodedata.normalize("NFKC", line).replace(" ", "") for line in lines]
 
 
-def text_reader(model: str) -> TextReader:
-    if model.startswith("claude-"):
-        return ClaudeTextReader(anthropic.Anthropic(timeout=60.0), model)
-    return OllamaTextReader(BASE_URL, model, 300.0, 8192)
-
-
 def texts(data: Path, name: str) -> list[dict]:
     path = data / name / "texts.jsonl"
     return [
@@ -130,7 +122,7 @@ def main(data: Path, out: Path, models: list[str]) -> None:
     ]
     answers: dict[str, dict[str, list[str] | None]] = {}
     for model in models:
-        reader = text_reader(model)
+        reader = LlmTextReader(load_model(CONFIG, model))
         reader.read(images[truth[0]["crop"]], TextKind.NAME)
         seconds: dict[str, float] = {}
         answers[model] = {}

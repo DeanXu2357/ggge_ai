@@ -251,7 +251,7 @@ each purpose, provider and model, without and with the change:
 | Column | Tells |
 |---|---|
 | `purpose` | `read` with the kind of text (`name`, `text`, `chip`, `logo`), `to_chinese` for the name of a series, or `interpreter` for the name of a screen |
-| `provider` | the service that got the call, for example `anthropic` or `ollama` |
+| `provider` | the service that got the call, for example `anthropic`, `llama-swap` or `ollama` |
 | `model` | the model that the call asked for |
 | `runs` | how many of the complete runs made such calls. The medians are of these runs only |
 | `median_s`, `p95_s` | the time of one call. It includes the retries of the SDK |
