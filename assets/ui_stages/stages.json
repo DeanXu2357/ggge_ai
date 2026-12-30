@@ -2800,7 +2800,9 @@
           "name": "series_list__back",
           "zh": "返回",
           "description": "標題左邊的返回箭頭",
-          "to": [],
+          "to": [
+            "stage_chosen"
+          ],
           "rect": [0.075, 0.016, 0.143, 0.076],
           "deadline": 15.0
         },

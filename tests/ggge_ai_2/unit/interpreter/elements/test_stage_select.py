@@ -50,3 +50,7 @@ def test_finds_each_button_at_the_left_of_the_hall() -> None:
         "mission",
         "shop",
     ]
+
+
+def test_finds_the_strip_of_the_series() -> None:
+    assert _found(_image("rec20261014-468"), ModelElement.SERIES_STRIP) == [None]

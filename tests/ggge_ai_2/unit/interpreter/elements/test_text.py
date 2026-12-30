@@ -4,13 +4,15 @@ import cv2
 import numpy as np
 import pytest
 
-from ggge_ai_2.interpreter.elements import session
+from ggge_ai_2.interpreter.elements import session, stage_select
 from ggge_ai_2.interpreter.elements.region import template
 from ggge_ai_2.interpreter.elements.text import has_text
 from ggge_ai_2.screenmodel.contract import Rect
 from tests.ggge_ai_2.dataset import cases, load_image
 
 TEXTS = [
+    ("text_series_challenge", stage_select.CHALLENGE_BOX, "series_list"),
+    ("text_series_history_stage", stage_select.HISTORY_STAGE_BOX, "series_list"),
     ("download_label", session.DOWNLOAD_LABEL_BOX, "download_progress"),
     ("download_note", session.DOWNLOAD_NOTE_BOX, "download_progress"),
     ("battle_menu_title", session.BATTLE_MENU_TITLE_BOX, "battle_main_setting"),

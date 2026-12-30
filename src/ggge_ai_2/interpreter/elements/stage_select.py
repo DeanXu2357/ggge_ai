@@ -13,6 +13,8 @@ import cv2
 import numpy as np
 
 from ggge_ai_2.interpreter.elements.notice import outline
+from ggge_ai_2.interpreter.elements.region import template
+from ggge_ai_2.interpreter.elements.shape import SHAPE_DIRECTIONS, direction_edges, edge_near
 from ggge_ai_2.interpreter.elements.text import has_text, read_text
 from ggge_ai_2.screenmodel.contract import Rect
 
@@ -22,6 +24,7 @@ SHAPE_SCORE = 0.9
 
 class PageTitle(StrEnum):
     STAGES = "stages"
+    MAIN_STAGES = "main_stages"
 
 
 class NavTab(StrEnum):
@@ -54,6 +57,7 @@ class Entrance(StrEnum):
 # The page of '關卡' has no back arrow, so its title starts more to the left.
 TITLE_BOXES: Mapping[PageTitle, Rect] = {
     PageTitle.STAGES: (175, 18, 305, 89),
+    PageTitle.MAIN_STAGES: (351, 18, 614, 88),
 }
 NAV_BAR_BOX: Rect = (158, 980, 2200, 1072)
 NAV_TAB_EDGES = (158, 441, 721, 1005, 1352, 1635, 1918, 2200)
@@ -82,6 +86,11 @@ ENTRANCE_TEXT_BOXES: Mapping[Entrance, Rect] = {
     Entrance.MASTER_LEAGUE: (1668, 640, 1790, 675),
     Entrance.DOMINATION_BATTLE: (1658, 450, 1751, 484),
 }
+SERIES_STRIP_BOX: Rect = (0, 95, 2340, 700)
+# The rows of the 'COMPLETE' tag. It is the only shape that all the tiles of the series share.
+SERIES_TAG_ROWS = (420, 470)
+CHALLENGE_BOX: Rect = (182, 837, 403, 882)
+HISTORY_STAGE_BOX: Rect = (543, 894, 665, 929)
 
 
 def shape_box(image: np.ndarray, box: Rect, name: str) -> Rect | None:
@@ -130,3 +139,26 @@ def entrances(image: np.ndarray) -> Iterator[tuple[Entrance | None, Rect]]:
         text = ENTRANCE_TEXT_BOXES[entrance]
         read = has_text(image, text, f"text_entrance_{entrance.value}")
         yield entrance if read else None, found
+
+
+def has_series_tags(image: np.ndarray) -> bool:
+    """Tell whether the strip shows a completed series, at any scroll position."""
+    return _strip_shows(image, SERIES_STRIP_BOX, SERIES_TAG_ROWS, "shape_series_tag")
+
+
+def _strip_shows(image: np.ndarray, strip: Rect, rows: tuple[int, int], name: str) -> bool:
+    left, _, right, _ = strip
+    top, bottom = rows
+    return float(_shape_map(image[top:bottom, left:right], name).max()) >= SHAPE_SCORE
+
+
+def _shape_map(image: np.ndarray, name: str) -> np.ndarray:
+    """Return the share of the template edges that fit, for each place of the template."""
+    labels = direction_edges(image)
+    shape = template(name)
+    hits = np.zeros(np.subtract(labels.shape, shape.shape) + 1, np.float32)
+    for direction in range(1, SHAPE_DIRECTIONS + 1):
+        edges = (shape == direction).astype(np.float32)
+        near = edge_near(labels, direction).astype(np.float32)
+        hits += cv2.matchTemplate(near, edges, cv2.TM_CCORR)
+    return hits / np.count_nonzero(shape)
