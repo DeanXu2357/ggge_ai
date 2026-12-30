@@ -624,6 +624,17 @@ class SeenUnitDetail:
 
 
 @dataclass(frozen=True)
+class SeenOption:
+    """One option in the scroll area of a list: a series or a stage."""
+
+    # The value of a 'Series', or the text of a 'Stage'.
+    name: str
+    box: tuple[int, int, int, int]
+    selected: bool = False
+    locked: bool = False
+
+
+@dataclass(frozen=True)
 class Situation:
     frame_seq: int
     screen: Screen
@@ -633,6 +644,9 @@ class Situation:
     turn: int | None = None
     map: SeenMap | None = None
     unit_detail: SeenUnitDetail | None = None
+    options: tuple[SeenOption, ...] = ()
+    # True when the main button of the page is dim: '選擇' or '出擊準備'.
+    page_button_locked: bool = False
 
 
 class TransitionFrame(Exception):

@@ -107,6 +107,16 @@ class UiOperation(StrEnum):
     UNIT_DETAIL_ABILITY_SCROLL = "unit_detail_ability__scroll"
     UNIT_DETAIL_STATE_SCROLL = "unit_detail_state__scroll"
     UNIT_DETAIL_SUMMARY_MECH_PROPERTY = "unit_detail_summary__mech_property"
+    SERIES_LIST_SERIES = "series_list__series"
+    SERIES_LIST_SCROLL = "series_list__series_strip"
+    SERIES_STAGE_INFO_BACK = "series_stage_info__back"
+    SERIES_STAGE_INFO_SELECT = "series_stage_info__select"
+    STORY_STAGE_LIST_BACK = "story_stage_list__back"
+    STORY_STAGE_LIST_STAGE = "story_stage_list__stage_node"
+    STORY_STAGE_LIST_SCROLL = "story_stage_list__stage_strip"
+    STORY_STAGE_LIST_SORTIE_PREPARE = "story_stage_list__sortie_prepare"
+    SORTIE_PREP_BACK = "sortie_prep__back"
+    SORTIE_PREP_SORTIE = "sortie_prep__sortie"
 
 
 @dataclass(frozen=True)

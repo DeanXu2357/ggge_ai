@@ -2840,7 +2840,7 @@
             "series_intro_anime"
           ],
           "dynamic": true,
-          "rect": [0.338, 0.357, 0.525, 0.65],
+          "rect": [0.0, 0.088, 1.0, 0.83],
           "deadline": 12.2
         },
         {
@@ -2848,9 +2848,12 @@
           "zh": "作品列捲動",
           "description": "中間橫向排列的作品區，左右滑動露出其他作品",
           "gesture": "swipe_x",
-          "to": [],
-          "rect": [0.0, 0.065, 1.0, 0.65],
-          "deadline": 15.0
+          "to": [
+            "series_list"
+          ],
+          "rect": [0.2, 0.3, 0.8, 0.44],
+          "duration": 0.9,
+          "deadline": 3.0
         },
         {
           "name": "series_list__challenge",
@@ -3060,19 +3063,24 @@
           "name": "story_stage_list__stage_node",
           "zh": "關卡台座",
           "description": "左側的一個關卡",
-          "to": [],
+          "to": [
+            "story_stage_list"
+          ],
           "dynamic": true,
-          "rect": [0.188, 0.574, 0.263, 0.878],
-          "deadline": 15.0
+          "rect": [0.0, 0.52, 0.57, 0.885],
+          "deadline": 4.0
         },
         {
           "name": "story_stage_list__stage_strip",
           "zh": "關卡列捲動",
           "description": "左下的關卡台座列，左右滑動露出其他關卡",
           "gesture": "swipe_x",
-          "to": [],
+          "to": [
+            "story_stage_list"
+          ],
           "rect": [0.0, 0.57, 0.525, 0.885],
-          "deadline": 15.0
+          "duration": 0.9,
+          "deadline": 3.0
         },
         {
           "name": "story_stage_list__roadmap",
