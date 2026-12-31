@@ -146,7 +146,6 @@ def test_a_box_just_under_a_hud_button_reads_its_terrain() -> None:
 
     assert reading is not None
     assert reading.tap_mark == TapMarkReading((2, 3), (Terrain.SPACE,))
-    assert (2, 3) not in reading.hidden_boxes
 
 
 def test_reads_the_terrain_box_over_the_banner_of_the_victory_condition() -> None:
@@ -157,13 +156,12 @@ def test_reads_the_terrain_box_over_the_banner_of_the_victory_condition() -> Non
     assert reading.tap_mark == TapMarkReading((3, 0), (Terrain.SPACE,))
 
 
-def test_a_mark_in_the_area_of_the_enemy_panel_gives_no_tap_mark() -> None:
+def test_reads_a_mark_in_the_area_of_the_enemy_panel() -> None:
     # The frame shows no enemy panel.
     reading = PARSER.parse(_overview(774340), MapScope(OVERVIEW_HUD, False))
 
-    assert reading is not None
-    assert MARKED_IN_PANEL_AREA not in {place.center for place in reading.places.values()}
-    assert reading.tap_mark is None
+    assert reading is not None and reading.tap_mark is not None
+    assert reading.places[reading.tap_mark.cell].center == MARKED_IN_PANEL_AREA
 
 
 # 'between_units' has the sprites of two units over the cell. 'flash' is the frame just after
@@ -211,6 +209,7 @@ def test_the_text_line_hides_the_marked_cell(
     assert hidden == under_text
     assert marked in hidden
     assert reading is not None
+    assert hidden <= reading.covered_cells
     assert hidden.isdisjoint(reading.cells)
     assert reading.tap_mark is None
 
@@ -226,22 +225,6 @@ def test_a_flash_without_the_triangle_gives_no_tap_mark() -> None:
 
     assert reading is not None
     assert reading.tap_mark is None
-
-
-def test_the_hidden_boxes_are_the_cells_whose_box_the_rule_hides() -> None:
-    frame, scope = _overview(774340), MapScope(OVERVIEW_HUD, False)
-    rects = with_text_line(frame.image, scope).occluded
-
-    reading = PARSER.parse(frame, scope)
-
-    assert reading is not None
-    expected = {
-        cell
-        for cell, place in reading.places.items()
-        if box_hidden(terrain_box(*place.corners[:2]), rects, 2340, 1080)
-    }
-    assert reading.hidden_boxes == expected
-    assert reading.hidden_boxes and set(reading.places) - reading.hidden_boxes
 
 
 def test_the_terrain_box_of_a_128_px_top_edge_spans_96_to_4_px_above_its_middle() -> None:
@@ -269,9 +252,8 @@ def test_the_terrain_box_scales_with_the_top_edge_of_the_cell(
         ((-1, 322, 211, 414), True),
         ((2130, 322, 2342, 414), True),
         ((354, -1, 566, 91), True),
-        ((1700, 80, 1912, 172), True),
     ],
-    ids=["clear", "under_a_button", "left_edge", "right_edge", "top_edge", "fixed_hud"],
+    ids=["clear", "under_a_button", "left_edge", "right_edge", "top_edge"],
 )
 def test_a_box_is_hidden_by_a_hud_rect_or_the_frame_edge(
     box: tuple[int, int, int, int], hidden: bool

@@ -15,6 +15,8 @@ BAND_HALF = 45
 CORE_HALF = 45
 LINE_HEIGHT = (24, 42)
 LINE_WIDTH_MIN = 60
+# The place of '敵軍全滅 / 第三軍全滅', the longest line in the runs up to 2026-12-31.
+LONGEST_LINE: Rect = (1012, 92, 1349, 120)
 # The largest space inside a line. The text '敵軍全滅 / 第三軍全滅' has wide spaces.
 SPACE_MAX = 30
 

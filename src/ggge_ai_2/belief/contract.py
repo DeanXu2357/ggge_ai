@@ -137,8 +137,13 @@ class MapReading:
     panel: UnitPanel | None
     enemy_panel: UnitPanel | None
     tap_mark: TapMarkReading | None = None
-    # The readable cells whose terrain box the HUD or the frame edge cuts.
-    hidden_boxes: frozenset[ViewCell] = frozenset()
+    # The squares of the grid that the frame shows whole, also beyond a border of the map.
+    # 'covered_cells' are under the HUD or the text line of this frame. What they hold is not
+    # known. 'max_covered_cells' also has the squares that the enemy panel, a longer text or
+    # the buttons can cover at the same camera place. This frame can show those squares. A
+    # number is negative when the square is left of or above all readable cells.
+    covered_cells: frozenset[ViewCell] = frozenset()
+    max_covered_cells: frozenset[ViewCell] = frozenset()
 
 
 class ParameterKind(StrEnum):

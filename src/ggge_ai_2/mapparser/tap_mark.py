@@ -82,9 +82,6 @@ BOX_HALF_WIDTH = 106.0
 # are for a top edge of REFERENCE_EDGE px, the median top edge of the marked cells in the
 # ruled frames map20261112-5 to -34.
 REFERENCE_EDGE = 128.0
-# The frame rectangle of the HUD that covers a terrain box but is no element of the screen
-# model: the three buttons at the top right (run 20261130-193521, frames 1105, 1117 and 1119).
-FIXED_HUD: tuple[Rect, ...] = ((1730, 10, 2215, 92),)
 # In the frames of five runs on one space stage, where the HUD and the frame edge leave out
 # no part of the cell above, 1352 of 1355 boxes are read. Their lowest score is 0.768, and
 # the highest score at a place without an icon is 0.66.
@@ -227,27 +224,13 @@ def terrain_box(top_left: tuple[float, float], top_right: tuple[float, float]) -
 
 
 def box_hidden(box: Rect, rects: tuple[Rect, ...], width: int, height: int) -> bool:
-    """Return True when the frame edge, a HUD rectangle or 'FIXED_HUD' cuts the box."""
+    """Return True when the frame edge or a HUD rectangle cuts the box."""
     left, top, right, bottom = box
     if left < 0 or top < 0 or right > width or bottom > height:
         return True
     return any(
         left < rect_right and rect_left < right and top < rect_bottom and rect_top < bottom
-        for rect_left, rect_top, rect_right, rect_bottom in (*rects, *FIXED_HUD)
-    )
-
-
-def hidden_boxes(lattice: Lattice, region: Region, rects: tuple[Rect, ...]) -> frozenset[ViewCell]:
-    """Return the readable cells whose terrain box 'box_hidden' holds for."""
-    return frozenset(
-        region.to_view((column, row))
-        for column, row in region.lattice_cells
-        if box_hidden(
-            terrain_box(lattice.project(column, row), lattice.project(column + 1, row)),
-            rects,
-            lattice.width,
-            lattice.height,
-        )
+        for rect_left, rect_top, rect_right, rect_bottom in rects
     )
 
 

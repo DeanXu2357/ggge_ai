@@ -45,6 +45,8 @@ from ggge_ai_2.planner.map_moves import (
     TapEmpty,
     TapEnemy,
     UiAction,
+    cell_for_mark,
+    mark_stays_visible,
 )
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner, SurveyDone
 from ggge_ai_2.planner.unit_survey import UnitSurvey
@@ -296,10 +298,10 @@ def test_a_failed_cell_is_tried_from_another_camera_place_then_given_up() -> Non
     assert (3, 1) in plan.terrain_unread
 
 
-def test_a_cell_whose_box_the_reading_hides_gets_no_try(
+def test_a_cell_under_a_covered_square_beyond_the_border_gets_no_try(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    start = replace(reading(), hidden_boxes=frozenset({(0, 0)}))
+    start = replace(reading(), covered_cells=frozenset({(0, -1)}))
 
     assert_only_a_mark_tap(survey({(0, 0)}), start, caplog)
 
@@ -357,7 +359,7 @@ def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
     # The target (3, 2) is below the middle row of the view, so a move toward it goes down. The
     # HUD hides the box of each view cell, so no move puts the target where its box fits.
     start = without(reading(), (3, 1))
-    start = replace(start, hidden_boxes=frozenset(start.cells))
+    start = replace(start, covered_cells=frozenset(start.cells))
     plan = survey({(3, 2)})
     senses = [sensed(1, start)]
     moves: list[MoveCamera] = []
@@ -377,7 +379,7 @@ def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
     assert second.move[1] > 0
 
 
-# The enemy panel area takes the top left cells out of the region. The middle of the view, (2, 1),
+# The open enemy panel takes the top left cells out of the region. The middle of the view, (2, 1),
 # is in the area, so a move toward a target there is no move.
 PANEL_AREA = tuple((x, y) for x in range(4) for y in range(2))
 
@@ -531,3 +533,54 @@ def test_with_nothing_tappable_in_view_the_planner_swipes_toward_the_nearest_gap
 
     assert isinstance(move, MoveCamera)
     assert move.move[0] < 0
+
+
+def test_an_enemy_that_the_panel_can_cover_gets_no_tap() -> None:
+    start = reading()
+
+    assert first_tap(survey(set(), unvisited={ENEMY}), start) == TapEnemy(ENEMY)
+    covered = replace(start, max_covered_cells=frozenset({ENEMY}))
+    assert first_tap(survey(set(), unvisited={ENEMY}), covered) != TapEnemy(ENEMY)
+
+
+# The swipe asks for one cell to the right, and the camera can move two. The mark on (3, 1) then
+# lands on (2, 1) or (1, 1).
+@pytest.mark.parametrize(
+    ("covered", "stays"), [((2, 1), False), ((1, 1), False), ((3, 1), True), ((0, 1), True)]
+)
+def test_a_mark_must_stay_visible_at_both_ends_of_a_move(covered: MapCell, stays: bool) -> None:
+    start = replace(reading(), max_covered_cells=frozenset({covered}))
+
+    assert mark_stays_visible(start, (3, 1), (1, 0)) is stays
+
+
+def test_the_mark_for_a_move_avoids_the_squares_that_the_hud_can_cover() -> None:
+    free = cell_for_mark(reading(), (1, 0))
+    assert free is not None
+    landing = (free[0] - 1, free[1])
+    start = replace(reading(), max_covered_cells=frozenset({landing}))
+
+    other = cell_for_mark(start, (1, 0))
+
+    assert other is not None and other != free
+    assert mark_stays_visible(start, other, (1, 0))
+
+
+# After the move the mark stands on (2, 1), or one cell from it.
+@pytest.mark.parametrize(
+    ("covered", "kept"),
+    [(frozenset({(2, 1)}), True), (frozenset({(1, 0)}), True), (frozenset(), False)],
+)
+def test_a_mark_that_a_move_can_hide_stays_the_live_mark(
+    covered: frozenset[MapCell], kept: bool
+) -> None:
+    plan = survey({(3, 1), (5, 3)})
+    assert first_tap(plan, reading()) == TapEmpty((3, 1))
+    marked = replace(reading(mark=box((3, 1), AIR)), max_covered_cells=covered)
+    plan.decide(belief(sensed(1, reading()), sensed(2, marked)))
+    plan._pending_tap = None
+    plan._move(marked, (1, 0))
+
+    plan.decide(belief(sensed(2, marked), sensed(3, reading())))
+
+    assert (plan._marked == (3, 1)) is kept

@@ -43,19 +43,35 @@ def _under_left_panel(place: CellPlace) -> bool:
     )
 
 
-def test_reads_no_cell_under_the_enemy_panel_area_in_a_frame_without_the_panel() -> None:
+def test_the_enemy_panel_area_without_the_panel_is_readable_and_can_be_covered() -> None:
     case = next(case for case in cases() if case.id == NO_PANEL_ID)
 
     reading = PARSER.parse(_frame(case), scope_of(case))
 
     assert reading is not None and reading.enemy_panel is None
-    assert [cell for cell, place in reading.places.items() if _under_left_panel(place)] == []
+    in_area = {cell for cell, place in reading.places.items() if _under_left_panel(place)}
+    assert in_area
+    assert in_area <= reading.max_covered_cells
+    assert in_area.isdisjoint(reading.covered_cells)
 
 
-def test_reads_a_unit_in_the_enemy_panel_area_as_cropped() -> None:
+def test_reads_a_unit_in_the_enemy_panel_area_as_whole() -> None:
     case = next(case for case in cases() if case.id == NO_PANEL_ID)
 
     reading = PARSER.parse(_frame(case), scope_of(case))
 
     assert reading is not None
-    assert [unit.cropped for unit in reading.units if unit.pos == (7, 1)] == [True]
+    assert [unit.cropped for unit in reading.units if unit.pos == (7, 1)] == [False]
+
+
+OPEN_PANEL_IDS = ("map20261112-1", "map20261112-2", "map20261112-3")
+
+
+@pytest.mark.parametrize("case_id", OPEN_PANEL_IDS)
+def test_an_open_enemy_panel_covers_its_cells(case_id: str) -> None:
+    case = next(case for case in cases() if case.id == case_id)
+
+    reading = PARSER.parse(_frame(case), scope_of(case))
+
+    assert reading is not None and reading.enemy_panel is not None
+    assert [cell for cell, place in reading.places.items() if _under_left_panel(place)] == []

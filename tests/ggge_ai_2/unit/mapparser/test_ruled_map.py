@@ -6,7 +6,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.dataset import Case, cases, load_image
-from tests.ggge_ai_2.unit.mapparser.panel_area import readable
+from tests.ggge_ai_2.unit.mapparser.readable_map import readable
 
 PARSER = OpenCvMapParser()
 MAP_CASES = [case for case in cases() if case.map is not None]

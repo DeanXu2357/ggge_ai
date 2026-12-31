@@ -76,7 +76,8 @@ def encode_record(record: Sensed) -> Json:
             if reading.tap_mark.terrain is None
             else [terrain.value for terrain in reading.tap_mark.terrain],
         },
-        "hidden_boxes": [list(cell) for cell in sorted(reading.hidden_boxes)],
+        "covered_cells": [list(cell) for cell in sorted(reading.covered_cells)],
+        "max_covered_cells": [list(cell) for cell in sorted(reading.max_covered_cells)],
     }
 
 
@@ -110,8 +111,9 @@ def decode_record(data: Json) -> Sensed:
             if tap_mark["terrain"] is None
             else tuple(Terrain(terrain) for terrain in tap_mark["terrain"]),
         ),
-        # A run before the hidden boxes has none in its log.
-        hidden_boxes=frozenset(_pair(cell) for cell in data.get("hidden_boxes", [])),
+        # A run before these two fields has none in its log.
+        covered_cells=frozenset(_pair(cell) for cell in data.get("covered_cells", [])),
+        max_covered_cells=frozenset(_pair(cell) for cell in data.get("max_covered_cells", [])),
     )
     phase = data["phase"]
     return Sensed(

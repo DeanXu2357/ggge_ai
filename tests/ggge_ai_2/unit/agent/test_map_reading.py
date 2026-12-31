@@ -24,7 +24,8 @@ def test_a_map_reading_comes_back_whole_from_the_map_of_the_interpreter() -> Non
             parsed.PilotPanel(parsed.PanelIcon.RED, None, 0, 10, parsed.PilotState.NORMAL, 300, None),
         ),
         tap_mark=parsed.TapMarkReading((1, 0), (parsed.Terrain.GROUND, parsed.Terrain.UNDERWATER)),
-        hidden_boxes=frozenset({(0, 0)}),
+        covered_cells=frozenset({(-1, 0), (2, 0)}),
+        max_covered_cells=frozenset({(-1, 0), (0, 0), (2, 0)}),
     )
     expected = belief.MapReading(
         cells={(0, 0): belief.CellReading.OCCUPIED, (1, 0): belief.CellReading.UNREADABLE},
@@ -43,7 +44,8 @@ def test_a_map_reading_comes_back_whole_from_the_map_of_the_interpreter() -> Non
             belief.PilotPanel(belief.PanelIcon.RED, None, 0, 10, belief.PilotState.NORMAL, 300, None),
         ),
         tap_mark=belief.TapMarkReading((1, 0), (belief.Terrain.GROUND, belief.Terrain.UNDERWATER)),
-        hidden_boxes=frozenset({(0, 0)}),
+        covered_cells=frozenset({(-1, 0), (2, 0)}),
+        max_covered_cells=frozenset({(-1, 0), (0, 0), (2, 0)}),
     )
 
     assert map_reading(seen_map(reading)) == expected

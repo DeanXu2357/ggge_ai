@@ -18,8 +18,9 @@ from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
 from ggge_ai_2.planner.map_moves import CameraRoom, Move, MoveCamera, TapAlly, TapEmpty
 from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
-from ggge_ai_2.planner.map_moves import in_view_range, is_readable, move_to_place, move_toward
-from ggge_ai_2.planner.map_moves import open_detail, shift_to_map, unit_anchors, view_centre
+from ggge_ai_2.planner.map_moves import in_view_range, mark_stays_visible, move_to_place
+from ggge_ai_2.planner.map_moves import move_toward, open_detail, shift_to_map, stays_visible
+from ggge_ai_2.planner.map_moves import unit_anchors, view_centre
 from ggge_ai_2.planner.map_moves import way_back
 from ggge_ai_2.planner.map_view import view_of
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey, unit_frames
@@ -183,6 +184,8 @@ class MapSyncPlanner:
     _shift: Move | None = field(default=None, init=False)
     # The map cell of the live tap mark.
     _marked: MapCell | None = field(default=None, init=False)
+    # True when the last camera move can have put the live mark where a frame does not show it.
+    _mark_hidden: bool = field(default=False, init=False)
     # The terrain box of a view of the exploration, by the index of the view.
     _boxes: dict[int, tuple[ViewCell, frozenset[Terrain]]] = field(
         default_factory=dict[int, tuple[ViewCell, frozenset[Terrain]]], init=False
@@ -379,7 +382,7 @@ class MapSyncPlanner:
                 return Wait()
             (x, y), jitter = self._last_move or (0, 0), self.MOVE_JITTER
             back = (-x + self.rng.uniform(-jitter, jitter), -y + self.rng.uniform(-jitter, jitter))
-            return self._move(back)
+            return self._move(latest, back)
         shift = shift_to_map(judgment.current, latest.cells)
         if self._terrain is not None:
             return self._harvest_step(judgment, latest, shift, belief, current)
@@ -426,7 +429,7 @@ class MapSyncPlanner:
             action = TapEnemy(candidate)
         elif self._mark_move is not None:
             (move, _), self._mark_move = self._mark_move, None
-            action = self._move(move)
+            action = self._move(latest, move)
         else:
             move = None if stalled else self.exploration_move(judgment)
             if move is None:
@@ -540,8 +543,10 @@ class MapSyncPlanner:
                 fail("no terrain box")
             else:
                 terrain.record(tap.map_cell, frozenset(mark.terrain))
-        elif mark is None:
+        elif mark is None and not self._mark_hidden:
             self._live_tap, self._marked = None, None
+        if mark is not None or tap is not None:
+            self._mark_hidden = False
         self._shift = shift
         return None if shift is None else frozenset(self._moved(c, shift) for c in reading.cells)
 
@@ -612,19 +617,14 @@ class MapSyncPlanner:
         self, latest: MapReading, move: Move, frame_seq: int, target: MapCell | None = None
     ) -> TapEmpty | MoveCamera | Wait:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
-        # across the swipe joins the next view to this one. The camera can move one cell more
-        # than the swipe asks (run 20261204-235128, frame 219), so the mark must stay in view
-        # after the longer move.
-        (x, y), mark = move, None if self._live_tap is None else latest.tap_mark
-        longer = (x + (x > 0) - (x < 0), y + (y > 0) - (y < 0))
-        if mark is None or not is_readable(
-            latest, (mark.cell[0] - longer[0], mark.cell[1] - longer[1])
-        ):
-            cell = cell_for_mark(latest, longer)
+        # across the swipe joins the next view to this one.
+        mark = None if self._live_tap is None else latest.tap_mark
+        if mark is None or not mark_stays_visible(latest, mark.cell, move):
+            cell = cell_for_mark(latest, move)
             if cell is not None:
                 self._mark_move = (move, target)
                 return self._tap_empty(cell, frame_seq, False)
-        return self._move(move)
+        return self._move(latest, move)
 
     def _harvest_step(
         self,
@@ -640,7 +640,7 @@ class MapSyncPlanner:
         assert belief.ui is not None and judgment.current is not None and terrain is not None
         if self._mark_move is not None:
             (move, target), self._mark_move = self._mark_move, None
-            action = self._move(move)
+            action = self._move(latest, move)
             if target is not None and in_view_range(judgment.current, target):
                 terrain.approached(target)
             return action
@@ -777,8 +777,8 @@ class MapSyncPlanner:
         shift: Move,
         judgment: MapJudgment,
     ) -> bool:
-        """Return whether each cell within 'EDGE_MARGIN' of a unit of 'size' on 'cell' is
-        readable or off the map.
+        """Return whether each cell within 'EDGE_MARGIN' of a unit of 'size' on 'cell' is off
+        the map, or is readable and stays visible when the tap opens a panel.
 
         In run 20261205-161313, frames 1053 to 1509, a tap on a unit in the top row of the view
         showed its panel, but the unit never read as locked.
@@ -795,15 +795,24 @@ class MapSyncPlanner:
                     or (rows.start_closed and map_y < 0)
                     or (rows.end_closed and map_y >= rows.length)
                 )
-                if not off_map and not is_readable(latest, (view_x, view_y)):
+                if not off_map and not stays_visible(latest, (view_x, view_y)):
                     return False
         return True
 
-    def _move(self, move: tuple[float, float]) -> MoveCamera | Wait:
+    def _mark_can_hide(self, latest: MapReading, move: tuple[float, float]) -> bool:
+        if latest.tap_mark is None:
+            return self._mark_hidden
+        x, y = (round(at - by) for at, by in zip(latest.tap_mark.cell, move, strict=True))
+        # The camera can stop one cell away from the asked place.
+        around = ((x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+        return not all(stays_visible(latest, cell) for cell in around)
+
+    def _move(self, latest: MapReading, move: tuple[float, float]) -> MoveCamera | Wait:
         if move == (0, 0):
             log.warning("no valid map swipe", extra={"move": move})
             return Wait()
         self._last_move = move
+        self._mark_hidden = self._mark_can_hide(latest, move)
         self._tapped_here.clear()
         return MoveCamera(move)
 
