@@ -16,7 +16,8 @@ from ggge_ai_2.mapparser.contract import (
 from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
 from ggge_ai_2.mapparser.markers import enemy_move_range, read_markers
 from ggge_ai_2.mapparser.region import Region, read_region
-from ggge_ai_2.mapparser.tap_mark import hidden_boxes, read_tap_mark
+from ggge_ai_2.mapparser.tap_mark import FIXED_HUD, hidden_boxes, read_tap_mark
+from ggge_ai_2.mapparser.text_line import read_text_line
 from ggge_ai_2.mapparser.topview import TopView, top_view
 from ggge_ai_2.mapparser.unit_panel import ENEMY, SELECTED, enemy_panel_area, read_panel
 from ggge_ai_2.mapparser.units import read_units
@@ -26,6 +27,7 @@ from ggge_ai_2.stream.contract import Frame
 @dataclass(frozen=True)
 class OpenCvMapParser:
     def parse(self, frame: Frame, scope: MapScope) -> MapReading | None:
+        scope = with_text_line(frame.image, scope)
         read = _read(frame.image, scope)
         if read is None:
             return None
@@ -64,6 +66,12 @@ class OpenCvMapParser:
             ),
             hidden_boxes=hidden_boxes(lattice, region, scope.occluded),
         )
+
+
+def with_text_line(image: np.ndarray, scope: MapScope) -> MapScope:
+    """Return the scope with the text line over the map as an occluded rectangle."""
+    line = read_text_line(image, (*scope.occluded, *FIXED_HUD))
+    return scope if line is None else replace(scope, occluded=(*scope.occluded, line))
 
 
 def _read(image: np.ndarray, scope: MapScope) -> tuple[Lattice, TopView, Border, Region] | None:

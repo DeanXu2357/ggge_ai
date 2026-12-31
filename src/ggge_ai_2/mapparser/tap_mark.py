@@ -82,11 +82,9 @@ BOX_HALF_WIDTH = 106.0
 # are for a top edge of REFERENCE_EDGE px, the median top edge of the marked cells in the
 # ruled frames map20261112-5 to -34.
 REFERENCE_EDGE = 128.0
-# The frame rectangles of the HUD that cover a terrain box but are no element of the screen
-# model: '敵軍全滅' and the three buttons at the top right (run 20261130-193521, frames 1105,
-# 1117 and 1119). The map cells under the text stay visible, so the cells alone do not show
-# it.
-FIXED_HUD: tuple[Rect, ...] = ((1080, 80, 1250, 130), (1730, 10, 2215, 92))
+# The frame rectangle of the HUD that covers a terrain box but is no element of the screen
+# model: the three buttons at the top right (run 20261130-193521, frames 1105, 1117 and 1119).
+FIXED_HUD: tuple[Rect, ...] = ((1730, 10, 2215, 92),)
 # In the frames of five runs on one space stage, where the HUD and the frame edge leave out
 # no part of the cell above, 1352 of 1355 boxes are read. Their lowest score is 0.768, and
 # the highest score at a place without an icon is 0.66.

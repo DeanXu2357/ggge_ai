@@ -2,7 +2,8 @@
 
 The labels count the cells that the frame shows whole and that the HUD of the frame does not
 cover. The parser also leaves out the cells in the area of the enemy panel when the frame
-shows no panel (#148). A unit with a cell there is cut.
+shows no panel (#148), and the cells under the text line over the map (#178). A unit with a
+cell there is cut.
 """
 
 from __future__ import annotations
@@ -29,6 +30,18 @@ PANEL_AREA_CELLS: dict[str, frozenset[ViewCell]] = {
     "rec20261014-672": _rows({0: (3,), 1: range(0, 4), 2: range(0, 4)}),
 }
 
+# The ruled cells whose inset box meets the text line, for example '敵軍全滅'.
+TEXT_LINE_CELLS: dict[str, frozenset[ViewCell]] = {
+    "map20261026-28": _rows({0: (0, 1)}),
+    "map20261026-51": _rows({0: (11, 12), 1: (11, 12)}),
+    "map20261112-1": _rows({0: (8, 9)}),
+    "map20261112-2": _rows({0: (8, 9)}),
+    "map20261112-3": _rows({0: (8,)}),
+    "map20261112-4": _rows({0: (8, 9)}),
+    "rec20261014-639": _rows({0: (8, 9)}),
+    "rec20261014-672": _rows({0: (5,)}),
+}
+
 
 def _footprint(unit: Unit) -> frozenset[ViewCell]:
     (column, row), (width, height) = unit
@@ -38,7 +51,7 @@ def _footprint(unit: Unit) -> frozenset[ViewCell]:
 def readable(case: Case) -> MapLabel:
     label = case.map
     assert label is not None
-    area = PANEL_AREA_CELLS.get(case.id, frozenset())
+    area = PANEL_AREA_CELLS.get(case.id, frozenset()) | TEXT_LINE_CELLS.get(case.id, frozenset())
     cells = label.cells - area
     cut = frozenset(unit for unit in label.units if _footprint(unit) & area)
     moved = {pos for pos, _ in cut}
