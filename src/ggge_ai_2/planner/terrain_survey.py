@@ -199,9 +199,10 @@ class TerrainSurvey:
 
     def _failed_place(self, cell: WorldCell) -> ScreenCell | None:
         """Return the place on the screen where a new tap on 'cell' is no use."""
-        # The box of a cell at a border shows only with the camera at that border. A corner cell
-        # has no other place, so a new tap at the same place is the only new try.
-        return None if self.borders(cell) else self._failed_places.get(cell)
+        # A corner cell gets a tap only with the camera at two borders. It has no other place, so a
+        # new tap at the same place is the only new try.
+        is_corner = len(self.borders(cell)) > 1
+        return None if is_corner else self._failed_places.get(cell)
 
 
 def _leaves(borders: frozenset[Edge], move: Move) -> bool:

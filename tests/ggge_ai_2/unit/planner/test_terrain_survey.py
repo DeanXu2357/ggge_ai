@@ -196,6 +196,25 @@ def test_a_failed_cell_gets_its_next_tap_at_another_place_on_the_screen() -> Non
     assert tap(terrain, after, frame(after)) == to_screen(after, target)
 
 
+@pytest.mark.parametrize(
+    ("target", "origin"),
+    [((9, 0), (6, TOP)), ((0, 6), (LEFT, 4)), ((19, 6), (RIGHT, 4))],
+    ids=["top", "left", "right"],
+)
+def test_a_failed_border_cell_gets_its_next_tap_at_another_place_along_the_border(
+    target: WorldCell, origin: WorldCell
+) -> None:
+    terrain, failed = survey(target), to_screen(origin, target)
+    terrain.fail(target, "no terrain box", failed, 1)
+
+    assert tap(terrain, origin, frame(origin)) is None
+    move = box_move(terrain, target, origin, frame(origin))
+    assert move is not None
+    after = WorldCell((origin[0] + move[0], origin[1] + move[1]))
+    # The tap also needs the camera at the border, so the move did not leave it.
+    assert tap(terrain, after, frame(after)) == to_screen(after, target) != failed
+
+
 def test_a_failed_corner_cell_gets_its_next_tap_at_the_same_place() -> None:
     # The camera must be at both borders, so the corner has no other place.
     terrain, target, corner = survey((0, 0)), WorldCell((0, 0)), WorldCell((LEFT, TOP))
