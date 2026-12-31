@@ -90,23 +90,40 @@ def is_readable(reading: MapReading, cell: tuple[int, int]) -> bool:
     return reading.cells.get(cell, CellReading.UNREADABLE) is not CellReading.UNREADABLE
 
 
+def stays_visible(reading: MapReading, cell: ViewCell) -> bool:
+    """Return True when the cell is readable and no HUD can cover it at this camera place."""
+    return is_readable(reading, cell) and cell not in reading.max_covered_cells
+
+
+def landings(move: Move) -> tuple[Move, Move]:
+    """Return the move and the move that is one cell longer on each axis. The camera can move
+    one cell more than the swipe asks (run 20261204-235128, frame 219)."""
+    x, y = move
+    return move, (x + (x > 0) - (x < 0), y + (y > 0) - (y < 0))
+
+
+def mark_stays_visible(latest: MapReading, mark: ViewCell, move: Move) -> bool:
+    return all(stays_visible(latest, (mark[0] - x, mark[1] - y)) for x, y in landings(move))
+
+
 def cell_for_mark(latest: MapReading, move: Move) -> tuple[int, int] | None:
-    """Return the empty cell to tap so that its mark stays readable after the move, nearest
+    """Return the empty cell to tap so that its mark stays visible after the move, nearest
     to the middle of the view after the move, or None."""
     readable = [cell for cell in latest.cells if is_readable(latest, cell)]
     if not readable:
         return None
+    _, longer = landings(move)
     middle_x = (min(x for x, _ in readable) + max(x for x, _ in readable)) / 2
     middle_y = (min(y for _, y in readable) + max(y for _, y in readable)) / 2
     candidates = [
         cell
         for cell, seen in latest.cells.items()
-        if seen is CellReading.EMPTY and is_readable(latest, (cell[0] - move[0], cell[1] - move[1]))
+        if seen is CellReading.EMPTY and mark_stays_visible(latest, cell, move)
     ]
     return min(
         candidates,
         key=lambda cell: (
-            abs(cell[0] - move[0] - middle_x) + abs(cell[1] - move[1] - middle_y),
+            abs(cell[0] - longer[0] - middle_x) + abs(cell[1] - longer[1] - middle_y),
             cell,
         ),
         default=None,

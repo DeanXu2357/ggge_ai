@@ -16,7 +16,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.dataset import cases, load_image
-from tests.ggge_ai_2.unit.mapparser.panel_area import readable
+from tests.ggge_ai_2.unit.mapparser.readable_map import readable
 from tests.ggge_ai_2.unit.mapparser.tolerance import Tally, check_against_baseline
 
 PARSER = OpenCvMapParser()

@@ -11,21 +11,28 @@ from ggge_ai_2.mapparser.contract import (
     MapReading,
     MapScope,
     Marker,
+    Rect,
     ViewCell,
 )
 from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
 from ggge_ai_2.mapparser.markers import enemy_move_range, read_markers
 from ggge_ai_2.mapparser.region import Region, read_region
-from ggge_ai_2.mapparser.tap_mark import hidden_boxes, read_tap_mark
+from ggge_ai_2.mapparser.tap_mark import read_tap_mark
+from ggge_ai_2.mapparser.text_line import LONGEST_LINE, read_text_line
 from ggge_ai_2.mapparser.topview import TopView, top_view
 from ggge_ai_2.mapparser.unit_panel import ENEMY, SELECTED, enemy_panel_area, read_panel
 from ggge_ai_2.mapparser.units import read_units
 from ggge_ai_2.stream.contract import Frame
 
 
+# The three buttons at the top right of the frame.
+TOP_RIGHT_BUTTONS: Rect = (1730, 10, 2215, 92)
+
+
 @dataclass(frozen=True)
 class OpenCvMapParser:
     def parse(self, frame: Frame, scope: MapScope) -> MapReading | None:
+        scope = with_text_line(frame.image, scope)
         read = _read(frame.image, scope)
         if read is None:
             return None
@@ -62,8 +69,15 @@ class OpenCvMapParser:
                 frozenset(cell for cell, value in cells.items() if value is CellReading.EMPTY),
                 scope.occluded,
             ),
-            hidden_boxes=hidden_boxes(lattice, region, scope.occluded),
+            covered_cells=frozenset(map(region.to_view, region.covered_cells)),
+            max_covered_cells=frozenset(map(region.to_view, region.max_covered_cells)),
         )
+
+
+def with_text_line(image: np.ndarray, scope: MapScope) -> MapScope:
+    """Return the scope with the text line over the map as an occluded rectangle."""
+    line = read_text_line(image, scope.occluded)
+    return scope if line is None else replace(scope, occluded=(*scope.occluded, line))
 
 
 def _read(image: np.ndarray, scope: MapScope) -> tuple[Lattice, TopView, Border, Region] | None:
@@ -72,14 +86,12 @@ def _read(image: np.ndarray, scope: MapScope) -> tuple[Lattice, TopView, Border,
         return None
     view = top_view(image, lattice, scope.occluded)
     border = read_border(view)
-    # A tap that locks an enemy opens the enemy panel, and the panel can cover the locked
-    # enemy. So no frame gives a readable cell in the area of the panel, also a frame without
-    # the panel. Only the region gets the area: the units there are read, but cropped, and
-    # the pixels there still serve the cells outside the area. The ally panel at the top right
-    # needs no area: a tap on an ally centers the camera on the ally, far below the panel.
     height, width = image.shape[:2]
-    hud = (*scope.occluded, enemy_panel_area(width, height))
-    return lattice, view, border, read_region(lattice, hud, border)
+    # A tap that locks an enemy opens the enemy panel, and the panel can cover the locked
+    # enemy. The ally panel at the top right is not here: a tap on an ally centers the camera
+    # on the ally, far below the panel.
+    may_cover = (enemy_panel_area(width, height), LONGEST_LINE, TOP_RIGHT_BUTTONS)
+    return lattice, view, border, read_region(lattice, scope.occluded, border, may_cover)
 
 
 def _place(lattice: Lattice, cell: ViewCell) -> CellPlace:

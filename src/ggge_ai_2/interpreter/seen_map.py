@@ -53,7 +53,8 @@ def seen_map(reading: MapReading) -> SeenMap:
         panel=_panel(reading.panel),
         enemy_panel=_panel(reading.enemy_panel),
         tap_mark=_tap_mark(reading.tap_mark),
-        hidden_boxes=reading.hidden_boxes,
+        covered_cells=reading.covered_cells,
+        max_covered_cells=reading.max_covered_cells,
     )
 
 

@@ -165,7 +165,7 @@ class TerrainSurvey:
         return min(cells, key=lambda cell: (cell[1], cell[0]), default=None)
 
     def _box_fits(self, latest: MapReading, cell: ViewCell, shift: Move) -> bool:
-        if cell not in latest.places or cell in latest.hidden_boxes:
+        if cell not in latest.places:
             return False
         # The box covers the cell above, and a box with more than one icon is wider than a
         # cell, so the cells left and right of the cell and of the cell above must show too
@@ -174,6 +174,6 @@ class TerrainSurvey:
         x, y = cell
         for near in ((x - 1, y - 1), (x, y - 1), (x + 1, y - 1), (x - 1, y), (x + 1, y)):
             in_map = (near[0] + shift[0], near[1] + shift[1]) in self.judgment.cells
-            if in_map and near not in latest.cells:
+            if near in latest.covered_cells or (in_map and near not in latest.cells):
                 return False
         return True
