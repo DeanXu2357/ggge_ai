@@ -29,3 +29,7 @@ def to_world(origin: WorldCell, cell: ScreenCell) -> WorldCell:
 
 def to_screen(origin: WorldCell, cell: WorldCell) -> ScreenCell:
     return ScreenCell((cell[0] - origin[0], cell[1] - origin[1]))
+
+
+def to_world_point(origin: WorldCell, point: tuple[float, float]) -> WorldPoint:
+    return WorldPoint((origin[0] + point[0], origin[1] + point[1]))

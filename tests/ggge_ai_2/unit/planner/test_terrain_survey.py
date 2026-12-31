@@ -28,12 +28,12 @@ from ggge_ai_2.mapgeom.contract import (
     MapUnit,
     View,
 )
-from ggge_ai_2.planner.map_moves import MoveCamera, TapAlly, TapEmpty
+from ggge_ai_2.planner.map_moves import MoveCamera, TapAlly, TapEmpty, UiAction
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
 from ggge_ai_2.planner.screen_places import Move
 from ggge_ai_2.planner.terrain_survey import TerrainSurvey
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
-from tests.ggge_ai_2.unit.planner.survey_scenes import BATTLE_SIM, OVERVIEW, given, on, still
+from tests.ggge_ai_2.unit.planner.survey_scenes import BATTLE_SIM, OVERVIEW, given, on, panel, still
 
 # A map of 20 by 12 cells, and a screen of 9 by 5 squares.
 COLUMNS, ROWS = 20, 12
@@ -368,6 +368,158 @@ def test_a_unit_is_given_up_when_the_camera_does_not_move() -> None:
     device = Device(finished(ally), MIDDLE, ally=ally, stuck=True)
     plan = planner(device)
 
-    run(plan, device)
+    actions = run(plan, device)
 
     assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+    assert sum(isinstance(a, MoveCamera) for a in actions) == MapSyncPlanner.MAX_UNIT_STALLS
+
+
+def test_a_cell_outside_the_frame_is_given_up_when_the_camera_does_not_move() -> None:
+    target = WorldCell((19, 11))
+    device = Device(finished(), WorldCell((0, 0)), stuck=True)
+    plan = planner(device, target)
+
+    actions = run(plan, device)
+
+    assert plan.terrain_unread == {target: "no camera place allows a tap"}
+    assert sum(isinstance(a, MoveCamera) for a in actions) <= TerrainSurvey.MAX_TRIES
+
+
+def test_a_unit_outside_the_frame_is_given_up_when_the_camera_does_not_move() -> None:
+    ally = WorldCell((19, 11))
+    device = Device(finished(ally), WorldCell((0, 0)), ally=ally, stuck=True)
+    plan = planner(device)
+
+    actions = run(plan, device)
+
+    assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+    assert sum(isinstance(a, MoveCamera) for a in actions) == MapSyncPlanner.MAX_UNIT_STALLS
+
+
+def test_a_missing_unit_in_the_frame_is_given_up_after_max_unit_moves() -> None:
+    ally = WorldCell((9, 4))
+    device = Device(finished(ally), MIDDLE, ally=None)
+    plan = planner(device)
+
+    actions = run(plan, device)
+
+    assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+    assert sum(isinstance(a, MoveCamera) for a in actions) == MapSyncPlanner.MAX_UNIT_MOVES
+
+
+def test_a_locked_unit_outside_unit_places_still_opens_its_panel() -> None:
+    enemy = to_world(MIDDLE, ScreenCell((0, 2)))
+    judgment = replace(finished(enemy), units={0: MapUnit(False, True, None)})
+    device = Device(judgment, MIDDLE)
+    plan = planner(device, (9, 6))
+    base = frame(MIDDLE)
+    edge_enemy = UnitReading(ScreenCell((0, 2)), (1, 1), False, False, True)
+    reading = replace(
+        base,
+        cells={**base.cells, ScreenCell((0, 2)): CellReading.OCCUPIED},
+        units=(edge_enemy,),
+        enemy_panel=panel(5),
+    )
+
+    action = plan.decide(given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=reading),)))
+
+    assert isinstance(action, UiAction)
+    assert action.operation.name == "player_phase_overview__enemy_panel_tap"
+
+
+def _step_reading(plan: MapSyncPlanner, device: Device, reading: MapReading) -> MapSyncAction:
+    seq = float(len(device.senses) + 1)
+    device.senses.append(Sensed(still(seq), OVERVIEW, map=reading))
+    return plan.decide(given(on(OVERVIEW, seq), tuple(device.senses)))
+
+
+def test_a_border_move_detects_a_stall_when_origin_jitters_around_the_same_centre() -> None:
+    target = WorldCell((9, 0))
+    jitter = ((WorldCell((6, TOP + 2)), (4.5, 2.5)), (WorldCell((6, TOP + 1)), (4.5, 3.5)))
+    device = Device(finished(), jitter[0][0])
+    plan = planner(device, target)
+    moves = 0
+    for step in range(10):
+        if plan.finished():
+            break
+        origin, centre = jitter[step % 2]
+        device.origin = origin
+        reading = replace(frame(origin), camera=CameraView(centre, WIDTH, WIDTH, HEIGHT))
+        action = _step_reading(plan, device, reading)
+        if isinstance(action, MoveCamera):
+            moves += 1
+
+    assert plan.terrain_unread == {target: "no camera place allows a tap"}
+    assert moves == TerrainSurvey.MAX_TRIES
+
+
+def _step_to_move(
+    plan: MapSyncPlanner,
+    device: Device,
+    origin: WorldCell,
+    centre: tuple[float, float] = (WIDTH / 2, HEIGHT / 2),
+) -> MoveCamera:
+    device.origin = origin
+    base = replace(frame(origin), camera=CameraView(centre, WIDTH, WIDTH, HEIGHT))
+    action = _step_reading(plan, device, base)
+    while isinstance(action, TapEmpty):
+        at = action.cell
+        action = _step_reading(plan, device, replace(base, tap_mark=TapMarkReading(at, None)))
+    assert isinstance(action, MoveCamera), action
+    return action
+
+
+def test_a_sub_cell_border_move_does_not_burn_an_approach() -> None:
+    target = WorldCell((9, 0))
+    start = WorldCell((6, TOP + 2))
+    device = Device(finished(), start)
+    plan = planner(device, target)
+
+    _step_to_move(plan, device, start, (4.5, 2.5))
+    _step_to_move(plan, device, start, (4.5, 1.8))
+    _step_to_move(plan, device, start, (4.5, 1.8))
+    device.origin = WorldCell((6, TOP))
+    tap_action = _step_reading(plan, device, frame(device.origin))
+    assert tap_action == TapEmpty(to_screen(device.origin, target))
+    final = replace(
+        frame(device.origin),
+        tap_mark=TapMarkReading(to_screen(device.origin, target), (Terrain.GROUND,)),
+    )
+    _step_reading(plan, device, final)
+
+    assert plan.terrain_boxes[target] == BOX
+    assert plan.terrain_unread == {}
+
+
+def test_starting_another_border_move_from_the_same_origin_is_not_stuck() -> None:
+    top_target, left_target = WorldCell((4, 0)), WorldCell((0, 2))
+    same_origin = WorldCell((0, TOP + 1))
+    device = Device(finished(), same_origin)
+    plan = planner(device, top_target, left_target)
+
+    # First border move starts from 'same_origin' and reaches the top border.
+    _step_to_move(plan, device, same_origin)
+    device.origin = WorldCell((0, TOP))
+    action = _step_reading(plan, device, frame(device.origin))
+    assert action == TapEmpty(to_screen(device.origin, top_target))
+    at = to_screen(device.origin, top_target)
+    marked = replace(frame(device.origin), tap_mark=TapMarkReading(at, (Terrain.GROUND,)))
+
+    # Record the top border cell, then start the left border move from the same origin.
+    _step_reading(plan, device, marked)
+    _step_to_move(plan, device, same_origin)
+    # One real stall leaves one retry before reaching the left border.
+    _step_to_move(plan, device, same_origin)
+    device.origin = WorldCell((LEFT, TOP + 1))
+    left_tap = _step_reading(plan, device, frame(device.origin))
+    assert left_tap == TapEmpty(to_screen(device.origin, left_target))
+    left_at = to_screen(device.origin, left_target)
+    _step_reading(
+        plan,
+        device,
+        replace(frame(device.origin), tap_mark=TapMarkReading(left_at, (Terrain.GROUND,))),
+    )
+
+    assert plan.terrain_boxes[top_target] == BOX
+    assert plan.terrain_boxes[left_target] == BOX
+    assert plan.terrain_unread == {}

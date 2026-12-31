@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
@@ -11,7 +12,7 @@ from typing import ClassVar, Protocol
 from ggge_ai_2.belief.contract import Belief, Edge, MapReading, MechPropertyRow, Sensed
 from ggge_ai_2.belief.contract import Terrain, UnitDetailReading, UnitPanel, UnitReading
 from ggge_ai_2.belief.contract import screen_history
-from ggge_ai_2.cells import ScreenCell, WorldCell, to_screen, to_world
+from ggge_ai_2.cells import ScreenCell, WorldCell, WorldPoint, to_screen, to_world, to_world_point
 from ggge_ai_2.mapgeom.contract import CellContent, MapGeometry, MapJudgment, MapUnit
 from ggge_ai_2.mapgeom.contract import TapTarget, UnitBrief, UnitId, View
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
@@ -133,6 +134,21 @@ class _ActiveUnit:
     press_deadline: float = 0.0
 
 
+@dataclass(frozen=True)
+class _PendingMove:
+    move: Move
+    target: WorldCell | None = None
+    count_approach: bool = False
+
+
+@dataclass(frozen=True)
+class _SentMove:
+    target: WorldCell
+    place: WorldPoint
+    counted: bool
+    frame_seq: int
+
+
 @dataclass
 class MapSyncPlanner:
     """Survey the map in two steps. The exploration joins the whole map and confirms each unit.
@@ -150,6 +166,9 @@ class MapSyncPlanner:
     MAX_REVISITS: ClassVar[int] = 2
     # The exploration actions without new data before a move to a random direction.
     STALL_ACTIONS: ClassVar[int] = 3
+    SAME_PLACE: ClassVar[float] = 0.5
+    MAX_UNIT_STALLS: ClassVar[int] = 2
+    MAX_UNIT_MOVES: ClassVar[int] = 4
 
     stage: str
     # The survey reads only the senses after this frame.
@@ -175,7 +194,11 @@ class MapSyncPlanner:
     _frame_views: dict[int, int] = field(default_factory=dict[int, int], init=False)
     # The move of the swipe that the last tap put the mark for, and the cell that the move
     # approaches.
-    _mark_move: tuple[Move, WorldCell | None] | None = field(default=None, init=False)
+    _mark_move: _PendingMove | None = field(default=None, init=False)
+    _last_harvest_move: _SentMove | None = field(default=None, init=False)
+    _unit_stalls: Counter[WorldCell] = field(
+        default_factory=lambda: Counter[WorldCell](), init=False
+    )
     _progress: tuple[object, ...] | None = field(default=None, init=False)
     _stalled: int = field(default=0, init=False)
     # The places of the units tapped since the last new data or the last camera move.
@@ -439,8 +462,8 @@ class MapSyncPlanner:
             self._pending_tap = _Tap(candidate, self._taps, frame_seq, None, False)
             action = TapEnemy(candidate)
         elif self._mark_move is not None:
-            (move, _), self._mark_move = self._mark_move, None
-            action = self._move(reading, move)
+            pending_move, self._mark_move = self._mark_move, None
+            action = self._move(reading, pending_move.move)
         else:
             shown = frozenset(to_world(origin, cell) for cell in reading.cells)
             move = None if stalled else self.exploration_move(judgment, shown)
@@ -510,6 +533,7 @@ class MapSyncPlanner:
     def _start_active(
         self, anchor: WorldCell, controllable: bool, current: Sensed, deadline: float
     ) -> None:
+        self._last_harvest_move = None
         survey = self._units.setdefault(anchor, UnitSurvey(anchor, controllable))
         survey.begin_visit(current.still.frame_seq)
         self._active = _ActiveUnit(survey, current.still.frame_seq, current.still.until + deadline)
@@ -529,6 +553,7 @@ class MapSyncPlanner:
         if sensed.screen is not OVERVIEW or reading is None or not reading.cells:
             fail("the tap left the overview")
             self._live_tap, self._marked = None, None
+            self._last_harvest_move = None
             return None
         mark = reading.tap_mark
         # A tap on an empty cell moves the mark to the cell and does not move the camera, so
@@ -632,24 +657,38 @@ class MapSyncPlanner:
         origin: WorldCell,
         move: Move,
         frame_seq: int,
-        approached: WorldCell | None = None,
+        target: WorldCell | None = None,
+        count_approach: bool = False,
     ) -> TapEmpty | MoveCamera | Wait:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
+        pending = _PendingMove(move, target, count_approach)
         mark = None if self._live_tap is None else reading.tap_mark
         if mark is None or not mark_stays_visible(reading, mark.cell, move):
             cell = cell_for_mark(reading, move)
             if cell is not None:
-                self._mark_move = (move, approached)
+                self._mark_move = pending
                 return self._tap_empty(cell, origin, frame_seq, False)
-        return self._approach(reading, move, approached)
+        return self._approach(reading, origin, frame_seq, pending)
 
     def _approach(
-        self, reading: MapReading, move: Move, approached: WorldCell | None
+        self, reading: MapReading, origin: WorldCell, frame_seq: int, pending: _PendingMove
     ) -> MoveCamera | Wait:
-        if approached is not None and self._terrain is not None:
-            self._terrain.approached(approached)
-        return self._move(reading, move)
+        if pending.count_approach and pending.target is not None and self._terrain is not None:
+            self._terrain.approached(pending.target)
+        action = self._move(reading, pending.move)
+        if (
+            isinstance(action, MoveCamera)
+            and pending.target is not None
+            and self._terrain is not None
+        ):
+            self._last_harvest_move = _SentMove(
+                pending.target,
+                to_world_point(origin, reading.camera.centre),
+                pending.count_approach,
+                frame_seq,
+            )
+        return action
 
     def _harvest_step(
         self,
@@ -664,18 +703,28 @@ class MapSyncPlanner:
         terrain, frame_seq = self._terrain, current.still.frame_seq
         assert belief.ui is not None and terrain is not None
         if self._mark_move is not None:
-            (move, approached), self._mark_move = self._mark_move, None
-            return self._approach(reading, move, approached)
+            pending_move, self._mark_move = self._mark_move, None
+            return self._approach(reading, origin, frame_seq, pending_move)
+        if self._last_harvest_move is not None and frame_seq > self._last_harvest_move.frame_seq:
+            sent, self._last_harvest_move = self._last_harvest_move, None
+            now = to_world_point(origin, reading.camera.centre)
+            stalled = math.dist(sent.place, now) < self.SAME_PLACE
+            if sent.target in judgment.unit_cells:
+                if stalled:
+                    self._unit_stalls[sent.target] += 1
+                else:
+                    self._unit_stalls.pop(sent.target, None)
+            elif stalled and not sent.counted:
+                terrain.approached(sent.target)
         pending = self._pending_units(judgment)
-        visible: list[tuple[UnitReading, WorldCell, bool]] = []
+        in_view: list[tuple[UnitReading, WorldCell, bool]] = []
         for unit in reading.units:
             unit_id = judgment.unit_cells.get(to_world(origin, unit.pos))
             if unit_id is None or unit_id not in pending or unit.cropped:
                 continue
-            if unit.pos in unit_places(reading, unit.size):
-                visible.append((unit, *pending[unit_id]))
+            in_view.append((unit, *pending[unit_id]))
         # A locked unit already shows its panel. Tapping an empty cell would clear the lock.
-        for unit, anchor, controllable in visible:
+        for unit, anchor, controllable in in_view:
             # The panel and the lock show in the same frame, so the panel is the panel of this unit.
             if controllable:
                 continue
@@ -687,8 +736,11 @@ class MapSyncPlanner:
                 continue
             action = self._navigate(belief, (SUMMARY,), open_detail(press))
             if isinstance(action, UiAction):
+                self._asked.pop(anchor, None)
+                self._unit_stalls.pop(anchor, None)
                 self._start_active(anchor, False, current, action.operation.deadline)
             return action
+        visible = [item for item in in_view if item[0].pos in unit_places(reading, item[0].size)]
         # Tapping an empty cell keeps the camera still and stays on the overview, whereas
         # tapping a unit can shift the camera and move visible empty cells under the HUD.
         room = self.camera_room(reading)
@@ -711,6 +763,7 @@ class MapSyncPlanner:
             self._pending_tap, self._live_tap, self._marked = None, None, None
             self._mark_move = None
             self._asked.pop(anchor, None)
+            self._unit_stalls.pop(anchor, None)
             if controllable:
                 self._start_active(anchor, True, current, self.ALLY_TAP_DEADLINE)
                 return TapAlly(unit.pos)
@@ -728,27 +781,36 @@ class MapSyncPlanner:
         )
         for target in targets:
             at = to_screen(origin, target)
+            if target in unit_targets:
+                if self._unit_stalls[target] >= self.MAX_UNIT_STALLS:
+                    self._give_up_unit(target)
+                    continue
+                if not in_frame(reading.camera, at):
+                    move = move_toward(reading.camera, at)
+                    if move is not None:
+                        return self._travel(reading, origin, move, frame_seq, target)
+                    self._give_up_unit(target)
+                    continue
+                move = self._unit_move(judgment, reading, room, target, at)
+                if move is not None:
+                    return self._travel(reading, origin, move, frame_seq, target)
+                continue
+            if not terrain.approach_ready(target):
+                terrain.give_up((target,), "no camera place allows a tap")
+                continue
             if not in_frame(reading.camera, at):
                 move = move_toward(reading.camera, at)
                 if move is not None:
-                    return self._travel(reading, origin, move, frame_seq)
-            elif target in unit_targets:
-                move = self._unit_move(judgment, reading, room, target, at)
-                if move is not None:
-                    return self._travel(reading, origin, move, frame_seq)
-            elif terrain.approach_ready(target):
-                to_borders = terrain.move_to_borders(target, reading.camera, room)
-                if to_borders is not None:
-                    # A move that brings the camera nearer to the border uses no approach.
-                    if terrain.border_move_stuck(origin):
-                        terrain.approached(target)
-                    return self._travel(reading, origin, to_borders, frame_seq)
-                move = terrain.move_to_box_place(reading, origin, room, target)
-                if move is not None:
                     return self._travel(reading, origin, move, frame_seq, target)
                 terrain.give_up((target,), "no camera place allows a tap")
-            else:
-                terrain.give_up((target,), "no camera place allows a tap")
+                continue
+            to_borders = terrain.move_to_borders(target, reading.camera, room)
+            if to_borders is not None:
+                return self._travel(reading, origin, to_borders, frame_seq, target)
+            move = terrain.move_to_box_place(reading, origin, room, target)
+            if move is not None:
+                return self._travel(reading, origin, move, frame_seq, target, count_approach=True)
+            terrain.give_up((target,), "no camera place allows a tap")
         return SurveyDone(judgment) if self.finished() else Wait()
 
     def _unit_move(
@@ -768,20 +830,27 @@ class MapSyncPlanner:
             max(y for _, y in footprint) - target[1] + 1,
         )
         asked = self._asked.setdefault(target, set())
+        if len(asked) >= self.MAX_UNIT_MOVES:
+            self._give_up_unit(target)
+            return None
         moves = moves_onto(unit_places(reading, size) - asked, at, room)
         if not moves:
-            self._unreachable[target] = "no camera place allows a tap on the unit"
-            log.warning("unit unreachable", extra={"anchor": target})
+            self._give_up_unit(target)
             return None
         move = min(moves, key=lambda move: (length(move), move))
         asked.add(after_move(at, move))
         return move
+
+    def _give_up_unit(self, target: WorldCell) -> None:
+        self._unreachable[target] = "no camera place allows a tap on the unit"
+        log.warning("unit unreachable", extra={"anchor": target})
 
     def _move(self, reading: MapReading, move: tuple[float, float]) -> MoveCamera | Wait:
         if move == (0, 0):
             log.warning("no valid map swipe", extra={"move": move})
             return Wait()
         self._last_move = move
+        self._last_harvest_move = None
         if reading.tap_mark is not None:
             self._mark_hidden = mark_can_hide(reading, reading.tap_mark.cell, move)
         self._tapped_here.clear()

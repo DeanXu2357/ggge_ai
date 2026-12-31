@@ -59,8 +59,6 @@ class TerrainSurvey:
     _failed_places: dict[WorldCell, ScreenCell] = field(
         default_factory=lambda: dict[WorldCell, ScreenCell](), init=False
     )
-    # The world cell at the top left of the screen when the last move to a border began.
-    _border_move_from: WorldCell | None = field(default=None, init=False)
     _approaches: Counter[WorldCell] = field(
         default_factory=lambda: Counter[WorldCell](), init=False
     )
@@ -160,12 +158,6 @@ class TerrainSurvey:
             for edge in borders
         }
         return cells.get(Edge.RIGHT, 0) - cells.get(Edge.LEFT, 0), -cells.get(Edge.TOP, 0)
-
-    def border_move_stuck(self, origin: WorldCell) -> bool:
-        """Return True when the screen shows the same part of the map as when the last move to a
-        border began."""
-        before, self._border_move_from = self._border_move_from, origin
-        return before == origin
 
     def move_to_box_place(
         self, reading: MapReading, origin: WorldCell, room: Mapping[Edge, int], target: WorldCell
