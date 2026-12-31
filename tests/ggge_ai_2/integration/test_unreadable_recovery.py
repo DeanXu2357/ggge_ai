@@ -240,7 +240,7 @@ def test_persistent_loading_after_tap_does_not_re_tap_and_halts_at_stall_timeout
     wait_step = Step("wait_loading", None, (), 0.0, ())
     inner = ScriptedController(
         [ScriptedPlan([open_info_step(), wait_step])],
-        goals=[False, False, False],
+        goals=[False, False, False, False],
     )
     stream = FakeStream(
         [

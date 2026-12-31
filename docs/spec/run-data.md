@@ -25,7 +25,8 @@ process stops before the second write, for example on `SIGKILL`,
 | `command` | array of strings | The command line of the script (`sys.argv`). |
 | `code_version` | string | The short commit of the project, with `-dirty` when tracked files had changes. |
 | `app_version` | string | The `versionName` of the game app on the phone. With `--device service`, it comes from the service. |
-| `stage` | string | The value of `--stage`. |
+| `stage` | string | The id of the stage: the value of `--stage` or `--survey-stage`. |
+| `survey_stage` | boolean | `true` for `--survey-stage`, or `false` for `--stage`. A run from before this field does not have it. |
 | `seed` | integer | The seed of the random numbers of the survey. |
 | `device` | string | `adb` or `service`: the path to the phone. |
 | `serial` | string | The value of `--serial`. |
@@ -70,18 +71,37 @@ environment. Do not put a password in a `base_url`.
 The second record of `run.log`, `environment`, has the same two fields. When
 the service does not answer `GetEnvironment`, the run does not start.
 
-## Kept frames: `stream/`
+## Frames of the cycles: `frames/`
 
-With `--keep-frames`, `stream/` keeps each frame that the interpreter
-reads, as `<seq>.png`. The run writes a frame one time, also when the
-interpreter reads it again. The run does not keep the other frames of
-the stream.
+`frames/` holds the frame of each cycle as `<seq>.png`, without loss.
+This is the frame that the run used for its belief and its next step.
+`frame` in `steps.jsonl` gives its name. `frames/` also holds each frame
+of the unit detail with a glyph that no template matched. An older run
+has a small JPEG image of each cycle instead.
 
-`stream/frames.csv` has one row for each kept frame: `seq` and
-`captured_at`. `captured_at` is the capture time in seconds on the host
-monotonic clock.
+## Frames that the interpreter reads: `stream/`
+
+With `--keep-frames`, `stream/` holds each frame that the interpreter
+reads, as `<seq>.png`, without loss. Without the option, the run does
+not write `stream/`. About half of them are the frames of the cycles. The
+others are the first frame of each still check, the frames of a screen
+that was not still, and the transition frames. The run does not keep the
+other frames of the stream.
+
+`stream/frames.csv` has one row for each frame: `seq` and `captured_at`.
+`captured_at` is the capture time in seconds on the host monotonic
+clock.
+
+A frame in both directories is one file with two hard links. It uses its
+disk space one time. When one directory is deleted, the other directory
+stays whole.
 
 ## Retention
+
+No run deletes `frames/`. The caller deletes it. After a run with
+`--survey-stage`, the caller first decides if the data is complete:
+`complete` and `missing` in `survey_result.json` give the values that
+the survey knows it did not read.
 
 At the end of each run, `run_loop_v2.py` deletes `stream/` of each run
 before the newest 20 runs that have `stream/`. All other files of a run

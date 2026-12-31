@@ -2,8 +2,9 @@
 
 usage: uv run python scripts/render_stage_map.py RUN_DIR [--views]
 
-The run needs --trace-plans and --keep-frames. The script replays the map sync planner on the
-traced readings as analyze_run.py does, places each view of the output map group as mapgeom
+The run needs --trace-plans and its frames/, or the stream/ of an older run. The script replays
+the map sync planner on the traced readings as analyze_run.py does, places each view of the
+output map group as mapgeom
 placed it, and pastes the top view of each readable cell, newest view first. It draws the
 units of the stage store over the mosaic and writes stage_map.html, stage_map.png and
 stage_map_plain.png in the run directory. --views also prints the shift and the units of each
@@ -63,6 +64,14 @@ ENEMY = (60, 60, 255)
 NPC_ALLY = (255, 160, 0)
 CONTROLLED = (0, 220, 0)
 UNCERTAIN = (0, 160, 255)
+
+
+def read_frame(run_dir: Path, seq: int) -> np.ndarray | None:
+    for directory in ("frames", "stream"):
+        path = run_dir / directory / f"{seq:06d}.png"
+        if path.is_file():
+            return cv2.imread(str(path))
+    return None
 
 
 def main() -> int:
@@ -175,7 +184,7 @@ def add_last_reading(run_dir: Path, rows: list[Row], records: list[Sensed]) -> N
     seq: int = sense["frame_seq"]
     if seq <= records[-1].still.frame_seq:
         return
-    image = cv2.imread(str(run_dir / "stream" / f"{seq:06d}.png"))
+    image = read_frame(run_dir, seq)
     if image is None:
         return
     interpreter = ElementFirstInterpreter(
@@ -207,7 +216,7 @@ def paste(
     pasted: list[int] = []
     for member in sorted(placement, reverse=True):
         record = records[member]
-        image = cv2.imread(str(run_dir / "stream" / f"{record.still.frame_seq:06d}.png"))
+        image = read_frame(run_dir, record.still.frame_seq)
         found = None if image is None else frame_view(image)
         if found is None:
             continue

@@ -333,7 +333,8 @@ def tapped_cell(record: Sensed | None, gesture: Row) -> tuple[int, int] | None:
 
 def draw(run_dir: Path, out: Path, cycle: Row) -> str | None:
     """Draw the units, the tap mark and the gesture of the cycle on its frame. The full frame
-    of --keep-frames is used when it is there, else the small frame of the cycle line."""
+    of stream/ is used when it is there, else the frame of the cycle line. Only the frame of
+    the cycle line of an older run is small."""
     record: Sensed | None = cycle.pop("_reading", None)
     image = cv2.imread(str(run_dir / "stream" / f"{cycle['frame_seq']:06d}.png"))
     if image is None:

@@ -9,17 +9,16 @@ start it yourself, after the run or at the end of a pipeline.
 ## Before the run
 
 The analysis needs the plan trace. Start the run with `--trace-plans`.
-Add `--keep-frames` when you want the full frames on the pages; without
-it, the pages show the small frames of `frames/`. `--keep-frames` keeps
-only the frames that the interpreter reads.
+The pages show the frames of `frames/`, so do not delete `frames/` before
+the analysis. The analysis does not need `--keep-frames`.
 
 ## Analyze while the run goes on
 
 Send the output of the run into the analysis:
 
 ```sh
-uv run --python 3.12 python scripts/run_loop_v2.py --stage uc-hard-1 \
-    --trace-plans --keep-frames 2>&1 \
+uv run --python 3.12 python scripts/run_loop_v2.py --stage story-1-1-hard \
+    --trace-plans 2>&1 \
   | uv run --python 3.12 python scripts/analyze_run.py
 ```
 
@@ -163,7 +162,7 @@ the survey saw:
 uv run --python 3.12 python scripts/render_stage_map.py data/runs/<timestamp>
 ```
 
-The run needs `--trace-plans` and `--keep-frames`, and the stage store
+The run needs `--trace-plans` and its `frames/`, and the stage store
 must run. The script writes these files in the run directory:
 
 - `stage_map.html`: the saved map size and fields, the map image, and a
@@ -177,7 +176,7 @@ must run. The script writes these files in the run directory:
 The page tells whether the replayed survey gives the same map size and
 units as the store. The survey ends on a reading that the plan trace
 does not hold, so the script reads that last frame again from
-`stream/`. Add `--views` to print the shift and the units of each view
+`frames/`. Add `--views` to print the shift and the units of each view
 on the map.
 
 ## Compare the span times of runs
@@ -231,7 +230,7 @@ A run can also send its spans to a local Jaeger. The file
 3. Start the run with the endpoint of Jaeger:
 
    ```sh
-   uv run --python 3.12 python scripts/run_loop_v2.py --stage uc-hard-1 \
+   uv run --python 3.12 python scripts/run_loop_v2.py --stage story-1-1-hard \
        --otlp-endpoint localhost:4317
    ```
 

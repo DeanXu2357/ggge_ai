@@ -47,6 +47,10 @@ class Plan(Protocol):
 
 
 class PlanController[P: Plan](Protocol):
+    """`think` can reach the goal itself. It then returns None, and `goal_reached` returns True
+    for the same belief.
+    """
+
     def goal_reached(self, belief: Belief) -> bool: ...
 
     def think(self, belief: Belief, history: Sequence[object]) -> P | None: ...

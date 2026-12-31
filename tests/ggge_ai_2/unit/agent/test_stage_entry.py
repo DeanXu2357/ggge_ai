@@ -806,3 +806,48 @@ def test_the_result_file_stays_when_the_store_fails(tmp_path: Path):
 
     result = json.loads((tmp_path / "survey_result.json").read_text(encoding="utf-8"))
     assert result["complete"] is True
+
+
+@pytest.mark.parametrize("reader", [ConstantReader(("新人類",)), None], ids=["complete", "missing"])
+def test_a_survey_stage_run_reaches_its_goal_when_the_survey_ends(
+    tmp_path: Path, reader: ConstantReader | None
+):
+    setup = replace(
+        survey(MockStageStore(), board()),
+        text_reader=reader,
+        run_dir=tmp_path,
+        survey_stage=True,
+    )
+    previous, belief = surveyed_plan(setup)
+    stage = controller(setup)
+    assert not stage.goal_reached(belief)
+
+    plan = stage.think(belief, [previous])
+
+    assert plan is None
+    assert stage.goal_reached(belief)
+    assert (tmp_path / "survey_result.json").is_file()
+
+
+def test_a_survey_stage_run_surveys_a_stage_with_data():
+    store = MockStageStore()
+    store.save(stage_data(board(), STAGE, APP_VERSION, "aaaaaaaa", UnitData(details=DETAILS)))
+    setup = replace(survey(store), survey_stage=True)
+
+    plan = controller(setup).think(on(OVERVIEW), [stage_plan(StageEntry.SURVEY_CHECK, setup)])
+
+    assert plan is not None and plan.survey is not None
+
+
+def test_a_survey_stage_run_goes_on_during_the_survey():
+    judged = replace(board(uncertain=frozenset({(3, 2)})), current=None)
+    setup = replace(survey(MockStageStore(), judged), survey_stage=True)
+    previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
+    belief = given(on(OVERVIEW, at=1.0), readings(1.0))
+    previous.next(belief)
+    stage = controller(setup)
+
+    plan = stage.think(belief, [previous])
+
+    assert plan is not None and plan.survey is previous.survey
+    assert not stage.goal_reached(belief)

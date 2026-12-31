@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -113,6 +113,9 @@ class StageSurvey:
     # The run directory that keeps the text crops. None keeps no crop.
     run_dir: Path | None = None
     map_sync: MapSyncFactory = MapSyncPlanner
+    # The run of '--survey-stage': it always surveys, and it reaches its goal when the survey
+    # ends, also when the data is incomplete.
+    survey_stage: bool = False
 
 
 @dataclass(frozen=True)
@@ -192,15 +195,18 @@ class StagePlan:
                 raise UnreachableGoal(belief, self.goal)
 
 
-@dataclass(frozen=True)
+@dataclass
 class StagePlanController:
     goal: UiScreen
     uisim: UiSim
     search: UiSearch
     screen: tuple[int, int]
     stage_survey: StageSurvey | None = None
+    _survey_ended: bool = field(default=False, init=False)
 
     def goal_reached(self, belief: Belief) -> bool:
+        if self.stage_survey is not None and self.stage_survey.survey_stage:
+            return self._survey_ended
         return (
             belief.ui_basis.source is UiSource.SEEN
             and belief.ui is not None
@@ -239,6 +245,8 @@ class StagePlanController:
             and previous.still_valid(belief)
         )
         entry, survey = self._entry(previous, belief)
+        if self._survey_ended:
+            return None
         # TODO: after CONFIRMED, think keeps the greedy plan. The strategy after AUTO is
         #     not decided.
         plan = StagePlan(
@@ -260,14 +268,13 @@ class StagePlanController:
 
     def _start(self, belief: Belief) -> StagePlan | None:
         """Return the plan that enters the stage of the run from any screen, or None when the run
-        starts in the stage or its id has no place in the lists."""
+        starts in the stage."""
         setup = self.stage_survey
         if setup is None or setup.auto_checked:
             return None
         target = StageTarget.parse(setup.stage)
         if target is None:
-            log.warning("the stage has no place in the lists", extra={"stage": setup.stage})
-            return None
+            raise ValueError(f"the stage {setup.stage!r} has no place in the lists")
         return self._entering(self._new_plan(), target, fresh=True)
 
     def _new_plan(self) -> StagePlan:
@@ -319,6 +326,7 @@ class StagePlanController:
             if not survey.finished():
                 return entry, survey
             self._settle(setup, self._surveyed(setup, survey))
+            self._survey_ended = setup.survey_stage
             return entry, None
         if belief.ui is None:
             return entry, None
@@ -331,7 +339,7 @@ class StagePlanController:
             return entry, None
         if entry is StageEntry.SURVEY_CHECK and screen is UiScreen.PLAYER_PHASE_OVERVIEW:
             stored = setup.store.load(setup.stage, setup.app_version)
-            if stored is not None and not setup.resurvey:
+            if stored is not None and not (setup.resurvey or setup.survey_stage):
                 return StageEntry.PASSED, None
             current = belief.current_still
             start = 0 if current is None else current.frame_seq
