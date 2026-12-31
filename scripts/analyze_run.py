@@ -30,6 +30,7 @@ import numpy as np
 
 from ggge_ai_2.agent.camera_room import ScreenCameraRoom
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
+from ggge_ai_2.agent.old_trace import upgrade_belief, upgrade_record
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
 from ggge_ai_2.mapgeom.contract import MapJudgment
@@ -184,7 +185,7 @@ def replay_history(
 def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     count, newest = given["readings"], given["newest"]
     if newest is not None and count == len(replay.records) + 1:
-        replay.records.append(decode_record(newest))
+        replay.records.append(decode_record(upgrade_record(newest)))
     elif newest is not None and count != len(replay.records):
         replay.gap = True
     ui, as_of = decode_ui(given["belief"])
@@ -205,7 +206,7 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
         ui,
         UiBasis(UiSource.SEEN, None if as_of is None else as_of.frame_seq),
         NullDomain(),
-        history=replay_history(decode_seen(given["belief"]), replay.records, as_of),
+        history=replay_history(decode_seen(upgrade_belief(given["belief"])), replay.records, as_of),
     )
     step = replay.plan.next(belief)
     judgment = replay.plan.judgment

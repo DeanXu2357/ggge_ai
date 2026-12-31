@@ -1,7 +1,7 @@
 """The JSON form of the plan trace: the senses with a map, the planning state of a belief, and
 gestures.
 
-The run log keeps this form so that a later code version can still read an old run.
+The run log keeps this form. 'old_trace' brings the log of an older run to it.
 """
 
 from __future__ import annotations
@@ -111,9 +111,8 @@ def decode_record(data: Json) -> Sensed:
             if tap_mark["terrain"] is None
             else tuple(Terrain(terrain) for terrain in tap_mark["terrain"]),
         ),
-        # A run before these two fields has none in its log.
-        covered_cells=frozenset(_pair(cell) for cell in data.get("covered_cells", [])),
-        max_covered_cells=frozenset(_pair(cell) for cell in data.get("max_covered_cells", [])),
+        covered_cells=frozenset(_pair(cell) for cell in data["covered_cells"]),
+        max_covered_cells=frozenset(_pair(cell) for cell in data["max_covered_cells"]),
     )
     phase = data["phase"]
     return Sensed(
@@ -159,7 +158,7 @@ def decode_seen(data: Json) -> tuple[Sensed, ...]:
     and the frame number of a change, so the times of these senses are 0."""
     return tuple(
         Sensed(StillWindow(0.0, 0.0, frame_seq), UiScreen(screen))
-        for screen, frame_seq in data.get("seen", ())
+        for screen, frame_seq in data["seen"]
     )
 
 

@@ -48,19 +48,6 @@ def test_every_case_has_covered_cells_to_read_back():
     )
 
 
-def test_a_record_of_an_older_run_has_no_covered_cells():
-    case = next(case for case in cases() if case.id == CASES[0])
-    reading = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
-    assert reading is not None
-    record = Sensed(StillWindow(1.5, 2.5, 9), map=map_reading(seen_map(reading)))
-    data = encode_record(record)
-    del data["covered_cells"], data["max_covered_cells"]
-
-    back = decode_record(data).map
-
-    assert back is not None and back.covered_cells == back.max_covered_cells == frozenset()
-
-
 def test_each_gesture_has_a_json_form():
     gestures = (None, Tap((1, 2)), Swipe((1, 2), (3, 4), 0.5), Key("BACK"))
 
