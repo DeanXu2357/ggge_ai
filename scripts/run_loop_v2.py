@@ -58,6 +58,7 @@ from ggge_ai_2.agent.stage_plan_controller import (
 )
 from ggge_ai_2.agent.traced import TracedPlanController
 from ggge_ai_2.agent.unreadable_recovery import HandleUnreadablePlanController
+from ggge_ai_2.planner.find_stage import StageTarget
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.planner.traced import TracedMapSyncFactory
 from ggge_ai_2.agent.retention import prune_frames
@@ -149,6 +150,15 @@ def connect(stack: ExitStack, device: str, serial: str, socket: Path) -> tuple[S
     return stream, ServiceActuator(session)
 
 
+def stage_id(text: str) -> str:
+    if StageTarget.parse(text) is None:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a stage id such as 'story-1-1-hard': the place of the series in"
+            " the list, the number of the stage, and the difficulty"
+        )
+    return text
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one stage on the phone.")
     parser.add_argument("--serial", default="R5CRC37JBYJ")
@@ -166,9 +176,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--stages", type=Path, default=Path("assets/ui_stages/stages.json"))
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--stage", help="the id of the stage that the run clears")
+    target.add_argument("--stage", type=stage_id, help="the id of the stage that the run clears")
     target.add_argument(
         "--survey-stage",
+        type=stage_id,
         metavar="STAGE",
         help="the id of the stage that the run surveys; the run ends when the map sync ends",
     )

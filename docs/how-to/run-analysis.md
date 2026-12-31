@@ -17,7 +17,7 @@ the analysis. The analysis does not need `--keep-frames`.
 Send the output of the run into the analysis:
 
 ```sh
-uv run --python 3.12 python scripts/run_loop_v2.py --stage uc-hard-1 \
+uv run --python 3.12 python scripts/run_loop_v2.py --stage story-1-1-hard \
     --trace-plans 2>&1 \
   | uv run --python 3.12 python scripts/analyze_run.py
 ```
@@ -230,7 +230,7 @@ A run can also send its spans to a local Jaeger. The file
 3. Start the run with the endpoint of Jaeger:
 
    ```sh
-   uv run --python 3.12 python scripts/run_loop_v2.py --stage uc-hard-1 \
+   uv run --python 3.12 python scripts/run_loop_v2.py --stage story-1-1-hard \
        --otlp-endpoint localhost:4317
    ```
 

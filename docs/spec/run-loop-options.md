@@ -16,7 +16,7 @@ Give `--stage` or `--survey-stage`. The run accepts only one of them.
 
 | Option | Default | Effect |
 |---|---|---|
-| `--stage STAGE` | none | Clear the stage. The run completes when it is back on the stage list. The value is the id of the stage that the run enters, for example `story-1-1-hard`: the place of the series in the list, the number of the stage, and the difficulty. With an id of another form, the run logs a warning and does not look for the stage. |
+| `--stage STAGE` | none | Clear the stage. The run completes when it is back on the stage list. The value is the id of the stage that the run enters, for example `story-1-1-hard`: the place of the series in the list, the number of the stage, and the difficulty. The run does not start with an id of another form. |
 | `--survey-stage STAGE` | none | Survey the stage, and complete when the map sync ends. The value has the same form as for `--stage`. The run always surveys, also when the store has data for the stage. It then stops and leaves the battle open. |
 | `--resurvey` | off | Survey the stage again when the store has its data. `--survey-stage` always does this. |
 | `--auto-checked` | off | Start on the overview of a stage in progress, and stay in that battle. The run does not check its stage. First turn AUTO off by hand. |

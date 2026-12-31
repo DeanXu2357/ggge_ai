@@ -19,6 +19,7 @@ from ggge_ai_2.stream.contract import Frame, Observation
 from scripts.run_loop_v2 import parse_args, play_stage
 from tests.ggge_ai_2.unit.agent.test_stage_entry import (
     BATTLE_SIM,
+    STAGE,
     MockStageStore,
     board,
     survey,
@@ -34,12 +35,24 @@ def test_the_run_takes_a_stage_to_clear_or_a_stage_to_survey() -> None:
     assert (survey_stage.stage, survey_stage.survey_stage) == (None, "story-1-1-hard")
 
 
-@pytest.mark.parametrize("argv", [[], ["--stage", "a", "--survey-stage", "b"]])
+@pytest.mark.parametrize("argv", [[], ["--stage", STAGE, "--survey-stage", STAGE]])
 def test_the_run_needs_exactly_one_of_the_two_stages(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
         parse_args(argv)
 
     assert stopped.value.code == 2
+
+
+@pytest.mark.parametrize("option", ["--stage", "--survey-stage"])
+@pytest.mark.parametrize("stage", ["uc-hard-1", "story-1-1", "story-999-1-hard", ""])
+def test_a_stage_id_of_another_form_is_an_error(
+    option: str, stage: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        parse_args([option, stage])
+
+    assert stopped.value.code == 2
+    assert f"argument {option}: {stage!r} is not a stage id" in capsys.readouterr().err
 
 
 @dataclass

@@ -261,6 +261,14 @@ def test_a_stage_id_without_a_place_in_the_lists_stops_the_run():
     assert controller(setup).think(hall, [plan]) is None
 
 
+def test_a_run_does_not_start_with_a_stage_id_without_a_place_in_the_lists():
+    setup = replace(SETUP, stage="event-1")
+    overview = StageLists(screen=PREVIEW, auto=UiAutoMode.MANUAL).sense()
+
+    with pytest.raises(ValueError, match="event-1"):
+        controller(setup).think(overview, [])
+
+
 def test_each_button_of_the_return_exists():
     chart = load_chart(Path(REAL_STAGES))
     buttons = {t.button for screen in chart.screens.values() for t in screen.transitions}

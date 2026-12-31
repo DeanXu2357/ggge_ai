@@ -268,14 +268,13 @@ class StagePlanController:
 
     def _start(self, belief: Belief) -> StagePlan | None:
         """Return the plan that enters the stage of the run from any screen, or None when the run
-        starts in the stage or its id has no place in the lists."""
+        starts in the stage."""
         setup = self.stage_survey
         if setup is None or setup.auto_checked:
             return None
         target = StageTarget.parse(setup.stage)
         if target is None:
-            log.warning("the stage has no place in the lists", extra={"stage": setup.stage})
-            return None
+            raise ValueError(f"the stage {setup.stage!r} has no place in the lists")
         return self._entering(self._new_plan(), target, fresh=True)
 
     def _new_plan(self) -> StagePlan:
