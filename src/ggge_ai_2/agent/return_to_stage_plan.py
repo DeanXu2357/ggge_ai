@@ -26,7 +26,11 @@ WAIT = Step("return_to_stage_wait", None, (), 0.0, ())
 PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
 RESUME = "resume_battle_check__sortie_again"
 DOWNLOAD = "download_check__download"
-SORTIE_WITH_VACANCY = "unit_vacancy_check__sortie"
+# The windows that can come between '出擊' and the stage. The run goes on with the formation as it
+# is (user ruling, 2026-12-31).
+SORTIE_CONFIRMS = frozenset(
+    {"unit_vacancy_check__sortie", "terrain_adaptability_check__sortie", DOWNLOAD}
+)
 
 # Warning: other buttons can use a skip ticket, a recovery item or a turn. Add a button only
 # when it uses nothing.
@@ -41,6 +45,7 @@ RETURN_BUTTONS = frozenset(
         "event_login_page__next",
         "game_news_all__close",
         "unit_vacancy_check__cancel",
+        "terrain_adaptability_check__cancel",
         "hall_page__nav_stage",
         "stage_chosen__main_stage",
         "eternal_stage_list__back",
@@ -151,7 +156,7 @@ class ReturnToStagePlan:
         history = screen_history(belief)
         if self._sortie_deadline is not None:
             for operation in self.uisim.successors(belief.ui, history):
-                if operation.name in (SORTIE_WITH_VACANCY, DOWNLOAD):
+                if operation.name in SORTIE_CONFIRMS:
                     return operation
             log.warning("the sortie was interrupted", extra={"screen": belief.ui.screen.value})
             self._sortie_deadline = None

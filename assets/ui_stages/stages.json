@@ -1856,6 +1856,31 @@
       ]
     },
     {
+      "name": "terrain_adaptability_check",
+      "zh": "確認地形適性",
+      "kind": "overlay",
+      "control": "player",
+      "description": "出擊準備按「出擊」後的視窗，標題「確認」，內文「編制內含有不符合地形適性的單位，」「確定要直接出擊嗎？」，中央有不符合的單位的卡片，底部有「取消」「出擊」。",
+      "buttons": [
+        {
+          "name": "terrain_adaptability_check__cancel",
+          "zh": "取消",
+          "description": "左下「取消」，回到出擊準備",
+          "to": ["sortie_prep"],
+          "rect": [0.348, 0.733, 0.5, 0.839],
+          "deadline": 15.0
+        },
+        {
+          "name": "terrain_adaptability_check__sortie",
+          "zh": "出擊",
+          "description": "右下藍色「出擊」，以目前的編制進入關卡",
+          "to": ["battle_info_preview", "download_check"],
+          "rect": [0.509, 0.733, 0.662, 0.839],
+          "deadline": 15.0
+        }
+      ]
+    },
+    {
       "name": "error_300_notify",
       "zh": "錯誤 300 通知",
       "kind": "overlay",
@@ -3484,6 +3509,7 @@
           "to": [
             "battle_info_preview",
             "unit_vacancy_check",
+            "terrain_adaptability_check",
             "download_check"
           ],
           "rect": [0.733, 0.861, 0.888, 0.97],

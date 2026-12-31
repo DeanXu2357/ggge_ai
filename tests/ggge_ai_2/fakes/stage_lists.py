@@ -43,6 +43,8 @@ class StageLists:
     download_first: bool = False
     # The game asks first when the formation has an empty place.
     vacancy: bool = False
+    # The game asks first when a unit of the formation does not fit the terrain of the stage.
+    bad_terrain: bool = False
     locked_series: frozenset[Series] = frozenset()
     auto: UiAutoMode | None = None
     log: list[str] = field(default_factory=list[str])
@@ -147,6 +149,9 @@ class StageLists:
             return
         if step.name == "sortie_prep__sortie" and self.vacancy:
             self._open(UiScreen.UNIT_VACANCY_CHECK)
+            return
+        if step.name == "sortie_prep__sortie" and self.bad_terrain:
+            self._open(UiScreen.TERRAIN_ADAPTABILITY_CHECK)
             return
         if name == "sortie" and self.download_first:
             self._open(UiScreen.DOWNLOAD_CHECK)

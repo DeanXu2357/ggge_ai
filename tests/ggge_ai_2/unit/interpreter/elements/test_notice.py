@@ -21,6 +21,13 @@ READ = {
         (RIGHT, "sortie"),
         (ModelElement.NOTICE_MESSAGE, "unit_vacancy"),
     ],
+    "terrain_adaptability_check": [
+        FRAME,
+        (TITLE, "confirm"),
+        (LEFT, "cancel"),
+        (RIGHT, "sortie"),
+        (ModelElement.NOTICE_MESSAGE, "terrain_adaptability"),
+    ],
     "error_300_notify": [
         FRAME,
         (TITLE, "error"),

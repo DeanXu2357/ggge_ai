@@ -157,6 +157,17 @@ def test_a_download_after_the_sortie_goes_on():
     assert game.log[-2:] == ["sortie", "download"]
 
 
+@pytest.mark.parametrize("fresh", [True, False], ids=["start", "return"])
+def test_a_unit_that_does_not_fit_the_terrain_still_sorties(fresh: bool):
+    game = StageLists(screen=UiScreen.HALL_PAGE, bad_terrain=True)
+    plan = start(game) if fresh else stage_plan(StageEntry.PASSED, SETUP, surveying=True)
+
+    run(game, plan)
+
+    assert game.log[-2:] == ["sortie", "sortie"]
+    assert game.screen is PREVIEW
+
+
 def test_a_formation_with_an_empty_place_still_sorties():
     game = StageLists(screen=UiScreen.HALL_PAGE, vacancy=True, download_first=True)
 
@@ -202,8 +213,11 @@ def test_a_run_does_not_resume_the_battle_of_an_earlier_run():
     assert game.log[0] == "leave"
 
 
-def test_a_run_that_starts_on_the_vacancy_check_does_not_sortie_there():
-    game = StageLists(screen=UiScreen.UNIT_VACANCY_CHECK)
+@pytest.mark.parametrize(
+    "screen", [UiScreen.UNIT_VACANCY_CHECK, UiScreen.TERRAIN_ADAPTABILITY_CHECK]
+)
+def test_a_run_that_starts_on_a_check_of_the_sortie_does_not_sortie_there(screen: UiScreen):
+    game = StageLists(screen=screen)
 
     run(game, start(game))
 
