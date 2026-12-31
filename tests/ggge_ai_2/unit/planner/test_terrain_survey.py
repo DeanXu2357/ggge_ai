@@ -59,7 +59,6 @@ def frame(
         Edge.BOTTOM: ROWS - origin[1],
     }
     size = {Edge.LEFT: WIDTH, Edge.TOP: HEIGHT, Edge.RIGHT: WIDTH, Edge.BOTTOM: HEIGHT}
-    half = (WIDTH / 2, HEIGHT / 2)
     return MapReading(
         {
             cell: CellReading.OCCUPIED if world == ally else CellReading.EMPTY
@@ -76,7 +75,7 @@ def frame(
         {},
         None,
         None,
-        CameraView(half, half),
+        CameraView((WIDTH / 2, HEIGHT / 2), WIDTH, WIDTH, HEIGHT),
         covered_cells=hud,
         max_covered_cells=hud,
     )

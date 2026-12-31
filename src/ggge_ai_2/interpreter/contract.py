@@ -196,10 +196,11 @@ class SeenCellPlace:
 class SeenCameraView:
     # The middle of the screen.
     centre: tuple[float, float]
-    # Half of the columns and half of the rows that the screen shows whole, counted from the cell
-    # (0, 0) at its top left. The camera tilts down, so the middle of these cells is not 'centre',
-    # and a side edge of the screen can cut some cells of the first and the last columns.
-    extent: tuple[float, float]
+    # The columns between the side edges of the screen, at its top edge and at its bottom edge, and
+    # the rows between those two edges. The camera tilts down, so the bottom has fewer columns.
+    top_columns: float
+    bottom_columns: float
+    rows: float
 
 
 @dataclass(frozen=True)

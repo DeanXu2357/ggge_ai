@@ -20,7 +20,7 @@ RECORD = Sensed(
         {ScreenCell((3, 2)): PLACE},
         None,
         None,
-        CameraView((1.75, 4.61), (9.0, 4.0)),
+        CameraView((1.75, 4.61), 19.2, 17.3, 8.9),
         covered_cells=frozenset({ScreenCell((0, 0))}),
         max_covered_cells=frozenset({ScreenCell((0, 0)), ScreenCell((2, 0))}),
     ),
@@ -41,7 +41,9 @@ def test_a_record_without_a_camera_gets_it_from_the_places_of_its_cells() -> Non
 
     assert record.map is not None
     assert record.map.camera.centre == pytest.approx((4, 3))
-    assert record.map.camera.extent == pytest.approx((1170 / 125, 540 / 125))
+    camera = record.map.camera
+    assert (camera.top_columns, camera.bottom_columns) == pytest.approx((2340 / 125, 2340 / 125))
+    assert camera.rows == pytest.approx(1080 / 125)
 
 
 def test_a_record_without_covered_cells_gets_none() -> None:

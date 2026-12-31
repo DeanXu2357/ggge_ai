@@ -45,7 +45,9 @@ def belief() -> Belief:
 
 RECORD = Sensed(
     StillWindow(1.0, 2.0, 7),
-    map=MapReading({}, frozenset(), (), {}, {}, None, None, CameraView((1.75, 4.61), (9.0, 4.0))),
+    map=MapReading(
+        {}, frozenset(), (), {}, {}, None, None, CameraView((1.75, 4.61), 19.2, 17.3, 8.9)
+    ),
 )
 
 

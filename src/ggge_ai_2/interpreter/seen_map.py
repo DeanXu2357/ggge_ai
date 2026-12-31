@@ -18,6 +18,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenUnitPanel,
 )
 from ggge_ai_2.mapparser.contract import (
+    CameraView,
     MapReading,
     MechPanel,
     NameTemplate,
@@ -53,11 +54,15 @@ def seen_map(reading: MapReading) -> SeenMap:
         },
         panel=_panel(reading.panel),
         enemy_panel=_panel(reading.enemy_panel),
-        camera=SeenCameraView(reading.camera.centre, reading.camera.extent),
+        camera=_camera(reading.camera),
         tap_mark=_tap_mark(reading.tap_mark),
         covered_cells=reading.covered_cells,
         max_covered_cells=reading.max_covered_cells,
     )
+
+
+def _camera(camera: CameraView) -> SeenCameraView:
+    return SeenCameraView(camera.centre, camera.top_columns, camera.bottom_columns, camera.rows)
 
 
 def _panel(panel: UnitPanel | None) -> SeenUnitPanel | None:

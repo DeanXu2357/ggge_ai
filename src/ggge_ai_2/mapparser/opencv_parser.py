@@ -65,7 +65,7 @@ class OpenCvMapParser:
             places={region.to_screen(cell): _place(lattice, cell) for cell in region.lattice_cells},
             panel=read_panel(frame.image, SELECTED),
             enemy_panel=read_panel(frame.image, ENEMY),
-            camera=read_camera(lattice, region),
+            camera=read_camera(lattice, region.origin),
             tap_mark=read_tap_mark(
                 frame.image,
                 lattice,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -23,6 +22,7 @@ from ggge_ai_2.planner.screen_places import (
     box_places,
     length,
     moves_onto,
+    reach,
 )
 
 log = logging.getLogger(__name__)
@@ -151,12 +151,12 @@ class TerrainSurvey:
         borders = self.borders(target)
         if all(room.get(edge) == 0 for edge in borders):
             return None
-        reach_x, reach_y = (math.floor(extent) for extent in camera.extent)
+        reach_x, reach_y = reach(camera)
         # The camera stops with a border on the middle line of the screen, and a border that does
         # not show yet is past the edge of the screen.
-        reach = {Edge.TOP: reach_y, Edge.LEFT: reach_x, Edge.RIGHT: reach_x}
+        unseen = {Edge.TOP: reach_y, Edge.LEFT: reach_x, Edge.RIGHT: reach_x}
         cells = {
-            edge: 0 if room.get(edge) == 0 else room[edge] + 1 if edge in room else reach[edge]
+            edge: 0 if room.get(edge) == 0 else room[edge] + 1 if edge in room else unseen[edge]
             for edge in borders
         }
         return cells.get(Edge.RIGHT, 0) - cells.get(Edge.LEFT, 0), -cells.get(Edge.TOP, 0)

@@ -22,9 +22,29 @@ UNIT_MARGIN = 1
 
 
 def in_frame(camera: CameraView, cell: ScreenCell) -> bool:
-    """Return True when the screen shows the cell. The HUD can be over the cell, and the cell can be
-    beyond a border of the map."""
-    return 0 <= cell[0] < 2 * camera.extent[0] and 0 <= cell[1] < 2 * camera.extent[1]
+    """Return True when no edge of the screen cuts the cell. The HUD can be over the cell, and the
+    cell can be beyond a border of the map."""
+    (x, y), (centre, _), (top, bottom) = cell, camera.centre, _top_and_bottom(camera)
+    if y < top or y + 1 > bottom:
+        return False
+    widening = (camera.bottom_columns - camera.top_columns) / camera.rows
+    # The side edges are straight lines, so the narrower end of the cell decides.
+    half = min(camera.top_columns + widening * (row - top) for row in (y, y + 1)) / 2
+    return centre - half <= x and x + 1 <= centre + half
+
+
+def _top_and_bottom(camera: CameraView) -> tuple[float, float]:
+    """Return the rows of the top edge and of the bottom edge of the screen."""
+    # The tilt puts more rows above the middle of the screen than below it, in the ratio of the
+    # columns at the two edges.
+    share = camera.top_columns / (camera.top_columns + camera.bottom_columns)
+    top = camera.centre[1] - camera.rows * share
+    return top, top + camera.rows
+
+
+def reach(camera: CameraView) -> tuple[int, int]:
+    """Return the whole cells from the middle of the screen to its edge, on x and on y."""
+    return math.floor(camera.top_columns / 2), math.floor(camera.rows / 2)
 
 
 def after_move(cell: ScreenCell, move: Move) -> ScreenCell:
@@ -58,11 +78,11 @@ def move_toward(camera: CameraView, target: ScreenCell) -> Move | None:
     """Return the move that brings the target nearest to the middle of the screen, at most the
     range of the camera on each axis, or None when the target is there."""
 
-    def step(start: int, middle: float, extent: float) -> int:
-        reach = max(1, math.floor(extent))
-        return max(-reach, min(reach, round(start + 0.5 - middle)))
+    def step(start: int, middle: float, cells: int) -> int:
+        longest = max(1, cells)
+        return max(-longest, min(longest, round(start + 0.5 - middle)))
 
-    (x, y), (reach_x, reach_y) = camera.centre, camera.extent
+    (x, y), (reach_x, reach_y) = camera.centre, reach(camera)
     move = (step(target[0], x, reach_x), step(target[1], y, reach_y))
     return None if move == (0, 0) else move
 
@@ -118,8 +138,14 @@ def cell_for_mark(reading: MapReading, move: Move) -> ScreenCell | None:
 
 
 def _squares(camera: CameraView) -> frozenset[ScreenCell]:
-    columns, rows = (range(round(2 * half)) for half in camera.extent)
-    return frozenset(ScreenCell((x, y)) for x in columns for y in rows)
+    (centre, _), half = camera.centre, camera.top_columns / 2
+    top, bottom = _top_and_bottom(camera)
+    return frozenset(
+        cell
+        for x in range(math.floor(centre - half), math.ceil(centre + half))
+        for y in range(math.floor(top), math.ceil(bottom))
+        if in_frame(camera, cell := ScreenCell((x, y)))
+    )
 
 
 def _always_shown(reading: MapReading) -> frozenset[ScreenCell]:

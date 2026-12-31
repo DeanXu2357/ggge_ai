@@ -5,7 +5,6 @@ import pytest
 from ggge_ai_2.mapparser.border import Border
 from ggge_ai_2.mapparser.camera import read_camera
 from ggge_ai_2.mapparser.lattice import Lattice
-from ggge_ai_2.mapparser.region import read_region
 
 WIDTH, HEIGHT, HORIZON = 2340, 1080, -2000.0
 OPEN = Border(None, None, None, None)
@@ -28,17 +27,28 @@ def lattice_with_middle(column: float, row: float) -> Lattice:
     )
 
 
+def squares_in_frame(lattice: Lattice) -> set[tuple[int, int]]:
+    def whole(column: int, row: int) -> bool:
+        corners = [lattice.project(column + x, row + y) for x in (0, 1) for y in (0, 1)]
+        return all(0 <= x <= WIDTH and 0 <= y <= HEIGHT for x, y in corners)
+
+    return {(x, y) for x in range(-5, 30) for y in range(-5, 20) if whole(x, y)}
+
+
 def test_the_centre_is_the_middle_of_the_screen_in_screen_cells() -> None:
+    camera = read_camera(lattice_with_middle(8.95, 4.03), (-2, -1))
+
+    assert camera.centre == pytest.approx((10.95, 5.03))
+
+
+def test_the_columns_and_the_rows_reach_the_edges_of_the_screen() -> None:
     lattice = lattice_with_middle(8.95, 4.03)
-    region = read_region(lattice, (), OPEN)
 
-    camera = read_camera(lattice, region)
+    camera = read_camera(lattice, (0, 0))
 
-    assert camera.centre == pytest.approx((8.95 - region.origin[0], 4.03 - region.origin[1]))
-
-
-def test_the_extent_is_half_of_the_cells_that_the_screen_shows_whole() -> None:
-    lattice = lattice_with_middle(8.95, 4.03)
-    region = read_region(lattice, (), OPEN)
-
-    assert read_camera(lattice, region).extent == (region.size[0] / 2, region.size[1] / 2)
+    top, bottom = lattice.row_coordinate(0), lattice.row_coordinate(HEIGHT)
+    assert camera.rows == pytest.approx(bottom - top)
+    for row, columns in ((top, camera.top_columns), (bottom, camera.bottom_columns)):
+        left, _ = lattice.project(8.95 - columns / 2, row)
+        right, _ = lattice.project(8.95 + columns / 2, row)
+        assert (left, right) == pytest.approx((0, WIDTH), abs=0.01)

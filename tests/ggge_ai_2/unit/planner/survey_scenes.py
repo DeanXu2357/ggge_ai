@@ -109,8 +109,7 @@ def board(
         cells[item.pos] = CellReading.OCCUPIED
     for cell in unreadable:
         cells[cell] = CellReading.UNREADABLE
-    half = (width / 2, height / 2)
-    camera = CameraView(half, half)
+    camera = CameraView((width / 2, height / 2), width, width, height)
     return MapReading(cells, borders, units, {}, {}, ally_panel, enemy_panel, camera)
 
 
@@ -132,8 +131,7 @@ def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> M
         for cell in (on_map(x, y) for x in range(4) for y in range(3))
     }
     width, height = 4 + 2 * BEYOND, 3 + 2 * BEYOND
-    half = (width / 2, height / 2)
-    camera = CameraView(half, half)
+    camera = CameraView((width / 2, height / 2), width, width, height)
     return MapReading(cells, frozenset(Edge), units, {}, {}, None, enemy_panel, camera)
 
 

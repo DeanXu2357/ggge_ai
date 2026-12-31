@@ -72,7 +72,9 @@ def encode_record(record: Sensed) -> Json:
         "enemy_panel": _encode_panel(reading.enemy_panel),
         "camera": {
             "centre": list(reading.camera.centre),
-            "extent": list(reading.camera.extent),
+            "top_columns": reading.camera.top_columns,
+            "bottom_columns": reading.camera.bottom_columns,
+            "rows": reading.camera.rows,
         },
         "tap_mark": None
         if reading.tap_mark is None
@@ -113,7 +115,12 @@ def decode_record(data: Json) -> Sensed:
         },
         panel=_decode_panel(data["panel"]),
         enemy_panel=_decode_panel(data["enemy_panel"]),
-        camera=CameraView(_point(camera["centre"]), _point(camera["extent"])),
+        camera=CameraView(
+            _point(camera["centre"]),
+            camera["top_columns"],
+            camera["bottom_columns"],
+            camera["rows"],
+        ),
         tap_mark=None
         if tap_mark is None
         else TapMarkReading(

@@ -67,7 +67,7 @@ SEARCH = BfsUiSearch(BATTLE_SIM)
 SCREEN = (2340, 1080)
 # The screen shows 8 by 7 squares: the map of 4 by 3 cells and 2 squares beyond each border.
 ORIGIN = WorldCell((-2, -2))
-CAMERA = CameraView((4.0, 3.5), (4.0, 3.5))
+CAMERA = CameraView((4.0, 3.5), 8.0, 8.0, 7.0)
 GOAL = UiScreen.DROP_REWARD_RESULT
 PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW

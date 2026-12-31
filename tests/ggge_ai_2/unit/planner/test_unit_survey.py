@@ -155,7 +155,7 @@ def see(
             {},
             shown,
             None,
-            CameraView((0.0, 0.0), (9.0, 4.0)),
+            CameraView((0.0, 0.0), 18.0, 18.0, 8.0),
         )
         if shown
         else None
@@ -223,7 +223,7 @@ def test_the_survey_waits_for_a_whole_panel_and_keeps_it() -> None:
                 {},
                 panel(icon=None),
                 None,
-                CameraView((0.0, 0.0), (9.0, 4.0)),
+                CameraView((0.0, 0.0), 18.0, 18.0, 8.0),
             ),
         )
     )

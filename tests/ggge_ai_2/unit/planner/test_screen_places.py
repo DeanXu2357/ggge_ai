@@ -8,6 +8,7 @@ import pytest
 
 from ggge_ai_2.belief.contract import CameraView, CellReading, Edge, MapReading
 from ggge_ai_2.cells import ScreenCell
+from ggge_ai_2.mapparser.camera import read_camera
 from ggge_ai_2.planner.screen_places import (
     box_places,
     cell_for_mark,
@@ -18,6 +19,7 @@ from ggge_ai_2.planner.screen_places import (
     moves_onto,
     unit_places,
 )
+from tests.ggge_ai_2.unit.mapparser.test_camera import lattice_with_middle, squares_in_frame
 
 COLUMNS, ROWS = 9, 5
 
@@ -29,7 +31,6 @@ def frame(
     'can_cover'."""
     squares = frozenset(ScreenCell((x, y)) for x in range(COLUMNS) for y in range(ROWS))
     hud = frozenset(map(ScreenCell, covered))
-    half = (COLUMNS / 2, ROWS / 2)
     return MapReading(
         dict.fromkeys(squares - hud, CellReading.EMPTY),
         frozenset(),
@@ -38,21 +39,33 @@ def frame(
         {},
         None,
         None,
-        CameraView(half, half),
+        CameraView((COLUMNS / 2, ROWS / 2), COLUMNS, COLUMNS, ROWS),
         covered_cells=hud,
         max_covered_cells=hud | set(map(ScreenCell, can_cover)),
     )
 
 
-def test_the_frame_starts_at_0_0_and_has_twice_the_extent() -> None:
-    # The tilt of the camera moves the middle of the screen, and not the cells that it shows.
-    camera = CameraView((4.5, 2.9), (4.5, 2.5))
+@pytest.mark.parametrize("middle", [(8.95, 4.03), (9.5, 4.5), (10.2, 5.71)])
+def test_the_camera_tells_which_squares_the_slanted_edges_of_the_screen_cut(
+    middle: tuple[float, float],
+) -> None:
+    lattice = lattice_with_middle(*middle)
+    left, top = (
+        min(x for x, _ in squares_in_frame(lattice)),
+        min(y for _, y in squares_in_frame(lattice)),
+    )
+    read = read_camera(lattice, (left, top))
+    camera = CameraView(read.centre, read.top_columns, read.bottom_columns, read.rows)
 
     shown = {
-        (x, y) for x in range(-3, 14) for y in range(-3, 9) if in_frame(camera, ScreenCell((x, y)))
+        (x + left, y + top)
+        for x in range(-3, 30)
+        for y in range(-3, 20)
+        if in_frame(camera, ScreenCell((x, y)))
     }
 
-    assert shown == {(x, y) for x in range(9) for y in range(5)}
+    assert shown == squares_in_frame(lattice)
+    assert len(shown) < len({x for x, _ in shown}) * len({y for _, y in shown})
 
 
 def test_a_box_needs_the_row_above_and_the_columns_beside_its_cell() -> None:

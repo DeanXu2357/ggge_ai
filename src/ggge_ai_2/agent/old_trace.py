@@ -30,16 +30,18 @@ def upgrade_belief(data: Json) -> Json:
 
 def _camera(places: list[Any]) -> Json:
     if not places:
-        return {"centre": [0.0, 0.0], "extent": [0.0, 0.0]}
+        return {"centre": [0.0, 0.0], "top_columns": 1.0, "bottom_columns": 1.0, "rows": 0.0}
     width, height = SCREEN
-    # Warning: the cell (0, 0) of these runs is the first readable cell, and not the top left cell
-    # of the screen. So the extent counts from another cell than in the present form.
-    left, top = _view_point(places, (0, 0))
-    right, _ = _view_point(places, (width, 0))
-    _, bottom = _view_point(places, (0, height))
+
+    def columns(y: float) -> float:
+        return _view_point(places, (width, y))[0] - _view_point(places, (0, y))[0]
+
+    top, bottom = (_view_point(places, (width / 2, y))[1] for y in (0, height))
     return {
         "centre": list(_view_point(places, (width / 2, height / 2))),
-        "extent": [(right - left) / 2, (bottom - top) / 2],
+        "top_columns": columns(0),
+        "bottom_columns": columns(height),
+        "rows": bottom - top,
     }
 
 
