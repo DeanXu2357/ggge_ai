@@ -18,7 +18,7 @@ from ggge_ai_2.agent.contract import (
     UnreachableGoal,
 )
 from ggge_ai_2.agent.map_reading import map_reading
-from ggge_ai_2.agent.runlog import RunLog, StepRecord, thumbnail_name
+from ggge_ai_2.agent.runlog import RunLog, StepRecord
 from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
 from ggge_ai_2.belief.contract import (
     Belief,
@@ -38,6 +38,7 @@ from ggge_ai_2.interpreter.contract import (
     TransitionFrame,
 )
 from ggge_ai_2.stream.contract import Frame, StillWindow, Stream
+from ggge_ai_2.stream.files import frame_name
 from ggge_ai_2.uisim.contract import (
     UiAutoMode,
     UiScreen,
@@ -146,6 +147,8 @@ class Agent[P: Plan]:
                         mismatches = 0
                         if plan is None:
                             self._record(predicted, matched, None)
+                            if self.plan_controller.goal_reached(self.belief):
+                                return RunResult.DONE
                             return RunResult.HALTED
 
                     step = plan.next(self.belief)
@@ -379,15 +382,12 @@ class Agent[P: Plan]:
             outside_candidates=self._outside_candidates,
             step=None if step is None else step.name,
             gesture=None if gesture is None else _gesture_text(gesture, width, height),
-            frame=thumbnail_name(frame.seq),
+            frame=frame_name(frame.seq),
             trace_id=format_trace_id(context.trace_id) if context.is_valid else None,
         )
         cycle_log.info(_cycle_summary(entry), extra=asdict(entry))
-        if self.runlog is None:
-            return
-        self.runlog.record(entry, frame)
-        if matched is False:
-            self.runlog.save_frame(frame)
+        if self.runlog is not None:
+            self.runlog.record(entry, frame)
 
     def _interpret(
         self, frame: Frame, candidates: frozenset[Screen]

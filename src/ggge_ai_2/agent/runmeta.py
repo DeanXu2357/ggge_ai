@@ -44,6 +44,7 @@ class RunMeta:
     code_version: str
     app_version: str
     stage: str
+    survey_stage: bool
     seed: int
     device: str
     serial: str
@@ -73,6 +74,7 @@ class RunMeta:
             "code_version": self.code_version,
             "app_version": self.app_version,
             "stage": self.stage,
+            "survey_stage": self.survey_stage,
             "seed": self.seed,
             "device": self.device,
             "serial": self.serial,

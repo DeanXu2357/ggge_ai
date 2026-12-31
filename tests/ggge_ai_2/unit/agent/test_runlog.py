@@ -9,6 +9,7 @@ import numpy as np
 
 from ggge_ai_2.agent.runlog import RunLog, StepRecord
 from ggge_ai_2.stream.contract import Frame
+from ggge_ai_2.stream.files import FrameFiles
 
 
 def entry(frame_seq: int) -> StepRecord:
@@ -24,17 +25,17 @@ def entry(frame_seq: int) -> StepRecord:
         outside_candidates=True,
         step="open_info",
         gesture="tap 0.432,0.504",
-        frame=f"{frame_seq:06d}.jpg",
+        frame=f"{frame_seq:06d}.png",
         trace_id="0" * 32,
     )
 
 
 def shot(seq: int) -> Frame:
-    return Frame(np.full((1080, 2340, 3), 200, np.uint8), 12.5, seq)
+    return Frame(np.random.default_rng(seq).integers(0, 255, (108, 234, 3), np.uint8), 12.5, seq)
 
 
 def test_record_appends_one_json_line_per_entry(tmp_path: Path):
-    runlog = RunLog(tmp_path / "run")
+    runlog = RunLog(tmp_path / "run", FrameFiles(tmp_path / "run"))
 
     runlog.record(entry(1), shot(1))
     runlog.record(entry(2), shot(2))
@@ -49,28 +50,17 @@ def test_record_appends_one_json_line_per_entry(tmp_path: Path):
     ]
     assert json.loads(lines[0])["time"] == 12.5
     assert json.loads(lines[0])["gesture"] == "tap 0.432,0.504"
-    assert json.loads(lines[0])["frame"] == "000001.jpg"
+    assert json.loads(lines[0])["frame"] == "000001.png"
 
 
-def test_record_writes_a_thumbnail_for_every_entry_and_no_full_size_frame(tmp_path: Path):
-    runlog = RunLog(tmp_path / "run")
+def test_record_saves_the_frame_of_every_entry_without_loss(tmp_path: Path):
+    with FrameFiles(tmp_path) as files:
+        runlog = RunLog(tmp_path, files)
+        runlog.record(entry(1), shot(1))
+        runlog.record(entry(2), shot(2))
 
-    runlog.record(entry(1), shot(1))
-    runlog.record(entry(2), shot(2))
-
-    frames = tmp_path / "run" / "frames"
-    assert sorted(path.name for path in frames.iterdir()) == ["000001.jpg", "000002.jpg"]
-    thumbnail = cv2.imread(str(frames / "000001.jpg"))
-    assert thumbnail is not None
-    assert thumbnail.shape == (360, 780, 3)
-
-
-def test_save_frame_writes_the_frame_under_its_sequence_number(tmp_path: Path):
-    runlog = RunLog(tmp_path / "run")
-    image = np.full((4, 6, 3), 200, np.uint8)
-
-    runlog.save_frame(Frame(image, 1.0, 42))
-
-    saved = cv2.imread(str(tmp_path / "run" / "frames" / "000042.png"))
+    frames = tmp_path / "frames"
+    assert sorted(path.name for path in frames.iterdir()) == ["000001.png", "000002.png"]
+    saved = cv2.imread(str(frames / "000001.png"))
     assert saved is not None
-    assert np.array_equal(saved, image)
+    assert np.array_equal(saved, shot(1).image)

@@ -47,6 +47,7 @@ from ggge_ai_2.interpreter.contract import (
     TransitionFrame,
 )
 from ggge_ai_2.stream.contract import Frame, Observation, StillWindow
+from ggge_ai_2.stream.files import FrameFiles
 from ggge_ai_2.uisim.contract import (
     Operation,
     Outcome,
@@ -278,7 +279,7 @@ def test_the_plan_gets_the_history_up_to_this_cycle_in_the_belief():
 
 def test_think_gets_the_history_up_to_this_cycle_in_the_belief():
     plan = ScriptedPlan([step()], valid=[False])
-    controller = ScriptedController([plan, None], goals=[False, False])
+    controller = ScriptedController([plan, None], goals=[False, False, False])
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
     shows = {1: Screen.PLAYER_PHASE_OVERVIEW, 2: Screen.PLAYER_PHASE_OVERVIEW}
     interpreter = FakeInterpreter(shows, maps={2: SEEN})
@@ -617,7 +618,7 @@ def test_sense_logs_a_screen_outside_the_candidates(caplog: pytest.LogCaptureFix
 
 
 def test_controller_without_a_plan_halts_the_loop():
-    controller = ScriptedController([None], goals=[False])
+    controller = ScriptedController([None], goals=[False, False])
     actuator = FakeActuator()
     agent = make_agent(
         FakeStream(still(1, 1.0)), {1: Screen.STORY_STAGE_LIST}, controller, actuator
@@ -673,7 +674,7 @@ def test_skip_action_with_use_llm_identify_reuses_the_frame_and_asks_the_fallbac
 def test_skip_action_with_use_llm_identify_marks_fallback_checked_when_llm_returns_none():
     identify = Step("identify", None, (), 0.0, (), skip_action=True, use_llm_identify=True)
     plan = ScriptedPlan([identify], valid=[False])
-    controller = ScriptedController([plan, None], goals=[False, False])
+    controller = ScriptedController([plan, None], goals=[False, False, False])
     stream = FakeStream([frame(1, 1.0), frame(1, 1.4)])
     fallback = MockInterpreter({})
     agent = make_agent(stream, {}, controller, fallback=fallback)
@@ -743,9 +744,20 @@ def test_a_plan_without_a_path_to_its_goal_halts_and_logs_the_goal(
     assert record.__dict__["goal"] is UiScreen.SORTIE_PREP
 
 
+def test_a_think_that_reaches_the_goal_ends_the_run_without_a_step():
+    controller = ScriptedController([None], goals=[False, True])
+    actuator = FakeActuator()
+    agent = make_agent(
+        FakeStream(still(1, 1.0)), {1: Screen.STORY_STAGE_LIST}, controller, actuator
+    )
+
+    assert agent.run() is RunResult.DONE
+    assert actuator.sent == []
+
+
 def test_mismatches_up_to_the_limit_end_the_plan():
     plan = ScriptedPlan([step()] * MISMATCH_LIMIT)
-    controller = ScriptedController([plan, None], goals=[False] * (MISMATCH_LIMIT + 1))
+    controller = ScriptedController([plan, None], goals=[False] * (MISMATCH_LIMIT + 2))
     unchanged = [shot for n in range(1, MISMATCH_LIMIT + 2) for shot in still(n, 10.0 + n)]
     actuator = FakeActuator()
     shows = dict.fromkeys(range(1, MISMATCH_LIMIT + 2), Screen.STORY_STAGE_LIST)
@@ -834,7 +846,7 @@ def test_wait_step_sends_no_gesture_and_is_compared_on_the_next_cycle(
 
 def test_invalid_plan_is_reviewed_and_replaced():
     plan = ScriptedPlan([step()], valid=[False])
-    controller = ScriptedController([plan, None], goals=[False, False])
+    controller = ScriptedController([plan, None], goals=[False, False, False])
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
     shows = {1: Screen.STORY_STAGE_LIST, 2: Screen.SORTIE_PREP}
 
@@ -877,9 +889,10 @@ def test_run_log_records_one_line_per_cycle_and_saves_only_the_mismatching_frame
     }
     run_dir = tmp_path / "run"
 
-    agent = make_agent(stream, shows, controller, runlog=RunLog(run_dir))
+    with FrameFiles(run_dir) as files:
+        agent = make_agent(stream, shows, controller, runlog=RunLog(run_dir, files))
+        assert agent.run() is RunResult.DONE
 
-    assert agent.run() is RunResult.DONE
     lines = (run_dir / "steps.jsonl").read_text(encoding="utf-8").splitlines()
     records = [json.loads(line) for line in lines]
     assert [
@@ -890,16 +903,22 @@ def test_run_log_records_one_line_per_cycle_and_saves_only_the_mismatching_frame
         (3, "sortie_prep", ["story_stage_list"], False, "open_info"),
         (4, "sortie_prep", ["sortie_prep"], None, None),
     ]
-    assert [r["frame"] for r in records] == ["000001.jpg", "000002.jpg", "000003.jpg", "000004.jpg"]
+    names = ["000001.png", "000002.png", "000003.png", "000004.png"]
+    assert [r["frame"] for r in records] == names
     assert [r["time"] for r in records] == [1.0, 11.0, 12.0, 13.0]
-    assert sorted(path.name for path in (run_dir / "frames").glob("*.png")) == ["000003.png"]
+    assert sorted(path.name for path in (run_dir / "frames").iterdir()) == names
 
 
 def test_run_log_records_the_auto_mode_value(tmp_path: Path):
     stream = FakeStream(still(1, 1.0))
     shows = {1: Screen.BATTLE_INFO_PREVIEW}
     run_dir = tmp_path / "run"
-    agent = make_agent(stream, shows, ScriptedController([], goals=[True]), runlog=RunLog(run_dir))
+    agent = make_agent(
+        stream,
+        shows,
+        ScriptedController([], goals=[True]),
+        runlog=RunLog(run_dir, FrameFiles(run_dir)),
+    )
     agent.interpreter = FakeInterpreter(shows, {1: AutoMode.SEMI})
 
     assert agent.run() is RunResult.DONE
@@ -964,7 +983,7 @@ def test_run_log_records_the_gesture_of_a_tap_step_and_none_for_a_wait_step(
     shows = {1: Screen.STORY_STAGE_LIST, 2: Screen.SORTIE_PREP, 3: Screen.SORTIE_PREP}
     run_dir = tmp_path / "run"
 
-    agent = make_agent(stream, shows, controller, runlog=RunLog(run_dir))
+    agent = make_agent(stream, shows, controller, runlog=RunLog(run_dir, FrameFiles(run_dir)))
 
     assert agent.run() is RunResult.DONE
     lines = (run_dir / "steps.jsonl").read_text(encoding="utf-8").splitlines()
@@ -1095,7 +1114,7 @@ def test_steps_jsonl_gives_the_trace_id_of_the_cycle(tmp_path: Path):
     stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
     shows = dict.fromkeys(range(1, 3), Screen.STORY_STAGE_LIST)
     controller = ScriptedController([ScriptedPlan([step()])], goals=[False, True])
-    runlog = RunLog(tmp_path / "run")
+    runlog = RunLog(tmp_path / "run", FrameFiles(tmp_path / "run"))
 
     make_agent(stream, shows, controller, runlog=runlog).run()
 
@@ -1108,7 +1127,7 @@ def test_steps_jsonl_gives_the_trace_id_of_the_cycle(tmp_path: Path):
 def test_steps_jsonl_gives_no_trace_id_without_a_recording_span(tmp_path: Path):
     stream = FakeStream(still(1, 1.0))
     shows = {1: Screen.STORY_STAGE_LIST}
-    runlog = RunLog(tmp_path / "run")
+    runlog = RunLog(tmp_path / "run", FrameFiles(tmp_path / "run"))
     agent = make_agent(stream, shows, ScriptedController([], goals=[True]), runlog=runlog)
     agent.tracer = NoOpTracer()
 

@@ -5,18 +5,20 @@
 
 ```bash
 uv run python scripts/run_loop_v2.py --stage STAGE [options]
+uv run python scripts/run_loop_v2.py --survey-stage STAGE [options]
 ```
 
 Start the run on any screen that the agent knows. The run finds the stage in the lists and enters
 it. It always gives up a battle that is open at the start, also a battle of the same stage.
-`--stage` is the only necessary option.
+Give `--stage` or `--survey-stage`. The run accepts only one of them.
 
 ## Stage and survey
 
 | Option | Default | Effect |
 |---|---|---|
-| `--stage STAGE` | necessary | The id of the stage that the run enters, for example `story-1-1-hard`: the place of the series in the list, the number of the stage, and the difficulty. With an id of another form, the run logs a warning and does not look for the stage. |
-| `--resurvey` | off | Survey the stage again, and compare the result with the stored data. |
+| `--stage STAGE` | none | Clear the stage. The run completes when it is back on the stage list. The value is the id of the stage that the run enters, for example `story-1-1-hard`: the place of the series in the list, the number of the stage, and the difficulty. With an id of another form, the run logs a warning and does not look for the stage. |
+| `--survey-stage STAGE` | none | Survey the stage, and complete when the map sync ends. The value has the same form as for `--stage`. The run always surveys, also when the store has data for the stage. It then stops and leaves the battle open. |
+| `--resurvey` | off | Survey the stage again when the store has its data. `--survey-stage` always does this. |
 | `--auto-checked` | off | Start on the overview of a stage in progress, and stay in that battle. The run does not check its stage. First turn AUTO off by hand. |
 
 ## Phone
@@ -43,12 +45,22 @@ names. The first name is the model of that use, and the other names are its fall
 
 | Option | Default | Effect |
 |---|---|---|
-| `--keep-frames` | off | Keep each frame that the interpreter reads, and its capture time, in `stream/`. |
+| `--keep-frames` | off | Also keep each frame that the interpreter reads, and its capture time, in `stream/`. |
 | `--trace-plans` | off | Write the input and the output of each plan step to `run.log`. |
 | `--otlp-endpoint HOST:PORT` | none | Also send the spans to this OTLP gRPC endpoint, for example `localhost:4317`. |
 
+The run always keeps the frame of each cycle, without loss, in `frames/`.
+
 The run always writes `spans.jsonl`, also without `--otlp-endpoint`. `docs/spec/run-data.md`
 gives the files of a run.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | The run completed. With `--survey-stage`, this does not tell that the data is complete: read `complete` and `missing` in `survey_result.json`. |
+| 1 | The run stopped before its end, for example on Ctrl-C or when it found no next step. An exception also gives this code. |
+| 2 | An option or a check at the start failed. |
 
 ## Environment
 

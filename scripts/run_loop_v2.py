@@ -1,24 +1,28 @@
 """Run one stage on the phone with the ggge_ai_2 agent.
 
 usage:
-  uv run python scripts/run_loop_v2.py --stage STAGE [--resurvey] [--keep-frames]
-      [--auto-checked] [--serial R5CRC37JBYJ] [--device adb|service] [--device-socket PATH]
+  uv run python scripts/run_loop_v2.py (--stage STAGE | --survey-stage STAGE)
+      [--resurvey] [--keep-frames] [--auto-checked]
+      [--serial R5CRC37JBYJ] [--device adb|service] [--device-socket PATH]
       [--llm-config PATH] [--stages PATH] [--trace-plans] [--otlp-endpoint HOST:PORT]
 
 docs/spec/run-loop-options.md describes each option.
 
-Start on any screen that the agent knows. --stage gives the id of the stage that the run
-enters, for example story-1-1-hard. The run finds the stage in the lists. A battle that is open
-at the start is always given up, also when it is a battle of the same stage. With
---auto-checked, the run stays in the open battle and does not check its stage.
+Start on any screen that the agent knows. --stage and --survey-stage give the id of the stage
+that the run enters, for example story-1-1-hard. With --stage, the run clears the stage. With
+--survey-stage, the run surveys the map, ends when the map sync ends, and leaves the battle
+open. The run finds the stage in the lists. A battle that is open at the start is always given
+up, also when it is a battle of the same stage. With --auto-checked, the run stays in the open
+battle and does not check its stage.
 --llm-config names the models that the run asks, and the order of their fallback. The run needs
 ANTHROPIC_API_KEY in the environment only when the config uses a model of Anthropic. The stage
 store reads GGGE_DATABASE_URL. Evidence:
 data/runs/<timestamp>/run.json, run.log, steps.jsonl and frames/. run.json gives the
-versions, the start options, and the start and the end of the run. With --keep-frames,
-stream/ holds each frame that the interpreter reads as <seq>.png, and frames.csv gives the
-capture time of each seq. At the end, the run deletes stream/ of each run before the newest
-20 runs that kept frames, as scripts/prune_runs.py does.
+versions, the start options, and the start and the end of the run. frames/ holds the frame of
+each cycle without loss, as <seq>.png. The run never deletes it: the caller deletes it after
+the check of the result. With --keep-frames, stream/ holds each frame that the interpreter
+reads, and frames.csv gives the capture time of each seq. At the end, the run deletes stream/
+of each run before the newest 20 runs that have one, as scripts/prune_runs.py does.
 --device service reaches the phone through the device service on --device-socket; the
 service must run.
 """
@@ -48,7 +52,10 @@ from ggge_ai_2.actuator.service import ServiceActuator
 from ggge_ai_2.actuator.traced import TracedActuator
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
-from ggge_ai_2.agent.stage_plan_controller import StagePlanController, StageSurvey
+from ggge_ai_2.agent.stage_plan_controller import (
+    StagePlanController,
+    StageSurvey,
+)
 from ggge_ai_2.agent.traced import TracedPlanController
 from ggge_ai_2.agent.unreadable_recovery import HandleUnreadablePlanController
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
@@ -87,6 +94,7 @@ from ggge_ai_2.textreader.traced import TracedTextReader
 from ggge_ai_2.telemetry.log_filter import TraceContextFilter
 from ggge_ai_2.telemetry.setup import start_tracing
 from ggge_ai_2.stream.contract import Stream
+from ggge_ai_2.stream.files import FrameFiles
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import Outcome, UiScreen, UiState
 from ggge_ai_2.uisim.chart_sim import ChartUiSim
@@ -141,7 +149,7 @@ def connect(stack: ExitStack, device: str, serial: str, socket: Path) -> tuple[S
     return stream, ServiceActuator(session)
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run one stage on the phone.")
     parser.add_argument("--serial", default="R5CRC37JBYJ")
     parser.add_argument(
@@ -157,7 +165,13 @@ def parse_args() -> argparse.Namespace:
         help="the Unix socket of the device service",
     )
     parser.add_argument("--stages", type=Path, default=Path("assets/ui_stages/stages.json"))
-    parser.add_argument("--stage", required=True, help="the id of the stage that the run plays")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--stage", help="the id of the stage that the run clears")
+    target.add_argument(
+        "--survey-stage",
+        metavar="STAGE",
+        help="the id of the stage that the run surveys; the run ends when the map sync ends",
+    )
     parser.add_argument(
         "--trace-plans",
         action="store_true",
@@ -166,7 +180,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--keep-frames",
         action="store_true",
-        help="keep each frame that the interpreter reads, and its capture time, in the stream"
+        help="also keep each frame that the interpreter reads, and its capture time, in the stream"
         " directory of the run",
     )
     parser.add_argument(
@@ -188,9 +202,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--resurvey",
         action="store_true",
-        help="survey the stage again and compare the result with the stored data",
+        help="survey the stage again when the store has its data; --survey-stage always does",
     )
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def app_version(serial: str) -> str:
@@ -248,6 +262,8 @@ def stop_on_interrupt(stop: Event) -> None:
 
 def main() -> int:
     args = parse_args()
+    survey_stage = args.survey_stage is not None
+    stage = args.survey_stage if survey_stage else args.stage
     with args.stages.open(encoding="utf-8") as stages_file:
         raw_stages = json.load(stages_file)
     uisim = ChartUiSim(load_chart(args.stages))
@@ -263,7 +279,8 @@ def main() -> int:
         return 2
     started = datetime.now().astimezone()
     run_dir = Path("data/runs") / started.strftime("%Y%m%d-%H%M%S")
-    runlog = RunLog(run_dir)
+    files = FrameFiles(run_dir)
+    runlog = RunLog(run_dir, files)
     interpreter = TracedInterpreter(
         PowerSaveCueInterpreter(
             LoggedInterpreter(
@@ -271,7 +288,7 @@ def main() -> int:
                     DETECTORS,
                     DefinitionScreenModel(load_definitions(SCREENS)),
                     OpenCvMapParser(),
-                    UnmatchedFrameSaver(OpenCvUnitDetailParser(), runlog),
+                    UnmatchedFrameSaver(OpenCvUnitDetailParser(), files),
                 )
             )
         ),
@@ -308,7 +325,8 @@ def main() -> int:
         command=tuple(sys.argv),
         code_version=versions[1],
         app_version=versions[0],
-        stage=args.stage,
+        stage=stage,
+        survey_stage=survey_stage,
         seed=seed,
         device=args.device,
         serial=args.serial,
@@ -321,6 +339,7 @@ def main() -> int:
     error: str | None = None
     try:
         with (
+            files,
             PostgresStageStore() as store,
             BackgroundTextReader(
                 TracedTextReader(LlmTextReader(text_llm)), text_workers
@@ -328,7 +347,7 @@ def main() -> int:
         ):
             survey = StageSurvey(
                 store,
-                args.stage,
+                stage,
                 *versions,
                 run_dir.name,
                 args.resurvey,
@@ -338,18 +357,18 @@ def main() -> int:
                 text_reader,
                 run_dir,
                 TracedMapSyncFactory(MapSyncPlanner),
+                survey_stage,
             )
             exit_code = play(
                 run_dir,
                 runlog,
                 args.serial,
-                interpreter,
+                KeptInterpreter(interpreter, files) if args.keep_frames else interpreter,
                 fallback,
                 uisim,
                 survey,
                 seed,
                 args.trace_plans,
-                args.keep_frames,
                 args.device,
                 args.device_socket,
                 args.otlp_endpoint,
@@ -366,6 +385,53 @@ def main() -> int:
             print(f"deleted the frames of {len(pruned)} older runs")
 
 
+def play_stage(
+    stream: Stream,
+    actuator: Actuator,
+    interpreter: Interpreter,
+    fallback: Interpreter,
+    uisim: ChartUiSim,
+    survey: StageSurvey,
+    stop: Event,
+    runlog: RunLog | None = None,
+    first_delay: float = 0.0,
+    pair_gap: float = 0.0,
+) -> RunResult:
+    search = BfsUiSearch(uisim)
+
+    def controller(goal: UiScreen, setup: StageSurvey | None) -> TracedPlanController[Any]:
+        stage = StagePlanController(goal, uisim, search, SCREEN, setup)
+        return TracedPlanController(HandleUnreadablePlanController(stage, SCREEN))
+
+    agent = Agent(
+        stream=stream,
+        actuator=actuator,
+        interpreter=interpreter,
+        fallback=fallback,
+        uisim=uisim,
+        plan_controller=controller(UiScreen.DROP_REWARD_RESULT, survey),
+        belief=Belief(
+            ui=UiState(UiScreen.STORY_STAGE_LIST),
+            ui_basis=UiBasis(UiSource.ASSUMED),
+            domain=NullDomain(),
+        ),
+        stop=stop,
+        runlog=runlog,
+        first_delay=first_delay,
+        pair_gap=pair_gap,
+    )
+    result = run_phase(agent)
+    if survey.survey_stage:
+        print(f"survey of {survey.stage}: {result}")
+        return result
+    print(f"phase 1 (to {UiScreen.DROP_REWARD_RESULT}): {result}")
+    if result is RunResult.DONE:
+        agent = replace(agent, plan_controller=controller(UiScreen.STORY_STAGE_LIST, None))
+        result = run_phase(agent)
+        print(f"phase 2 (to {UiScreen.STORY_STAGE_LIST}): {result}")
+    return result
+
+
 def play(
     run_dir: Path,
     runlog: RunLog,
@@ -376,7 +442,6 @@ def play(
     survey: StageSurvey,
     seed: int,
     trace_plans: bool,
-    keep_frames: bool,
     device: str,
     device_socket: Path,
     otlp_endpoint: str | None,
@@ -387,11 +452,11 @@ def play(
         logging.getLogger("ggge_ai_2.agent.trace").setLevel(logging.DEBUG)
     stop = Event()
     stop_on_interrupt(stop)
-    search = BfsUiSearch(uisim)
     logging.getLogger(__name__).info(
         "stage",
         extra={
             "stage": survey.stage,
+            "survey_stage": survey.survey_stage,
             "app_version": survey.app_version,
             "code_version": survey.code_version,
             "resurvey": survey.resurvey,
@@ -412,49 +477,20 @@ def play(
         stack.callback(provider.shutdown)
         stream, actuator = connect(stack, device, serial, device_socket)
         actuator = TracedActuator(actuator)
-        if keep_frames:
-            interpreter = stack.enter_context(KeptInterpreter(interpreter, run_dir / "stream"))
-        agent = Agent(
-            stream=stream,
-            actuator=actuator,
-            interpreter=interpreter,
-            fallback=fallback,
-            uisim=uisim,
-            plan_controller=TracedPlanController(
-                HandleUnreadablePlanController(
-                    StagePlanController(UiScreen.DROP_REWARD_RESULT, uisim, search, SCREEN, survey),
-                    SCREEN,
-                )
-            ),
-            belief=Belief(
-                ui=UiState(UiScreen.STORY_STAGE_LIST),
-                ui_basis=UiBasis(UiSource.ASSUMED),
-                domain=NullDomain(),
-            ),
-            stop=stop,
-            runlog=runlog,
-            first_delay=first_delay,
-            pair_gap=pair_gap,
+        result = play_stage(
+            stream,
+            actuator,
+            interpreter,
+            fallback,
+            uisim,
+            survey,
+            stop,
+            runlog,
+            first_delay,
+            pair_gap,
         )
-        clear = run_phase(agent)
-        print(f"phase 1 (to {UiScreen.DROP_REWARD_RESULT}): {clear}")
-        back = None
-        if clear is RunResult.DONE:
-            agent = replace(
-                agent,
-                plan_controller=TracedPlanController(
-                    HandleUnreadablePlanController(
-                        StagePlanController(UiScreen.STORY_STAGE_LIST, uisim, search, SCREEN),
-                        SCREEN,
-                    )
-                ),
-                belief=agent.belief,
-                stop=agent.stop,
-            )
-            back = run_phase(agent)
-            print(f"phase 2 (to {UiScreen.STORY_STAGE_LIST}): {back}")
     print(f"run directory: {run_dir}")
-    return 0 if clear is RunResult.DONE and back is RunResult.DONE else 1
+    return 0 if result is RunResult.DONE else 1
 
 
 if __name__ == "__main__":
