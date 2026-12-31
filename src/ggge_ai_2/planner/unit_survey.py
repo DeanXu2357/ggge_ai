@@ -14,7 +14,7 @@ from ggge_ai_2.belief.contract import (
     UnitDetailReading,
     UnitPanel,
 )
-from ggge_ai_2.mapgeom.contract import MapCell
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.planner.ability_survey import AbilitySurvey, SurveyedAbilities
 from ggge_ai_2.planner.blink import blinking, settle
 from ggge_ai_2.planner.combination_survey import CombinationSurvey, SurveyedCombination
@@ -90,7 +90,7 @@ class UnitSurvey:
     # The column of a weapon card tap. The cards span x 790 to 2010 on the test phone.
     CARD_TAP_X: ClassVar[int] = 1400
 
-    anchor: MapCell
+    anchor: WorldCell
     controllable: bool
     # The first whole panel, or the last panel when no panel was whole.
     panel: UnitPanel | None = None
@@ -445,7 +445,7 @@ def _whole_panel(panel: UnitPanel) -> bool:
     return all(value is not None for value in values)
 
 
-def _log_list(anchor: MapCell, surveyed: SurveyedList | None, failure: str | None) -> None:
+def _log_list(anchor: WorldCell, surveyed: SurveyedList | None, failure: str | None) -> None:
     if surveyed is None:
         reason = failure or "the visit closed before the list end"
         log.warning("weapon skill list unread", extra={"anchor": anchor, "reason": reason})
@@ -463,7 +463,7 @@ def _log_list(anchor: MapCell, surveyed: SurveyedList | None, failure: str | Non
 
 
 def _log_abilities(
-    anchor: MapCell, surveyed: SurveyedAbilities | None, failure: str | None
+    anchor: WorldCell, surveyed: SurveyedAbilities | None, failure: str | None
 ) -> None:
     if surveyed is None:
         reason = failure or "the visit closed before the list end"
@@ -481,7 +481,7 @@ def _log_abilities(
 
 
 def _log_combination(
-    anchor: MapCell, surveyed: SurveyedCombination | None, failure: str | None
+    anchor: WorldCell, surveyed: SurveyedCombination | None, failure: str | None
 ) -> None:
     if surveyed is None:
         reason = failure or "the visit closed before the list end"
@@ -500,7 +500,7 @@ def _log_combination(
     )
 
 
-def _log_properties(anchor: MapCell, rows: tuple[MechPropertyRow, ...] | None) -> None:
+def _log_properties(anchor: WorldCell, rows: tuple[MechPropertyRow, ...] | None) -> None:
     if rows is None:
         log.warning("mech property list unread", extra={"anchor": anchor})
         return

@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.planner.blink import blinking, settle
 from ggge_ai_2.planner.map_view import ROLES
@@ -17,7 +18,6 @@ from ggge_ai_2.stagedata.contract import (
     PilotCondition,
     PilotParameters,
     PilotState,
-    StageCell,
     StageData,
     SortieUnit,
     StageAbility,
@@ -52,23 +52,23 @@ class UnitAbilities:
 @dataclass(frozen=True)
 class UnitData:
     # The readings of the unit detail pages, in time order.
-    details: Mapping[geo.MapCell, Sequence[read.UnitDetailReading]] = field(
-        default_factory=lambda: dict[geo.MapCell, Sequence[read.UnitDetailReading]]()
+    details: Mapping[WorldCell, Sequence[read.UnitDetailReading]] = field(
+        default_factory=lambda: dict[WorldCell, Sequence[read.UnitDetailReading]]()
     )
-    lists: Mapping[geo.MapCell, UnitLists | None] = field(
-        default_factory=lambda: dict[geo.MapCell, UnitLists | None]()
+    lists: Mapping[WorldCell, UnitLists | None] = field(
+        default_factory=lambda: dict[WorldCell, UnitLists | None]()
     )
-    abilities: Mapping[geo.MapCell, UnitAbilities] = field(
-        default_factory=lambda: dict[geo.MapCell, UnitAbilities]()
+    abilities: Mapping[WorldCell, UnitAbilities] = field(
+        default_factory=lambda: dict[WorldCell, UnitAbilities]()
     )
-    combinations: Mapping[geo.MapCell, StageCombination | None] = field(
-        default_factory=lambda: dict[geo.MapCell, StageCombination | None]()
+    combinations: Mapping[WorldCell, StageCombination | None] = field(
+        default_factory=lambda: dict[WorldCell, StageCombination | None]()
     )
-    names: Mapping[geo.MapCell, StageNames | None] = field(
-        default_factory=lambda: dict[geo.MapCell, StageNames | None]()
+    names: Mapping[WorldCell, StageNames | None] = field(
+        default_factory=lambda: dict[WorldCell, StageNames | None]()
     )
 
-    def detail(self, anchor: geo.MapCell) -> UnitDetail:
+    def detail(self, anchor: WorldCell) -> UnitDetail:
         detail = replace(
             unit_detail(self.details.get(anchor, ())),
             combination=self.combinations.get(anchor),
@@ -97,7 +97,7 @@ def stage_data(
     app_version: str,
     code_version: str,
     data: UnitData,
-    terrain: Mapping[geo.MapCell, CellTerrain] | None = None,
+    terrain: Mapping[WorldCell, CellTerrain] | None = None,
 ) -> StageData:
     """'terrain' holds only the cells that the survey read."""
     columns, rows = judgment.columns.size(), judgment.rows.size()
@@ -126,7 +126,7 @@ def stage_data(
 
 
 def sortie_units(
-    judgment: geo.MapJudgment, data: UnitData, panels: Mapping[geo.MapCell, read.UnitPanel | None]
+    judgment: geo.MapJudgment, data: UnitData, panels: Mapping[WorldCell, read.UnitPanel | None]
 ) -> tuple[SortieUnit, ...]:
     """Return each unit that the player controls. 'panels' holds the panel of each unit in its
     command menu."""
@@ -138,7 +138,7 @@ def sortie_units(
 
 
 def _sortie_unit(
-    anchor: StageCell, size: tuple[int, int], data: UnitData, panel: read.UnitPanel | None
+    anchor: WorldCell, size: tuple[int, int], data: UnitData, panel: read.UnitPanel | None
 ) -> SortieUnit:
     pages = reversed(data.details.get(anchor, ()))
     label = next((page.faction_label for page in pages if page.faction_label is not None), None)
@@ -161,16 +161,16 @@ def _role(icon: read.PanelIcon | None) -> UnitRole | None:
 
 def _placed(
     judgment: geo.MapJudgment,
-) -> Iterator[tuple[geo.MapUnit, StageCell, tuple[int, int]]]:
+) -> Iterator[tuple[geo.MapUnit, WorldCell, tuple[int, int]]]:
     """Return each unit with its anchor cell and its size, in the reading order of the map."""
-    cells: defaultdict[geo.UnitId, list[geo.MapCell]] = defaultdict(list)
+    cells: defaultdict[geo.UnitId, list[WorldCell]] = defaultdict(list)
     for cell, unit_id in judgment.unit_cells.items():
         cells[unit_id].append(cell)
-    placed: list[tuple[geo.MapUnit, StageCell, tuple[int, int]]] = []
+    placed: list[tuple[geo.MapUnit, WorldCell, tuple[int, int]]] = []
     for unit_id, unit in judgment.units.items():
         assert unit.controllable is not None, "a finished survey knows the control of each unit"
         xs, ys = zip(*cells[unit_id], strict=True)
-        anchor = (min(xs), min(ys))
+        anchor = WorldCell((min(xs), min(ys)))
         placed.append((unit, anchor, (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)))
     yield from sorted(placed, key=lambda item: _reading_order(item[1]))
 
@@ -231,7 +231,7 @@ def unit_detail(readings: Sequence[read.UnitDetailReading]) -> UnitDetail:
     )
 
 
-def _reading_order(cell: StageCell) -> tuple[int, int]:
+def _reading_order(cell: WorldCell) -> tuple[int, int]:
     return cell[1], cell[0]
 
 

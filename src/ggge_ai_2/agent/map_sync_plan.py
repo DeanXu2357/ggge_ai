@@ -11,15 +11,9 @@ from ggge_ai_2.agent.map_swipe import camera_swipe
 from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
-from ggge_ai_2.belief.contract import (
-    Belief,
-    MechPropertyRow,
-    Terrain,
-    UnitDetailReading,
-    UnitPanel,
-    ViewCell,
-)
-from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
+from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading, UnitPanel
+from ggge_ai_2.cells import ScreenCell, WorldCell
+from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import (
@@ -59,43 +53,43 @@ class MapSyncPlan:
         return self.planner.judgment
 
     @property
-    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
+    def details(self) -> Mapping[WorldCell, tuple[UnitDetailReading, ...]]:
         return self.planner.details
 
     @property
-    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
+    def terrain_boxes(self) -> Mapping[WorldCell, frozenset[Terrain]]:
         return self.planner.terrain_boxes
 
     @property
-    def unit_terrain(self) -> Mapping[MapCell, Terrain]:
+    def unit_terrain(self) -> Mapping[WorldCell, Terrain]:
         return self.planner.unit_terrain
 
     @property
-    def terrain_unread(self) -> Mapping[MapCell, str]:
+    def terrain_unread(self) -> Mapping[WorldCell, str]:
         return self.planner.terrain_unread
 
     @property
-    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
+    def lists(self) -> Mapping[WorldCell, SurveyedList | None]:
         return self.planner.lists
 
     @property
-    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
+    def abilities(self) -> Mapping[WorldCell, SurveyedAbilities | None]:
         return self.planner.abilities
 
     @property
-    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+    def combinations(self) -> Mapping[WorldCell, SurveyedCombination | None]:
         return self.planner.combinations
 
     @property
-    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+    def gaps(self) -> Mapping[WorldCell, tuple[Gap, ...]]:
         return self.planner.gaps
 
     @property
-    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+    def panels(self) -> Mapping[WorldCell, UnitPanel | None]:
         return self.planner.panels
 
     @property
-    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
+    def mech_properties(self) -> Mapping[WorldCell, tuple[MechPropertyRow, ...] | None]:
         return self.planner.mech_properties
 
     def finished(self) -> bool:
@@ -134,7 +128,7 @@ class MapSyncPlan:
         band = danger_rects(self.uisim, belief, self.screen)
         return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
 
-    def _map_tap(self, name: str, cell: ViewCell, belief: Belief, expected: Belief) -> Step:
+    def _map_tap(self, name: str, cell: ScreenCell, belief: Belief, expected: Belief) -> Step:
         reading = belief.history[-1].map if belief.history else None
         place = None if reading is None else reading.places.get(cell)
         if place is None:

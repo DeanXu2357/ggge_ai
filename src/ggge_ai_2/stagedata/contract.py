@@ -8,8 +8,10 @@ from typing import Protocol
 
 import numpy as np
 
+from ggge_ai_2.cells import WorldCell
+
+
 # A stage cell is (column, row) on the whole map: (0, 0) is the top-left cell of the map.
-StageCell = tuple[int, int]
 
 
 class Terrain(StrEnum):
@@ -329,7 +331,7 @@ class UnitDetail:
 
 @dataclass(frozen=True)
 class StageUnit:
-    pos: StageCell
+    pos: WorldCell
     size: tuple[int, int]
     faction: Faction
     controllable: bool
@@ -341,7 +343,7 @@ class StageUnit:
 # so the stage store does not hold it.
 @dataclass(frozen=True)
 class SortieUnit:
-    pos: StageCell
+    pos: WorldCell
     size: tuple[int, int]
     # ALLY when the label is '我軍'. Each other label leaves the faction open (user ruling,
     # 2026-12-01).
@@ -380,11 +382,11 @@ class StageData:
     columns: int
     rows: int
     # A cell that the survey did not read is not in the mapping.
-    terrain: Mapping[StageCell, CellTerrain]
+    terrain: Mapping[WorldCell, CellTerrain]
     # The stage does not fix the sortie, so the data keeps the cells where the sortie
     # units start, and 'units' holds only the units that the stage fixes. The game gives
     # the cells to the sortie slots in this order.
-    deploy_cells: tuple[StageCell, ...]
+    deploy_cells: tuple[WorldCell, ...]
     units: tuple[StageUnit, ...]
     victory: tuple[VictoryCondition, ...]
     events: tuple[StageEvent, ...]

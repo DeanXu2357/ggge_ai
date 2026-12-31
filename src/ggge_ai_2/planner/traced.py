@@ -8,7 +8,8 @@ from opentelemetry import trace
 
 from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading
 from ggge_ai_2.belief.contract import UnitPanel
-from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
+from ggge_ai_2.cells import WorldCell
+from ggge_ai_2.mapgeom.contract import MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import CameraRoom
@@ -30,7 +31,7 @@ class TracedMapSync:
         return self.inner.judgment
 
     @property
-    def details(self) -> Mapping[MapCell, tuple[UnitDetailReading, ...]]:
+    def details(self) -> Mapping[WorldCell, tuple[UnitDetailReading, ...]]:
         return self.inner.details
 
     @property
@@ -38,43 +39,43 @@ class TracedMapSync:
         return self.inner.phase
 
     @property
-    def terrain_boxes(self) -> Mapping[MapCell, frozenset[Terrain]]:
+    def terrain_boxes(self) -> Mapping[WorldCell, frozenset[Terrain]]:
         return self.inner.terrain_boxes
 
     @property
-    def unit_terrain(self) -> Mapping[MapCell, Terrain]:
+    def unit_terrain(self) -> Mapping[WorldCell, Terrain]:
         return self.inner.unit_terrain
 
     @property
-    def terrain_unread(self) -> Mapping[MapCell, str]:
+    def terrain_unread(self) -> Mapping[WorldCell, str]:
         return self.inner.terrain_unread
 
     @property
-    def lists(self) -> Mapping[MapCell, SurveyedList | None]:
+    def lists(self) -> Mapping[WorldCell, SurveyedList | None]:
         return self.inner.lists
 
     @property
-    def abilities(self) -> Mapping[MapCell, SurveyedAbilities | None]:
+    def abilities(self) -> Mapping[WorldCell, SurveyedAbilities | None]:
         return self.inner.abilities
 
     @property
-    def combinations(self) -> Mapping[MapCell, SurveyedCombination | None]:
+    def combinations(self) -> Mapping[WorldCell, SurveyedCombination | None]:
         return self.inner.combinations
 
     @property
-    def gaps(self) -> Mapping[MapCell, tuple[Gap, ...]]:
+    def gaps(self) -> Mapping[WorldCell, tuple[Gap, ...]]:
         return self.inner.gaps
 
     @property
-    def panels(self) -> Mapping[MapCell, UnitPanel | None]:
+    def panels(self) -> Mapping[WorldCell, UnitPanel | None]:
         return self.inner.panels
 
     @property
-    def mech_properties(self) -> Mapping[MapCell, tuple[MechPropertyRow, ...] | None]:
+    def mech_properties(self) -> Mapping[WorldCell, tuple[MechPropertyRow, ...] | None]:
         return self.inner.mech_properties
 
     @property
-    def visits(self) -> Mapping[MapCell, int]:
+    def visits(self) -> Mapping[WorldCell, int]:
         return self.inner.visits
 
     def finished(self) -> bool:

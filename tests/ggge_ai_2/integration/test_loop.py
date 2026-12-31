@@ -25,6 +25,7 @@ from ggge_ai_2.agent.runlog import RunLog
 from ggge_ai_2.agent.ui_steps import operation_step
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellReading,
     MapReading,
     Passing,
@@ -36,10 +37,12 @@ from ggge_ai_2.belief.contract import (
     screen_history,
 )
 from ggge_ai_2.belief.contract import Phase as BeliefPhase
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
     Screen,
+    SeenCameraView,
     SeenCell,
     SeenMap,
     SeenUnitDetail,
@@ -242,8 +245,27 @@ def test_animated_screen_settles_on_two_frames_with_the_same_interpretation():
     assert controller.checked[0].current_still == StillWindow(1.0, 1.4, 2)
 
 
-SEEN = SeenMap({(0, 0): SeenCell.EMPTY}, frozenset(), (), {}, {}, None, None, None)
-READING = MapReading({(0, 0): CellReading.EMPTY}, frozenset(), (), {}, {}, None, None)
+SEEN = SeenMap(
+    {ScreenCell((0, 0)): SeenCell.EMPTY},
+    frozenset(),
+    (),
+    {},
+    {},
+    None,
+    None,
+    SeenCameraView((0.5, 0.5), 1.0, 1.0, 1.0),
+    None,
+)
+READING = MapReading(
+    {ScreenCell((0, 0)): CellReading.EMPTY},
+    frozenset(),
+    (),
+    {},
+    {},
+    None,
+    None,
+    CameraView((0.5, 0.5), 1.0, 1.0, 1.0),
+)
 
 
 def test_every_map_of_a_situation_goes_into_the_history_with_its_phase_and_turn():

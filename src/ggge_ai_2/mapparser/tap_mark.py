@@ -8,8 +8,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import Rect, TapMarkReading, Terrain, ViewCell
-from ggge_ai_2.mapparser.lattice import Lattice
+from ggge_ai_2.mapparser.contract import Rect, TapMarkReading, Terrain
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell
 from ggge_ai_2.mapparser.region import Region
 from ggge_ai_2.mapparser.topview import CELL, TopView
 
@@ -154,7 +154,7 @@ def _edge_scale(top_left: tuple[float, float], top_right: tuple[float, float]) -
     return round(math.dist(top_left, top_right) / REFERENCE_EDGE, 2)
 
 
-def _cell_scale(lattice: Lattice, cell: ViewCell) -> float:
+def _cell_scale(lattice: Lattice, cell: LatticeCell) -> float:
     column, row = cell
     return _edge_scale(lattice.project(column, row), lattice.project(column + 1, row))
 
@@ -164,7 +164,7 @@ def read_tap_mark(
     lattice: Lattice,
     region: Region,
     view: TopView,
-    empty: frozenset[ViewCell],
+    empty: frozenset[LatticeCell],
     rects: tuple[Rect, ...],
 ) -> TapMarkReading | None:
     """Return the tapped cell by its fill, and its terrain by the icons above it.
@@ -175,7 +175,7 @@ def read_tap_mark(
     """
     edges = _edges(image)
     colors = _colors(view.image)
-    marked: list[tuple[ViewCell, np.ndarray | None]] = []
+    marked: list[tuple[LatticeCell, np.ndarray | None]] = []
     for cell in sorted(region.lattice_cells & empty):
         sides = _filled_sides(view, colors, cell)
         if sides is None or sides < FILL_SIDES_WITH_TRIANGLE:
@@ -186,13 +186,13 @@ def read_tap_mark(
     if len(marked) != 1:
         return None
     cell, tip = marked[0]
-    return TapMarkReading(region.to_view(cell), _read_terrain(image, lattice, cell, tip, rects))
+    return TapMarkReading(region.to_screen(cell), _read_terrain(image, lattice, cell, tip, rects))
 
 
 def _read_terrain(
     image: np.ndarray,
     lattice: Lattice,
-    cell: ViewCell,
+    cell: LatticeCell,
     tip: np.ndarray | None,
     rects: tuple[Rect, ...],
 ) -> tuple[Terrain, ...] | None:
@@ -251,7 +251,7 @@ def _colors(image: np.ndarray) -> np.ndarray:
     return lab[..., 1:].astype(np.float32) - 128.0
 
 
-def _filled_sides(view: TopView, colors: np.ndarray, cell: ViewCell) -> float | None:
+def _filled_sides(view: TopView, colors: np.ndarray, cell: LatticeCell) -> float | None:
     """Return the mean share of the sides where the fill stops, or None when the color of the
     mark does not fill the cell or also fills the ring around it."""
     left, top = view.origin(cell)
@@ -314,7 +314,7 @@ def _top_side(filled: np.ndarray, visible: np.ndarray) -> float | None:
     return float((below & ~above)[shown].mean()) if shown.any() else None
 
 
-def _tip(edges: _Edges, lattice: Lattice, cell: ViewCell) -> np.ndarray | None:
+def _tip(edges: _Edges, lattice: Lattice, cell: LatticeCell) -> np.ndarray | None:
     """Return the tip of the triangle above the cell, or None."""
     scale = _cell_scale(lattice, cell)
     mark = _mark(scale)

@@ -5,9 +5,10 @@ import cv2
 import numpy as np
 import pytest
 
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.mapparser.border import read_border
-from ggge_ai_2.mapparser.contract import MapScope, Rect, TapMarkReading, Terrain, ViewCell
-from ggge_ai_2.mapparser.lattice import read_lattice
+from ggge_ai_2.mapparser.contract import MapScope, Rect, TapMarkReading, Terrain
+from ggge_ai_2.mapparser.lattice import LatticeCell, read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser, with_text_line
 from ggge_ai_2.mapparser.region import read_region
 from ggge_ai_2.mapparser.tap_mark import (
@@ -20,6 +21,7 @@ from ggge_ai_2.mapparser.tap_mark import (
 )
 from ggge_ai_2.mapparser.topview import top_view
 from ggge_ai_2.stream.contract import Frame
+from tests.ggge_ai_2.unit.mapparser.readable_map import numbered_as_labeled
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 
@@ -27,13 +29,13 @@ PARSER = OpenCvMapParser()
 RULED = [case for case in cases() if case.tap_mark_ruled]
 
 
-def _ruled_cell(case: Case, image: np.ndarray, point: tuple[int, int]) -> ViewCell | None:
+def _ruled_cell(case: Case, image: np.ndarray, point: tuple[int, int]) -> LatticeCell | None:
     lattice = read_lattice(image)
     assert lattice is not None
     rects = with_text_line(image, scope_of(case)).occluded
     region = read_region(lattice, rects, read_border(top_view(image, lattice, rects)))
     cell = lattice.cell_at(point)
-    return region.to_view(cell) if cell is not None and region.holds(cell) else None
+    return region.to_screen(cell) if cell is not None and region.holds(cell) else None
 
 
 @pytest.mark.parametrize("case", RULED, ids=[case.id for case in RULED])
@@ -133,8 +135,8 @@ def _decoded(name: str) -> Frame:
 
 # The two frames have top edges of 94 and 277 px. The ruled frames have 122 to 130 px.
 @pytest.mark.parametrize(("zoom", "cell"), [("zoom_out", (0, 5)), ("zoom_in", (4, 1))])
-def test_reads_the_terrain_box_at_another_zoom(zoom: str, cell: ViewCell) -> None:
-    reading = PARSER.parse(_overview(zoom), MapScope(OVERVIEW_HUD, False))
+def test_reads_the_terrain_box_at_another_zoom(zoom: str, cell: ScreenCell) -> None:
+    reading = numbered_as_labeled(PARSER.parse(_overview(zoom), MapScope(OVERVIEW_HUD, False)))
 
     assert reading is not None
     assert reading.tap_mark == TapMarkReading(cell, (Terrain.SPACE,))
@@ -142,18 +144,18 @@ def test_reads_the_terrain_box_at_another_zoom(zoom: str, cell: ViewCell) -> Non
 
 def test_a_box_just_under_a_hud_button_reads_its_terrain() -> None:
     # The cell above the mark touches the button '變更初期配置', but the box stays 4 px under it.
-    reading = PARSER.parse(_overview(729294), MapScope(OVERVIEW_HUD, False))
+    reading = numbered_as_labeled(PARSER.parse(_overview(729294), MapScope(OVERVIEW_HUD, False)))
 
     assert reading is not None
-    assert reading.tap_mark == TapMarkReading((2, 3), (Terrain.SPACE,))
+    assert reading.tap_mark == TapMarkReading(ScreenCell((2, 3)), (Terrain.SPACE,))
 
 
 def test_reads_the_terrain_box_over_the_banner_of_the_victory_condition() -> None:
     # Run 20261224-041940, frame 424379: the yellow banner shows through the box.
-    reading = PARSER.parse(_overview("banner"), MapScope(OVERVIEW_HUD, False))
+    reading = numbered_as_labeled(PARSER.parse(_overview("banner"), MapScope(OVERVIEW_HUD, False)))
 
     assert reading is not None
-    assert reading.tap_mark == TapMarkReading((3, 0), (Terrain.SPACE,))
+    assert reading.tap_mark == TapMarkReading(ScreenCell((3, 0)), (Terrain.SPACE,))
 
 
 def test_reads_a_mark_in_the_area_of_the_enemy_panel() -> None:
@@ -167,8 +169,9 @@ def test_reads_a_mark_in_the_area_of_the_enemy_panel() -> None:
 # 'between_units' has the sprites of two units over the cell. 'flash' is the frame just after
 # the tap, where the fill glows past the sides of the cell.
 @pytest.mark.parametrize(("name", "cell"), [("between_units", (3, 4)), ("flash", (8, 2))])
-def test_reads_a_mark_with_an_impure_fill(name: str, cell: ViewCell) -> None:
-    reading = PARSER.parse(_decoded(f"tap_mark_{name}"), MapScope(OVERVIEW_HUD, False))
+def test_reads_a_mark_with_an_impure_fill(name: str, cell: LatticeCell) -> None:
+    parsed = PARSER.parse(_decoded(f"tap_mark_{name}"), MapScope(OVERVIEW_HUD, False))
+    reading = numbered_as_labeled(parsed)
 
     assert reading is not None and reading.tap_mark is not None
     assert reading.tap_mark.cell == cell
@@ -190,7 +193,7 @@ def _under_text(name: str) -> tuple[np.ndarray, MapScope]:
     ],
 )
 def test_the_text_line_hides_the_marked_cell(
-    name: str, marked: ViewCell, under_text: set[ViewCell]
+    name: str, marked: LatticeCell, under_text: set[LatticeCell]
 ) -> None:
     image, scope = _under_text(name)
     lattice = read_lattice(image)
@@ -199,7 +202,7 @@ def test_the_text_line_hides_the_marked_cell(
     without_text = read_region(lattice, scope.occluded, border)
     with_text = read_region(lattice, with_text_line(image, scope).occluded, border)
     hidden = {
-        without_text.to_view(cell)
+        without_text.to_screen(cell)
         for cell in lattice.cells()
         if without_text.holds(cell) and not with_text.holds(cell)
     }

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from ggge_ai_2.belief.contract import CellReading, Edge, MapReading, ScreenPoint, ViewCell
-from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment, UnitId
+from ggge_ai_2.belief.contract import Edge, MapReading, ScreenPoint
+from ggge_ai_2.cells import ScreenCell, WorldCell
+from ggge_ai_2.mapgeom.contract import MapJudgment, UnitId
 from ggge_ai_2.uisearch.contract import Allowed
 from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen
-
-Move = tuple[int, int]
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 MENU = UiScreen.SELECT_ACTION_IN_BATTLE
@@ -46,18 +45,18 @@ class UiAction:
 
 @dataclass(frozen=True)
 class TapEnemy:
-    cell: ViewCell
+    cell: ScreenCell
 
 
 @dataclass(frozen=True)
 class TapEmpty:
-    cell: ViewCell
+    cell: ScreenCell
 
 
 # A tap on a unit that the player controls. It opens the command menu of the unit.
 @dataclass(frozen=True)
 class TapAlly:
-    cell: ViewCell
+    cell: ScreenCell
 
 
 @dataclass(frozen=True)
@@ -78,122 +77,14 @@ class Wait:
     pass
 
 
-def shift_to_map(current: frozenset[MapCell], view_cells: Iterable[tuple[int, int]]) -> Move:
-    cells = list(view_cells)
-    return (
-        min(x for x, _ in current) - min(x for x, _ in cells),
-        min(y for _, y in current) - min(y for _, y in cells),
-    )
-
-
-def is_readable(reading: MapReading, cell: tuple[int, int]) -> bool:
-    return reading.cells.get(cell, CellReading.UNREADABLE) is not CellReading.UNREADABLE
-
-
-def stays_visible(reading: MapReading, cell: ViewCell) -> bool:
-    """Return True when the cell is readable and no HUD can cover it at this camera place."""
-    return is_readable(reading, cell) and cell not in reading.max_covered_cells
-
-
-def landings(move: Move) -> tuple[Move, Move]:
-    """Return the move and the move that is one cell longer on each axis. The camera can move
-    one cell more than the swipe asks (run 20261204-235128, frame 219)."""
-    x, y = move
-    return move, (x + (x > 0) - (x < 0), y + (y > 0) - (y < 0))
-
-
-def mark_stays_visible(latest: MapReading, mark: ViewCell, move: Move) -> bool:
-    return all(stays_visible(latest, (mark[0] - x, mark[1] - y)) for x, y in landings(move))
-
-
-def cell_for_mark(latest: MapReading, move: Move) -> tuple[int, int] | None:
-    """Return the empty cell to tap so that its mark stays visible after the move, nearest
-    to the middle of the view after the move, or None."""
-    readable = [cell for cell in latest.cells if is_readable(latest, cell)]
-    if not readable:
-        return None
-    _, longer = landings(move)
-    middle_x = (min(x for x, _ in readable) + max(x for x, _ in readable)) / 2
-    middle_y = (min(y for _, y in readable) + max(y for _, y in readable)) / 2
-    candidates = [
-        cell
-        for cell, seen in latest.cells.items()
-        if seen is CellReading.EMPTY and mark_stays_visible(latest, cell, move)
-    ]
-    return min(
-        candidates,
-        key=lambda cell: (
-            abs(cell[0] - longer[0] - middle_x) + abs(cell[1] - longer[1] - middle_y),
-            cell,
-        ),
-        default=None,
-    )
-
-
-def view_centre(current: frozenset[MapCell]) -> MapCell:
+def view_centre(current: frozenset[WorldCell]) -> WorldCell:
     left, right = min(x for x, _ in current), max(x for x, _ in current)
     top, bottom = min(y for _, y in current), max(y for _, y in current)
-    return ((left + right) // 2, (top + bottom) // 2)
+    return WorldCell(((left + right) // 2, (top + bottom) // 2))
 
 
-def in_view_range(current: frozenset[MapCell], cell: MapCell) -> bool:
-    """Return True when 'cell' is in the rectangle of the view. The HUD can hide such a cell."""
-    left, right = min(x for x, _ in current), max(x for x, _ in current)
-    top, bottom = min(y for _, y in current), max(y for _, y in current)
-    return left <= cell[0] <= right and top <= cell[1] <= bottom
-
-
-def move_toward(current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move | None:
-    left, right = min(x for x, _ in current), max(x for x, _ in current)
-    top, bottom = min(y for _, y in current), max(y for _, y in current)
-    centre = view_centre(current)
-    reach = (max(1, (right - left) // 2), max(1, (bottom - top) // 2))
-    for target in targets:
-        move = (
-            max(-reach[0], min(reach[0], target[0] - centre[0])),
-            max(-reach[1], min(reach[1], target[1] - centre[1])),
-        )
-        if move != (0, 0):
-            return move
-    return None
-
-
-def _within_room(room: Mapping[Edge, int], move: Move) -> bool:
-    x, y = move
-    toward = ((Edge.RIGHT, x), (Edge.LEFT, -x), (Edge.BOTTOM, y), (Edge.TOP, -y))
-    return all(cells <= room.get(edge, cells) for edge, cells in toward)
-
-
-def move_to_place(
-    latest: MapReading,
-    shift: Move,
-    target: MapCell,
-    room: Mapping[Edge, int],
-    fits: Callable[[ViewCell, Move], bool],
-) -> Move | None:
-    """Return the camera move that puts 'target' on the nearest other view cell that 'fits'
-    accepts, or None when 'fits' accepts no view cell. 'fits' gets the view cell and the shift
-    from view cells to map cells after the move. The move does not go toward a border farther
-    than its 'room'.
-
-    The HUD stays still on the screen when the camera moves, so a view cell that is readable in
-    this frame is readable after the move.
-    """
-    x, y = target[0] - shift[0], target[1] - shift[1]
-    moves: list[Move] = []
-    for cell in latest.cells:
-        move = (x - cell[0], y - cell[1])
-        if (
-            move != (0, 0)
-            and _within_room(room, move)
-            and fits(cell, (shift[0] + move[0], shift[1] + move[1]))
-        ):
-            moves.append(move)
-    return min(moves, key=lambda move: (abs(move[0]) + abs(move[1]), move), default=None)
-
-
-def unit_anchors(judgment: MapJudgment) -> dict[UnitId, MapCell]:
-    anchors: dict[UnitId, MapCell] = {}
+def unit_anchors(judgment: MapJudgment) -> dict[UnitId, WorldCell]:
+    anchors: dict[UnitId, WorldCell] = {}
     for cell, unit_id in judgment.unit_cells.items():
         anchors[unit_id] = min(anchors.get(unit_id, cell), cell)
     return anchors

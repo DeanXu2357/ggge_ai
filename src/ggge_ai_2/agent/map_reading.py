@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ggge_ai_2.interpreter.contract import (
+    SeenCameraView,
     SeenMap,
     SeenMechPanel,
     SeenName,
@@ -10,6 +11,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenUnitPanel,
 )
 from ggge_ai_2.belief.contract import (
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -51,10 +53,15 @@ def map_reading(seen: SeenMap) -> MapReading:
         },
         panel=_panel(seen.panel),
         enemy_panel=_panel(seen.enemy_panel),
+        camera=_camera(seen.camera),
         tap_mark=_tap_mark(seen.tap_mark),
         covered_cells=seen.covered_cells,
         max_covered_cells=seen.max_covered_cells,
     )
+
+
+def _camera(camera: SeenCameraView) -> CameraView:
+    return CameraView(camera.centre, camera.top_columns, camera.bottom_columns, camera.rows)
 
 
 def _panel(panel: SeenUnitPanel | None) -> UnitPanel | None:

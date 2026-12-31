@@ -6,6 +6,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.mapparser.region import HUD_SLACK
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.dataset import Case, cases, load_image
+from tests.ggge_ai_2.unit.mapparser.readable_map import numbered_as_labeled
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 
 PARSER = OpenCvMapParser()
@@ -15,7 +16,7 @@ GRID_OFF_IDS = frozenset(
     {"rec20261014-1585", "rec20261014-1645", "rec20261014-1691", "run20261024-183527-15"}
 )
 GRID_OFF_CASES = [case for case in cases() if case.id in GRID_OFF_IDS]
-# This frame shows no enemy panel, and its unit at the view cell (7, 1) stands in the area of
+# This frame shows no enemy panel, and its unit at the screen cell (7, 1) stands in the area of
 # the panel.
 NO_PANEL_ID = "rec20261014-639"
 
@@ -58,7 +59,7 @@ def test_the_enemy_panel_area_without_the_panel_is_readable_and_can_be_covered()
 def test_reads_a_unit_in_the_enemy_panel_area_as_whole() -> None:
     case = next(case for case in cases() if case.id == NO_PANEL_ID)
 
-    reading = PARSER.parse(_frame(case), scope_of(case))
+    reading = numbered_as_labeled(PARSER.parse(_frame(case), scope_of(case)))
 
     assert reading is not None
     assert [unit.cropped for unit in reading.units if unit.pos == (7, 1)] == [False]

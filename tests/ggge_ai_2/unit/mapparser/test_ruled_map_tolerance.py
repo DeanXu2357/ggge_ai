@@ -16,7 +16,7 @@ from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.dataset import cases, load_image
-from tests.ggge_ai_2.unit.mapparser.readable_map import readable
+from tests.ggge_ai_2.unit.mapparser.readable_map import numbered_as_labeled, readable
 from tests.ggge_ai_2.unit.mapparser.tolerance import Tally, check_against_baseline
 
 PARSER = OpenCvMapParser()
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.xdist_group("map_tolerance")
 @functools.cache
 def _reading(case_id: str) -> MapReading:
     case = next(case for case in MAP_CASES if case.id == case_id)
-    reading = PARSER.parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+    reading = numbered_as_labeled(PARSER.parse(Frame(load_image(case), 0.0, 0), scope_of(case)))
     assert reading is not None
     return reading
 

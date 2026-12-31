@@ -2,8 +2,8 @@ import functools
 
 import pytest
 
-from ggge_ai_2.mapparser.contract import Marker, ViewCell
-from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
+from ggge_ai_2.mapparser.contract import Marker
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell, read_lattice
 from ggge_ai_2.mapparser.markers import read_markers
 from ggge_ai_2.mapparser.topview import top_view
 from ggge_ai_2.mapparser.units import covered
@@ -35,13 +35,13 @@ NO_WEAPON_CASES = [case for case in GRID_CASES if case.screen not in WEAPON_SCRE
 CASES_BY_ID = {case.id: case for case in GRID_CASES}
 
 
-def _read(case: Case) -> dict[ViewCell, frozenset[Marker]]:
+def _read(case: Case) -> dict[LatticeCell, frozenset[Marker]]:
     return _read_by_id(case.id)
 
 
 # Keyed by the case ID because a Case holds a dict and does not hash.
 @functools.cache
-def _read_by_id(case_id: str) -> dict[ViewCell, frozenset[Marker]]:
+def _read_by_id(case_id: str) -> dict[LatticeCell, frozenset[Marker]]:
     case = CASES_BY_ID[case_id]
     image = load_image(case)
     lattice = read_lattice(image)
@@ -51,12 +51,12 @@ def _read_by_id(case_id: str) -> dict[ViewCell, frozenset[Marker]]:
     )
 
 
-def _given(case: Case, lattice: Lattice) -> frozenset[ViewCell]:
+def _given(case: Case, lattice: Lattice) -> frozenset[LatticeCell]:
     rects = scope_of(case).occluded
     return frozenset(cell for cell in lattice.cells() if not covered(lattice.center(cell), rects))
 
 
-def _marked(case: Case, marker: Marker) -> set[ViewCell]:
+def _marked(case: Case, marker: Marker) -> set[LatticeCell]:
     return {cell for cell, found in _read(case).items() if marker in found}
 
 

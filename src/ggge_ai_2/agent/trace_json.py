@@ -1,7 +1,7 @@
 """The JSON form of the plan trace: the senses with a map, the planning state of a belief, and
 gestures.
 
-The run log keeps this form so that a later code version can still read an old run.
+The run log keeps this form. 'old_trace' brings the log of an older run to it.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import numpy as np
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -32,6 +33,7 @@ from ggge_ai_2.belief.contract import (
     UnitReading,
     screen_changes,
 )
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState, UiUnitList
 
@@ -68,6 +70,12 @@ def encode_record(record: Sensed) -> Json:
         ],
         "panel": _encode_panel(reading.panel),
         "enemy_panel": _encode_panel(reading.enemy_panel),
+        "camera": {
+            "centre": list(reading.camera.centre),
+            "top_columns": reading.camera.top_columns,
+            "bottom_columns": reading.camera.bottom_columns,
+            "rows": reading.camera.rows,
+        },
         "tap_mark": None
         if reading.tap_mark is None
         else {
@@ -82,13 +90,13 @@ def encode_record(record: Sensed) -> Json:
 
 
 def decode_record(data: Json) -> Sensed:
-    tap_mark = data["tap_mark"]
+    tap_mark, camera = data["tap_mark"], data["camera"]
     reading = MapReading(
-        cells={(x, y): CellReading(value) for x, y, value in data["cells"]},
+        cells={ScreenCell((x, y)): CellReading(value) for x, y, value in data["cells"]},
         borders=frozenset(Edge(edge) for edge in data["borders"]),
         units=tuple(
             UnitReading(
-                pos=_pair(unit["pos"]),
+                pos=ScreenCell(_pair(unit["pos"])),
                 size=_pair(unit["size"]),
                 controllable=unit["controllable"],
                 selected=unit["selected"],
@@ -98,22 +106,31 @@ def decode_record(data: Json) -> Sensed:
             for unit in data["units"]
         ),
         markers={
-            (x, y): frozenset(Marker(value) for value in values) for x, y, values in data["markers"]
+            ScreenCell((x, y)): frozenset(Marker(value) for value in values)
+            for x, y, values in data["markers"]
         },
-        places={(x, y): _decode_place(center, corners) for x, y, center, corners in data["places"]},
+        places={
+            ScreenCell((x, y)): _decode_place(center, corners)
+            for x, y, center, corners in data["places"]
+        },
         panel=_decode_panel(data["panel"]),
         enemy_panel=_decode_panel(data["enemy_panel"]),
+        camera=CameraView(
+            _point(camera["centre"]),
+            camera["top_columns"],
+            camera["bottom_columns"],
+            camera["rows"],
+        ),
         tap_mark=None
         if tap_mark is None
         else TapMarkReading(
-            _pair(tap_mark["cell"]),
+            ScreenCell(_pair(tap_mark["cell"])),
             None
             if tap_mark["terrain"] is None
             else tuple(Terrain(terrain) for terrain in tap_mark["terrain"]),
         ),
-        # A run before these two fields has none in its log.
-        covered_cells=frozenset(_pair(cell) for cell in data.get("covered_cells", [])),
-        max_covered_cells=frozenset(_pair(cell) for cell in data.get("max_covered_cells", [])),
+        covered_cells=frozenset(ScreenCell(_pair(cell)) for cell in data["covered_cells"]),
+        max_covered_cells=frozenset(ScreenCell(_pair(cell)) for cell in data["max_covered_cells"]),
     )
     phase = data["phase"]
     return Sensed(
@@ -159,7 +176,7 @@ def decode_seen(data: Json) -> tuple[Sensed, ...]:
     and the frame number of a change, so the times of these senses are 0."""
     return tuple(
         Sensed(StillWindow(0.0, 0.0, frame_seq), UiScreen(screen))
-        for screen, frame_seq in data.get("seen", ())
+        for screen, frame_seq in data["seen"]
     )
 
 
@@ -265,3 +282,8 @@ def _decode_name(data: Json | None) -> NameTemplate | None:
     shape: list[int] = data["shape"]
     mask: np.ndarray = np.frombuffer(raw, dtype=np.dtype(data["dtype"]))
     return NameTemplate(mask.reshape(shape).copy())
+
+
+def _point(values: list[float]) -> tuple[float, float]:
+    x, y = values
+    return x, y

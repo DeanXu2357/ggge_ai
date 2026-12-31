@@ -9,7 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from random import Random
 
-from ggge_ai_2.agent.camera_room import ScreenCameraRoom
+from ggge_ai_2.agent.camera_room import camera_room
 from ggge_ai_2.agent.contract import Plan, Step, UnreachableGoal
 from ggge_ai_2.agent.generic_plans import (
     AutoOffPlan,
@@ -350,7 +350,7 @@ class StagePlanController:
                 self.uisim,
                 self.search,
                 setup.rng,
-                ScreenCameraRoom(self.screen),
+                camera_room,
             )
             reader = setup.text_reader
             texts = (

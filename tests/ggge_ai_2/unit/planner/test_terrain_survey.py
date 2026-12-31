@@ -1,586 +1,525 @@
+"""The terrain and the units that the harvest still needs, on a finished map."""
+
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from pathlib import Path
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field, replace
 from random import Random
 
-import numpy as np
 import pytest
 
+from ggge_ai_2.agent.camera_room import camera_room
 from ggge_ai_2.belief.contract import (
-    Belief,
-    CellPlace,
+    CameraView,
     CellReading,
     Edge,
-    FactionLabel,
     MapReading,
-    MechPanel,
-    PilotPanel,
     Sensed,
     TapMarkReading,
     Terrain,
-    TerrainAdaptability,
-    UiBasis,
-    UiSource,
-    UnitDetailReading,
-    UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.cells import ScreenCell, WorldCell, to_screen, to_world
 from ggge_ai_2.mapgeom.contract import (
     Axis,
     CellContent,
-    MapCell,
+    JoinedViews,
     MapJudgment,
     MapUnit,
-    NameMask,
-    PilotState,
-    UnitBrief,
-    UnitRole,
     View,
 )
-from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_moves import (
-    MoveCamera,
-    TapEmpty,
-    TapEnemy,
-    UiAction,
-    cell_for_mark,
-    mark_stays_visible,
-)
-from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner, SurveyDone
-from ggge_ai_2.planner.unit_survey import UnitSurvey
-from ggge_ai_2.stream.contract import StillWindow
+from ggge_ai_2.planner.map_moves import MoveCamera, TapAlly, TapEmpty, UiAction
+from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
+from ggge_ai_2.planner.screen_places import Move
+from ggge_ai_2.planner.terrain_survey import TerrainSurvey
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
-from ggge_ai_2.uisim.chart_sim import ChartUiSim
-from ggge_ai_2.uisim.contract import UiScreen, UiState
-from ggge_ai_2.uisim.stages import load_chart
-from tests.ggge_ai_2.fakes.domain import FakeDomain
+from tests.ggge_ai_2.unit.planner.survey_scenes import BATTLE_SIM, OVERVIEW, given, on, panel, still
 
-STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "stages.json"
-SIM = ChartUiSim(load_chart(STAGES))
-OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
-AIR, GROUND, SPACE = Terrain.ATMOSPHERIC, Terrain.GROUND, Terrain.SPACE
-COLUMNS, ROWS = 6, 4
-ENEMY, ALLY = (1, 1), (4, 2)
-EVERY = frozenset((x, y) for x in range(COLUMNS) for y in range(ROWS))
-PANEL = UnitPanel(
-    MechPanel(None, None, 5000, 120, None, None, None),
-    PilotPanel(None, None, 30, 40, None, None, None),
-)
+# A map of 20 by 12 cells, and a screen of 9 by 5 squares.
+COLUMNS, ROWS = 20, 12
+WIDTH, HEIGHT = 9, 5
+EVERY = frozenset(WorldCell((x, y)) for x in range(COLUMNS) for y in range(ROWS))
+SQUARES = frozenset(ScreenCell((x, y)) for x in range(WIDTH) for y in range(HEIGHT))
+BOX = frozenset({Terrain.GROUND})
+# The camera stops when a border is on the middle square of the screen.
+TOP, LEFT, RIGHT = -(HEIGHT // 2), -(WIDTH // 2), COLUMNS - 1 - WIDTH // 2
+MIDDLE = WorldCell((6, 4))
 
 
-def judgment() -> MapJudgment:
-    units = {ENEMY: 0, ALLY: 1}
+def frame(
+    origin: WorldCell, covered: Collection[tuple[int, int]] = (), ally: WorldCell | None = None
+) -> MapReading:
+    """The frame whose top left square is the world cell 'origin'. The HUD covers 'covered'."""
+    hud = frozenset(map(ScreenCell, covered))
+    shown = {cell: to_world(origin, cell) for cell in SQUARES - hud}
+    ends = {
+        Edge.LEFT: -origin[0],
+        Edge.TOP: -origin[1],
+        Edge.RIGHT: COLUMNS - origin[0],
+        Edge.BOTTOM: ROWS - origin[1],
+    }
+    size = {Edge.LEFT: WIDTH, Edge.TOP: HEIGHT, Edge.RIGHT: WIDTH, Edge.BOTTOM: HEIGHT}
+    return MapReading(
+        {
+            cell: CellReading.OCCUPIED if world == ally else CellReading.EMPTY
+            for cell, world in shown.items()
+            if world in EVERY
+        },
+        frozenset(edge for edge, end in ends.items() if 0 <= end <= size[edge]),
+        tuple(
+            UnitReading(cell, (1, 1), True, False, False)
+            for cell, world in shown.items()
+            if world == ally
+        ),
+        {},
+        {},
+        None,
+        None,
+        CameraView((WIDTH / 2, HEIGHT / 2), WIDTH, WIDTH, HEIGHT),
+        covered_cells=hud,
+        max_covered_cells=hud,
+    )
+
+
+def finished(ally: WorldCell | None = None) -> MapJudgment:
     return MapJudgment(
         stage=None,
         turn=None,
         phase=None,
         columns=Axis(COLUMNS, True, True),
         rows=Axis(ROWS, True, True),
-        cells={
-            cell: CellContent.OCCUPIED if cell in units else CellContent.EMPTY for cell in EVERY
-        },
+        cells={cell: CellContent.OCCUPIED if cell == ally else CellContent.EMPTY for cell in EVERY},
         uncertain=frozenset(),
-        unit_cells=units,
-        units={0: MapUnit(False, True, brief()), 1: MapUnit(True, None, None)},
-        current=None,
+        unit_cells={} if ally is None else {ally: 0},
+        units={} if ally is None else {0: MapUnit(True, None, None)},
     )
 
 
-def brief() -> UnitBrief:
-    name = NameMask(np.zeros((4, 4), np.uint8))
-    role = UnitRole.NO_ROLE
-    return UnitBrief(role, name, 5000, 120, role, name, 0, 12, PilotState.NORMAL)
+def survey(*missing: tuple[int, int]) -> TerrainSurvey:
+    """A survey that has the box of each cell that is not in 'missing'."""
+    return TerrainSurvey(finished(), dict.fromkeys(EVERY - set(missing), BOX))
 
 
-@dataclass
-class FinishedGeometry(StitchMapGeometry):
-    """Give the finished map on the first judgment. The real rule gives the place of a view."""
-
-    calls: int = 0
-
-    def judge(self, views: Sequence[View]) -> MapJudgment | None:
-        self.calls += 1
-        found = judgment()
-        shift = self.locate(found, views[-1], None)
-        current = (
-            None
-            if shift is None
-            else frozenset((x + shift[0], y + shift[1]) for x, y in views[-1].cells)
-        )
-        return replace(found, current=current)
-
-    def placement(self, views: Sequence[View]) -> dict[int, tuple[int, int]]:
-        return {index: (0, 0) for index in range(-len(EVERY), len(views))}
+def tap(terrain: TerrainSurvey, origin: WorldCell, reading: MapReading) -> ScreenCell | None:
+    return terrain.tappable(reading, origin, camera_room(reading))
 
 
-def page(current: Terrain | None, label: FactionLabel = FactionLabel.ENEMY) -> UnitDetailReading:
-    return UnitDetailReading(
-        None,
-        None,
-        None,
-        None,
-        None,
-        terrain_adaptability=TerrainAdaptability({AIR: 3}, current),
-        faction_label=label,
-    )
+def test_a_missing_cell_is_tapped_where_the_screen_shows_it() -> None:
+    assert tap(survey((9, 6)), MIDDLE, frame(MIDDLE)) == (3, 2)
 
 
-def visited_unit(
-    anchor: MapCell, controllable: bool, terrain: Terrain | None, label: FactionLabel
-) -> UnitSurvey:
-    unit = UnitSurvey(anchor, controllable, visited=True, revisits=MapSyncPlanner.MAX_REVISITS)
-    unit.observe(
-        Sensed(StillWindow(0.0, 0.5, 1), UiScreen.UNIT_DETAIL_SUMMARY, detail=page(terrain, label))
-    )
-    return unit
-
-
-def survey(
-    missing: set[MapCell],
-    frames: dict[MapCell, Terrain] | None = None,
-    unvisited: set[MapCell] = set(),
-    room: dict[Edge, int] | None = None,
-) -> MapSyncPlanner:
-    """A planner whose units are visited unless in 'unvisited'. Only the cells in 'missing'
-    have no terrain box. The first sense finishes the map. The camera has the room 'room' in
-    each frame, and no limit toward a border without an entry."""
-    frames = {ENEMY: AIR, ALLY: SPACE} if frames is None else frames
-    plan = MapSyncPlanner(
-        "stage",
-        0,
-        FinishedGeometry(),
-        SIM,
-        BfsUiSearch(SIM),
-        Random(0),
-        lambda latest: room or {},
-    )
-    if ENEMY not in unvisited:
-        plan._units[ENEMY] = visited_unit(ENEMY, False, frames.get(ENEMY), FactionLabel.ENEMY)
-    if ALLY not in unvisited:
-        plan._units[ALLY] = visited_unit(ALLY, True, frames.get(ALLY), FactionLabel.PLAYER)
-    known = sorted(EVERY - missing - {ENEMY, ALLY})
-    plan._boxes.update((-index, (cell, frozenset({SPACE}))) for index, cell in enumerate(known, 1))
-    return plan
-
-
-def reading(
-    top: int = 300,
-    left: int = 400,
-    origin: MapCell = (0, 0),
-    mark: TapMarkReading | None = None,
-    borders: frozenset[Edge] = frozenset(Edge),
-    locked: bool = False,
-) -> MapReading:
-    """The view of the map cells from 'origin' to the bottom right. 'top' and 'left' place
-    the map cell (0, 0) on the frame."""
-    cells = {(x - origin[0], y - origin[1]) for x, y in EVERY if x >= origin[0] and y >= origin[1]}
-
-    def place(cell: tuple[int, int]) -> CellPlace:
-        x = left + (cell[0] + origin[0]) * 125
-        y = top + (cell[1] + origin[1]) * 125
-        corners = ((x, y), (x + 125, y), (x + 125, y + 125), (x, y + 125))
-        return CellPlace((x + 62, y + 62), corners)
-
-    units = tuple(
-        UnitReading((x - origin[0], y - origin[1]), (1, 1), (x, y) == ALLY, False, hit)
-        for (x, y), hit in ((ENEMY, locked), (ALLY, False))
-        if (x - origin[0], y - origin[1]) in cells
-    )
-    occupied = {unit.pos for unit in units}
-    return MapReading(
-        {c: CellReading.OCCUPIED if c in occupied else CellReading.EMPTY for c in cells},
-        borders,
-        units,
-        {},
-        {cell: place(cell) for cell in cells},
-        None,
-        PANEL if locked else None,
-        mark,
-    )
-
-
-def sensed(at: int, item: MapReading) -> Sensed:
-    return Sensed(StillWindow(at - 0.5, at, at), OVERVIEW, map=item)
-
-
-def belief(*senses: Sensed) -> Belief:
-    last = senses[-1]
-    assert last.screen is not None
-    return Belief(
-        UiState(last.screen),
-        UiBasis(UiSource.SEEN, last.still.frame_seq),
-        FakeDomain(),
-        history=senses,
-    )
-
-
-def box(cell: tuple[int, int], *terrains: Terrain) -> TapMarkReading:
-    return TapMarkReading(cell, terrains or None)
-
-
-def first_tap(plan: MapSyncPlanner, start: MapReading) -> MapSyncAction:
-    return plan.decide(belief(sensed(1, start)))
-
-
-def assert_only_a_mark_tap(
-    plan: MapSyncPlanner, start: MapReading, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The survey can put a mark on any empty cell before a swipe. The mark uses no try."""
-    mark = first_tap(plan, start)
-    assert isinstance(mark, TapEmpty)
-    after = replace(start, tap_mark=box(mark.cell))
-
-    action = plan.decide(belief(sensed(1, start), sensed(2, after)))
-
-    assert isinstance(action, MoveCamera)
-    assert "terrain tap failed" not in [record.getMessage() for record in caplog.records]
-
-
-def test_a_survey_without_a_missing_terrain_is_done() -> None:
-    plan = survey(set())
-
-    assert isinstance(first_tap(plan, reading()), SurveyDone)
-    assert plan.finished()
-
-
-def test_the_cells_are_tapped_row_by_row() -> None:
-    plan = survey({(3, 0), (2, 2), (5, 0)})
-
-    assert first_tap(plan, reading()) == TapEmpty((3, 0))
-    second = plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR)))))
-
-    assert second == TapEmpty((5, 0))
-
-
-def test_the_box_of_the_tapped_cell_is_recorded_with_every_terrain() -> None:
-    plan = survey({(3, 0)})
-    first_tap(plan, reading())
-
-    done = plan.decide(
-        belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR, GROUND))))
-    )
-
-    assert isinstance(done, SurveyDone)
-    assert plan.terrain_boxes[(3, 0)] == {AIR, GROUND}
-    assert plan.terrain_unread == {}
-
-
-def test_a_mark_on_another_cell_records_nothing() -> None:
-    plan = survey({(3, 0)})
-    first_tap(plan, reading())
-
-    plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((2, 0), AIR)))))
-
-    assert (3, 0) not in plan.terrain_boxes
-
-
-def test_a_failed_cell_is_tried_from_another_camera_place_then_given_up() -> None:
-    plan = survey({(3, 1)})
-    first_tap(plan, reading())
-    senses = [sensed(1, reading()), sensed(2, reading(mark=box((3, 1))))]
-
-    # The same camera place does not get a second tap on the cell.
-    again = plan.decide(belief(*senses))
-    assert again != TapEmpty((3, 1))
-    assert (3, 1) not in plan.terrain_unread
-
-    seen: list[MapSyncAction] = [again]
-    for at in range(3, 30):
-        senses.append(sensed(at, reading()))
-        seen.append(plan.decide(belief(*senses)))
-        if plan.finished():
-            break
-
-    assert plan.finished()
-    assert (3, 1) not in plan.terrain_boxes
-    assert (3, 1) in plan.terrain_unread
-
-
-def test_a_cell_under_a_covered_square_beyond_the_border_gets_no_try(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    start = replace(reading(), covered_cells=frozenset({(0, -1)}))
-
-    assert_only_a_mark_tap(survey({(0, 0)}), start, caplog)
+def test_a_missing_cell_whose_box_the_frame_cuts_or_the_hud_covers_gets_no_tap() -> None:
+    # The cell (9, 4) is in the top row of the screen.
+    assert tap(survey((9, 4)), MIDDLE, frame(MIDDLE)) is None
+    assert tap(survey((9, 6)), MIDDLE, frame(MIDDLE, covered=[(2, 1)])) is None
 
 
 @pytest.mark.parametrize(
-    "start",
-    [reading(top=40), reading(left=-100), reading(left=2300), reading(top=155, left=1900)],
-    ids=["above_the_frame", "left_edge", "right_edge", "buttons"],
+    ("target", "away", "there"),
+    [
+        ((9, 0), (6, TOP + 1), (6, TOP)),
+        ((0, 6), (LEFT + 1, 4), (LEFT, 4)),
+        ((19, 6), (RIGHT - 1, 4), (RIGHT, 4)),
+        ((0, 0), (LEFT, TOP + 1), (LEFT, TOP)),
+    ],
+    ids=["top", "left", "right", "corner"],
 )
-def test_only_the_reading_says_where_a_box_is_hidden(
-    start: MapReading, caplog: pytest.LogCaptureFixture
+def test_a_cell_at_a_border_is_tapped_only_with_the_camera_at_the_border(
+    target: WorldCell, away: WorldCell, there: WorldCell
 ) -> None:
-    # The reader knows the zoom of the frame, and the planner does not.
-    plan = survey({(0, 0)})
-    assert first_tap(plan, start) == TapEmpty((0, 0))
-    after = replace(start, tap_mark=TapMarkReading((0, 0), None))
+    terrain = survey(target)
 
-    plan.decide(belief(sensed(1, start), sensed(2, after)))
-
-    assert "terrain tap failed" in [record.getMessage() for record in caplog.records]
+    assert tap(terrain, away, frame(away)) is None
+    assert tap(terrain, there, frame(there)) == to_screen(there, target)
 
 
-def test_a_cell_at_the_row_of_the_ruled_frame_is_tapped() -> None:
-    assert first_tap(survey({(3, 0)}), reading(top=99)) == TapEmpty((3, 0))
+# A move asks for one cell more than the way to a border that shows, and for the range of the screen
+# to a border that does not show.
+@pytest.mark.parametrize(
+    ("target", "origin", "move"),
+    [
+        ((9, 0), (6, TOP + 2), (0, -3)),
+        ((0, 1), (LEFT + 2, 0), (-3, 0)),
+        ((19, 5), (RIGHT - 1, 4), (2, 0)),
+        ((0, 0), (LEFT + 1, TOP + 1), (-2, -2)),
+        ((0, 0), (LEFT, TOP + 1), (0, -2)),
+        ((9, 0), (6, TOP), None),
+        ((9, 6), (6, 4), None),
+    ],
+)
+def test_one_move_goes_to_the_borders_that_the_box_crosses(
+    target: WorldCell, origin: WorldCell, move: Move | None
+) -> None:
+    reading = frame(origin)
+
+    assert survey(target).move_to_borders(target, reading.camera, camera_room(reading)) == move
 
 
-def without(start: MapReading, *cells: tuple[int, int]) -> MapReading:
-    """The view when the HUD or the frame edge takes 'cells' out of the map region."""
-    return replace(
-        start, cells={cell: seen for cell, seen in start.cells.items() if cell not in cells}
+def test_a_border_that_does_not_show_is_the_range_of_the_screen_away() -> None:
+    assert survey((9, 0)).move_to_borders(WorldCell((9, 0)), frame(MIDDLE).camera, {}) == (0, -2)
+
+
+def box_move(
+    terrain: TerrainSurvey, target: WorldCell, origin: WorldCell, reading: MapReading
+) -> Move | None:
+    return terrain.move_to_box_place(reading, origin, camera_room(reading), target)
+
+
+def test_the_camera_takes_the_shortest_move_that_shows_the_box() -> None:
+    # The target shows at (3, 2), and the HUD covers the square above left of it.
+    reading = frame(MIDDLE, covered=[(2, 1)])
+
+    assert box_move(survey((9, 6)), WorldCell((9, 6)), MIDDLE, reading) == (-1, 0)
+
+
+def test_along_a_border_the_camera_stays_there_and_shows_the_most_boxes() -> None:
+    # The HUD covers the squares of the three cells left. One cell to the right shows one box, and
+    # the move that shows all three is longer.
+    origin = WorldCell((6, TOP))
+    reading = frame(origin, covered=[(x, 2) for x in range(4)])
+    targets = (WorldCell((7, 0)), WorldCell((8, 0)), WorldCell((9, 0)))
+
+    move = box_move(survey(*targets), targets[2], origin, reading)
+
+    assert move == (-4, 0)
+
+
+def test_a_failed_cell_gets_its_next_tap_at_another_place_on_the_screen() -> None:
+    terrain, target = survey((9, 6)), WorldCell((9, 6))
+    terrain.fail(target, "no terrain box", ScreenCell((3, 2)), 1)
+
+    assert tap(terrain, MIDDLE, frame(MIDDLE)) is None
+    move = box_move(terrain, target, MIDDLE, frame(MIDDLE))
+    assert move is not None and abs(move[0]) + abs(move[1]) == 1
+    after = WorldCell((MIDDLE[0] + move[0], MIDDLE[1] + move[1]))
+    assert tap(terrain, after, frame(after)) == to_screen(after, target)
+
+
+@pytest.mark.parametrize(
+    ("target", "origin"),
+    [((9, 0), (6, TOP)), ((0, 6), (LEFT, 4)), ((19, 6), (RIGHT, 4))],
+    ids=["top", "left", "right"],
+)
+def test_a_failed_border_cell_gets_its_next_tap_at_another_place_along_the_border(
+    target: WorldCell, origin: WorldCell
+) -> None:
+    terrain, failed = survey(target), to_screen(origin, target)
+    terrain.fail(target, "no terrain box", failed, 1)
+
+    assert tap(terrain, origin, frame(origin)) is None
+    move = box_move(terrain, target, origin, frame(origin))
+    assert move is not None
+    after = WorldCell((origin[0] + move[0], origin[1] + move[1]))
+    # The tap also needs the camera at the border, so the move did not leave it.
+    assert tap(terrain, after, frame(after)) == to_screen(after, target) != failed
+
+
+def test_a_failed_corner_cell_gets_its_next_tap_at_the_same_place() -> None:
+    # The camera must be at both borders, so the corner has no other place.
+    terrain, target, corner = survey((0, 0)), WorldCell((0, 0)), WorldCell((LEFT, TOP))
+    terrain.fail(target, "no terrain box", to_screen(corner, target), 1)
+
+    assert tap(terrain, corner, frame(corner)) == to_screen(corner, target)
+    terrain.fail(target, "no terrain box", to_screen(corner, target), 2)
+    assert terrain.unread == {target: "no terrain box"}
+
+
+def test_the_other_cells_are_tapped_before_a_failed_cell() -> None:
+    origin = WorldCell((6, TOP))
+    terrain = survey((8, 0), (10, 0))
+    terrain.fail(WorldCell((8, 0)), "no terrain box", ScreenCell((2, 2)), 1)
+
+    assert tap(terrain, origin, frame(origin)) == (4, 2)
+
+
+@dataclass
+class Device:
+    """Show the planner a frame after each of its actions. A camera move is exact, stops at the
+    borders, and is not possible with 'stuck'. The geometry knows the origin of each frame: these
+    tests are not about how mapgeom finds it."""
+
+    judgment: MapJudgment
+    origin: WorldCell
+    covered: Collection[tuple[int, int]] = ()
+    ally: WorldCell | None = None
+    stuck: bool = False
+    mark: WorldCell | None = None
+    taps: list[tuple[WorldCell, WorldCell]] = field(
+        default_factory=list[tuple[WorldCell, WorldCell]]
+    )
+    senses: list[Sensed] = field(default_factory=list[Sensed])
+
+    def judge(self, views: Sequence[View]) -> JoinedViews:
+        return JoinedViews(self.judgment, {len(views) - 1: self.origin})
+
+    def locate(
+        self, judgment: MapJudgment, view: View, marked: WorldCell | None
+    ) -> WorldCell | None:
+        return self.origin
+
+    def see(self, plan: MapSyncPlanner) -> MapSyncAction:
+        reading = frame(self.origin, self.covered, self.ally)
+        if self.mark is not None:
+            at = to_screen(self.origin, self.mark)
+            shows = at in SQUARES and at not in reading.covered_cells
+            reading = replace(
+                reading, tap_mark=TapMarkReading(at, (Terrain.GROUND,)) if shows else None
+            )
+        seq = float(len(self.senses) + 1)
+        self.senses.append(Sensed(still(seq), OVERVIEW, map=reading))
+        return plan.decide(given(on(OVERVIEW, seq), tuple(self.senses)))
+
+    def act(self, action: MapSyncAction) -> None:
+        if isinstance(action, TapEmpty):
+            self.mark = to_world(self.origin, action.cell)
+            self.taps.append((self.origin, self.mark))
+        elif isinstance(action, MoveCamera) and not self.stuck:
+            x = self.origin[0] + round(action.move[0])
+            y = self.origin[1] + round(action.move[1])
+            bottom = ROWS - 1 - HEIGHT // 2
+            self.origin = WorldCell((min(max(x, LEFT), RIGHT), min(max(y, TOP), bottom)))
+
+
+def planner(device: Device, *missing: tuple[int, int]) -> MapSyncPlanner:
+    plan = MapSyncPlanner(
+        "stage", 0, device, BATTLE_SIM, BfsUiSearch(BATTLE_SIM), Random(0), camera_room
+    )
+    boxes = dict.fromkeys(EVERY - device.judgment.unit_cells.keys() - set(missing), BOX)
+    plan._terrain = TerrainSurvey(device.judgment, boxes)
+    plan._judgment = device.judgment
+    return plan
+
+
+def run(plan: MapSyncPlanner, device: Device, limit: int = 60) -> list[MapSyncAction]:
+    """Run the harvest to its end, and return its actions."""
+    actions: list[MapSyncAction] = []
+    while not plan.finished():
+        assert len(actions) < limit, actions[-6:]
+        actions.append(device.see(plan))
+        device.act(actions[-1])
+    return actions
+
+
+CORNERS = ((0, 0), (19, 0), (0, 11), (19, 11))
+
+
+@pytest.mark.parametrize("target", [*CORNERS, (9, 0), (0, 6), (19, 6), (9, 11), (9, 6)])
+def test_the_harvest_reads_a_missing_cell_from_the_other_side_of_the_map(
+    target: WorldCell,
+) -> None:
+    start = WorldCell((LEFT if target[0] > 9 else RIGHT, TOP if target[1] > 5 else 7))
+    device = Device(finished(), start, covered=[(0, 0), (1, 0), (8, 4)])
+    plan = planner(device, target)
+
+    run(plan, device)
+
+    assert plan.terrain_boxes[target] == BOX
+    assert plan.terrain_unread == {}
+
+
+def test_a_cell_is_given_up_when_the_camera_does_not_move() -> None:
+    device = Device(finished(), WorldCell((6, TOP + 1)), stuck=True)
+    plan = planner(device, (9, 0))
+
+    run(plan, device)
+
+    assert plan.terrain_unread == {(9, 0): "no camera place allows a tap"}
+
+
+def test_the_cells_at_the_borders_come_last() -> None:
+    device = Device(finished(), WorldCell((3, TOP + 1)))
+    plan = planner(device, (7, 0), (15, 8))
+
+    run(plan, device)
+
+    order = [cell for _, cell in device.taps if cell in {(7, 0), (15, 8)}]
+    assert order == [(15, 8), (7, 0)]
+
+
+def test_a_unit_at_the_edge_of_the_screen_moves_to_where_a_tap_reaches_it() -> None:
+    ally = WorldCell((9, 4))
+    device = Device(finished(ally), MIDDLE, ally=ally)
+    plan = planner(device)
+
+    first = device.see(plan)
+    while isinstance(first, TapEmpty):
+        device.act(first)
+        first = device.see(plan)
+    assert first == MoveCamera((0, -1))
+    device.act(first)
+
+    assert device.see(plan) == TapAlly(ScreenCell((3, 1)))
+
+
+def test_a_unit_that_no_camera_place_lets_a_tap_reach_is_given_up() -> None:
+    ally = WorldCell((9, 6))
+    # The HUD leaves no square with a free square on each side.
+    hud = [(x, y) for x in range(WIDTH) for y in (1, 3)]
+    device = Device(finished(ally), MIDDLE, covered=hud, ally=ally)
+    plan = planner(device)
+
+    run(plan, device)
+
+    assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+
+
+def test_a_unit_is_given_up_when_the_camera_does_not_move() -> None:
+    ally = WorldCell((9, 4))
+    device = Device(finished(ally), MIDDLE, ally=ally, stuck=True)
+    plan = planner(device)
+
+    actions = run(plan, device)
+
+    assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+    assert sum(isinstance(a, MoveCamera) for a in actions) == MapSyncPlanner.MAX_UNIT_STALLS
+
+
+def test_a_cell_outside_the_frame_is_given_up_when_the_camera_does_not_move() -> None:
+    target = WorldCell((19, 11))
+    device = Device(finished(), WorldCell((0, 0)), stuck=True)
+    plan = planner(device, target)
+
+    actions = run(plan, device)
+
+    assert plan.terrain_unread == {target: "no camera place allows a tap"}
+    assert sum(isinstance(a, MoveCamera) for a in actions) <= TerrainSurvey.MAX_TRIES
+
+
+def test_a_unit_outside_the_frame_is_given_up_when_the_camera_does_not_move() -> None:
+    ally = WorldCell((19, 11))
+    device = Device(finished(ally), WorldCell((0, 0)), ally=ally, stuck=True)
+    plan = planner(device)
+
+    actions = run(plan, device)
+
+    assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+    assert sum(isinstance(a, MoveCamera) for a in actions) == MapSyncPlanner.MAX_UNIT_STALLS
+
+
+def test_a_missing_unit_in_the_frame_is_given_up_after_max_unit_moves() -> None:
+    ally = WorldCell((9, 4))
+    device = Device(finished(ally), MIDDLE, ally=None)
+    plan = planner(device)
+
+    actions = run(plan, device)
+
+    assert [gap.reason for gap in plan.gaps[ally]] == ["no camera place allows a tap on the unit"]
+    assert sum(isinstance(a, MoveCamera) for a in actions) == MapSyncPlanner.MAX_UNIT_MOVES
+
+
+def test_a_locked_unit_outside_unit_places_still_opens_its_panel() -> None:
+    enemy = to_world(MIDDLE, ScreenCell((0, 2)))
+    judgment = replace(finished(enemy), units={0: MapUnit(False, True, None)})
+    device = Device(judgment, MIDDLE)
+    plan = planner(device, (9, 6))
+    base = frame(MIDDLE)
+    edge_enemy = UnitReading(ScreenCell((0, 2)), (1, 1), False, False, True)
+    reading = replace(
+        base,
+        cells={**base.cells, ScreenCell((0, 2)): CellReading.OCCUPIED},
+        units=(edge_enemy,),
+        enemy_panel=panel(5),
     )
 
-
-# The map cell (3, 2) has its top edge at the row 'top' + 250. The cell above it can be outside
-# the region at each row.
-@pytest.mark.parametrize("top", [300, -60, -150], ids=["low", "row_190", "row_100"])
-def test_a_cell_under_a_hidden_cell_of_the_map_gets_no_try(
-    top: int, caplog: pytest.LogCaptureFixture
-) -> None:
-    start = without(reading(top=top), (3, 1))
-
-    assert_only_a_mark_tap(survey({(3, 2)}), start, caplog)
-
-
-@pytest.mark.parametrize("hidden", [(2, 1), (4, 1), (2, 2), (4, 2)])
-def test_a_cell_beside_a_hidden_cell_of_the_map_gets_no_try(
-    hidden: tuple[int, int], caplog: pytest.LogCaptureFixture
-) -> None:
-    start = without(reading(), hidden)
-
-    assert_only_a_mark_tap(survey({(3, 2)}), start, caplog)
-
-
-def test_the_camera_first_moves_up_to_show_the_cell_above_the_target() -> None:
-    # The target (3, 2) is below the middle row of the view, so a move toward it goes down. The
-    # HUD hides the box of each view cell, so no move puts the target where its box fits.
-    start = without(reading(), (3, 1))
-    start = replace(start, covered_cells=frozenset(start.cells))
-    plan = survey({(3, 2)})
-    senses = [sensed(1, start)]
-    moves: list[MoveCamera] = []
-    for at in range(2, 8):
-        action = plan.decide(belief(*senses))
-        if isinstance(action, MoveCamera):
-            moves.append(action)
-        mark = box(action.cell) if isinstance(action, TapEmpty) else None
-        senses.append(sensed(at, replace(start, tap_mark=mark)))
-        if len(moves) == 2:
-            break
-
-    # The camera moves up one cell. The camera does not move in this test, so the second
-    # approach moves toward the target.
-    first, second = moves
-    assert first.move == (0, -1)
-    assert second.move[1] > 0
-
-
-# The open enemy panel takes the top left cells out of the region. The middle of the view, (2, 1),
-# is in the area, so a move toward a target there is no move.
-PANEL_AREA = tuple((x, y) for x in range(4) for y in range(2))
-
-
-def moves_until(
-    plan: MapSyncPlanner, start: MapReading, count: int, *before: Sensed
-) -> list[MoveCamera]:
-    """Decide after 'before' on 'start' again and again, with the mark of each empty tap, until
-    'count' camera moves. The camera does not move."""
-    senses = [*before] or [sensed(1, start)]
-    moves: list[MoveCamera] = []
-    for at in range(len(senses) + 1, 20):
-        action = plan.decide(belief(*senses))
-        if isinstance(action, MoveCamera):
-            moves.append(action)
-        if len(moves) == count or plan.finished():
-            break
-        mark = box(action.cell) if isinstance(action, TapEmpty) else None
-        senses.append(sensed(at, replace(start, tap_mark=mark)))
-    return moves
-
-
-def test_a_target_in_the_panel_area_moves_to_the_nearest_cell_that_shows_its_box() -> None:
-    (move,) = moves_until(survey({(2, 1)}), without(reading(), *PANEL_AREA), 1)
-
-    # The camera moves up two cells, so the target shows at (2, 3).
-    assert move.move == (0, -2)
-
-
-def test_a_target_whose_box_does_not_fit_moves_to_the_nearest_cell_where_it_fits() -> None:
-    # The target (2, 1) is in the middle of the view. The cells left and above left of it are
-    # hidden, so its box does not fit. The box fits one cell right.
-    start = without(reading(), (0, 0), (1, 0), (0, 1), (1, 1))
-
-    (move,) = moves_until(survey({(2, 1)}), start, 1)
-
-    assert move.move == (-1, 0)
-
-
-def test_a_readable_target_moves_to_where_its_box_fits_before_it_moves_toward_the_middle() -> None:
-    # The target (3, 2) is right of and below the middle (2, 1), so a move toward it moves the
-    # camera right and down. The cell above left of it is hidden, so its box does not fit. The
-    # box fits one cell right, on (4, 2).
-    start = without(reading(), (2, 1))
-
-    (move,) = moves_until(survey({(3, 2)}), start, 1)
-
-    # The camera moves left one cell, so the target shows at (4, 2).
-    assert move.move == (-1, 0)
-
-
-# The target (2, 1) is in the middle of the view. The cell above left of it is hidden, so its box
-# does not fit. The box fits one cell right, on (3, 1), and one cell down, on (2, 2).
-@pytest.mark.parametrize(("room", "camera"), [(1, (-1, 0)), (0, (0, -1))], ids=["room", "stop"])
-def test_a_target_moves_to_a_box_place_that_the_camera_can_reach(
-    room: int, camera: tuple[int, int]
-) -> None:
-    start = without(reading(), (1, 0))
-
-    (move,) = moves_until(survey({(2, 1)}, room={Edge.LEFT: room}), start, 1)
-
-    # With room on the left, the camera moves left, so the target shows at (3, 1). With no room,
-    # the camera moves up, so the target shows at (2, 2).
-    assert move.move == camera
-
-
-def test_a_failed_target_in_the_middle_moves_one_cell_to_another_camera_place() -> None:
-    plan = survey({(2, 1)})
-    assert first_tap(plan, reading()) == TapEmpty((2, 1))
-    failed = [sensed(1, reading()), sensed(2, reading(mark=box((2, 1))))]
-
-    (move,) = moves_until(plan, reading(), 1, *failed)
-
-    assert abs(move.move[0]) + abs(move.move[1]) == 1
-
-
-def test_a_target_that_stays_in_the_panel_area_is_given_up() -> None:
-    plan = survey({(2, 1)})
-
-    moves_until(plan, without(reading(), *PANEL_AREA), 3)
-
-    assert plan.terrain_unread.get((2, 1)) == "no camera place allows a tap"
-
-
-def test_a_cell_under_a_readable_cell_is_tapped() -> None:
-    assert first_tap(survey({(3, 2)}), reading(top=-60)) == TapEmpty((3, 2))
-
-
-def test_a_mark_tap_that_shows_a_box_records_it() -> None:
-    plan = survey({(0, 0)})
-    start = reading(left=-100)
-    mark = first_tap(plan, start)
-    assert mark == TapEmpty((0, 0))
-    seen = replace(start, tap_mark=box((0, 0), GROUND))
-    plan.decide(belief(sensed(1, start), sensed(2, seen)))
-
-    assert plan.terrain_boxes[(0, 0)] == {GROUND}
-
-
-def test_a_view_without_a_known_place_gets_no_tap() -> None:
-    lost = replace(reading(borders=frozenset()), cells={(0, 0): CellReading.EMPTY})
-
-    assert isinstance(first_tap(survey({(3, 0)}), lost), MoveCamera)
-
-
-def test_swipes_without_a_new_terrain_keep_searching_for_remaining_cells() -> None:
-    plan = survey({(0, 0), (1, 0)})
-    view_right = reading(origin=(3, 0), borders=frozenset(Edge) - {Edge.LEFT})
-    senses: list[Sensed] = []
-    swipes = 0
-    for at in range(1, 20):
-        senses.append(sensed(at, view_right))
-        action = plan.decide(belief(*senses))
-        if isinstance(action, MoveCamera):
-            swipes += 1
-        if swipes >= 6:
-            break
-
-    assert swipes >= 6
-    assert plan.terrain_unread == {}
-    assert not plan.finished()
-
-
-def test_visible_empty_cells_are_tapped_before_an_unlocked_unit() -> None:
-    plan = survey({(3, 0)}, unvisited={ENEMY, ALLY})
-
-    first = first_tap(plan, reading())
-    second = plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR)))))
-
-    assert first == TapEmpty((3, 0))
-    assert second == TapEnemy(ENEMY)
-
-
-def test_a_locked_unit_with_a_panel_opens_before_visible_empty_cells() -> None:
-    plan = survey({(3, 0)}, unvisited={ENEMY})
-
-    action = first_tap(plan, reading(locked=True))
+    action = plan.decide(given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=reading),)))
 
     assert isinstance(action, UiAction)
     assert action.operation.name == "player_phase_overview__enemy_panel_tap"
 
 
-def test_with_nothing_tappable_in_view_the_planner_swipes_toward_the_nearest_gap() -> None:
-    view_right = reading(origin=(3, 0), borders=frozenset(Edge) - {Edge.LEFT})
-    # From view x=3..5 (centre (4, 1)), empty cell (2, 1) is distance 2 while ENEMY (1, 1) is 3.
-    plan = survey({(2, 1)}, unvisited={ENEMY})
-    first = first_tap(plan, view_right)
-    assert isinstance(first, TapEmpty)
-    after = replace(view_right, tap_mark=box(first.cell))
-    move = plan.decide(belief(sensed(1, view_right), sensed(2, after)))
-
-    assert isinstance(move, MoveCamera)
-    assert move.move[0] < 0
+def _step_reading(plan: MapSyncPlanner, device: Device, reading: MapReading) -> MapSyncAction:
+    seq = float(len(device.senses) + 1)
+    device.senses.append(Sensed(still(seq), OVERVIEW, map=reading))
+    return plan.decide(given(on(OVERVIEW, seq), tuple(device.senses)))
 
 
-def test_an_enemy_that_the_panel_can_cover_gets_no_tap() -> None:
-    start = reading()
+def test_a_border_move_detects_a_stall_when_origin_jitters_around_the_same_centre() -> None:
+    target = WorldCell((9, 0))
+    jitter = ((WorldCell((6, TOP + 2)), (4.5, 2.5)), (WorldCell((6, TOP + 1)), (4.5, 3.5)))
+    device = Device(finished(), jitter[0][0])
+    plan = planner(device, target)
+    moves = 0
+    for step in range(10):
+        if plan.finished():
+            break
+        origin, centre = jitter[step % 2]
+        device.origin = origin
+        reading = replace(frame(origin), camera=CameraView(centre, WIDTH, WIDTH, HEIGHT))
+        action = _step_reading(plan, device, reading)
+        if isinstance(action, MoveCamera):
+            moves += 1
 
-    assert first_tap(survey(set(), unvisited={ENEMY}), start) == TapEnemy(ENEMY)
-    covered = replace(start, max_covered_cells=frozenset({ENEMY}))
-    assert first_tap(survey(set(), unvisited={ENEMY}), covered) != TapEnemy(ENEMY)
-
-
-# The swipe asks for one cell to the right, and the camera can move two. The mark on (3, 1) then
-# lands on (2, 1) or (1, 1).
-@pytest.mark.parametrize(
-    ("covered", "stays"), [((2, 1), False), ((1, 1), False), ((3, 1), True), ((0, 1), True)]
-)
-def test_a_mark_must_stay_visible_at_both_ends_of_a_move(covered: MapCell, stays: bool) -> None:
-    start = replace(reading(), max_covered_cells=frozenset({covered}))
-
-    assert mark_stays_visible(start, (3, 1), (1, 0)) is stays
-
-
-def test_the_mark_for_a_move_avoids_the_squares_that_the_hud_can_cover() -> None:
-    free = cell_for_mark(reading(), (1, 0))
-    assert free is not None
-    landing = (free[0] - 1, free[1])
-    start = replace(reading(), max_covered_cells=frozenset({landing}))
-
-    other = cell_for_mark(start, (1, 0))
-
-    assert other is not None and other != free
-    assert mark_stays_visible(start, other, (1, 0))
+    assert plan.terrain_unread == {target: "no camera place allows a tap"}
+    assert moves == TerrainSurvey.MAX_TRIES
 
 
-# After the move the mark stands on (2, 1), or one cell from it.
-@pytest.mark.parametrize(
-    ("covered", "kept"),
-    [(frozenset({(2, 1)}), True), (frozenset({(1, 0)}), True), (frozenset(), False)],
-)
-def test_a_mark_that_a_move_can_hide_stays_the_live_mark(
-    covered: frozenset[MapCell], kept: bool
-) -> None:
-    plan = survey({(3, 1), (5, 3)})
-    assert first_tap(plan, reading()) == TapEmpty((3, 1))
-    marked = replace(reading(mark=box((3, 1), AIR)), max_covered_cells=covered)
-    plan.decide(belief(sensed(1, reading()), sensed(2, marked)))
-    plan._pending_tap = None
-    plan._move(marked, (1, 0))
+def _step_to_move(
+    plan: MapSyncPlanner,
+    device: Device,
+    origin: WorldCell,
+    centre: tuple[float, float] = (WIDTH / 2, HEIGHT / 2),
+) -> MoveCamera:
+    device.origin = origin
+    base = replace(frame(origin), camera=CameraView(centre, WIDTH, WIDTH, HEIGHT))
+    action = _step_reading(plan, device, base)
+    while isinstance(action, TapEmpty):
+        at = action.cell
+        action = _step_reading(plan, device, replace(base, tap_mark=TapMarkReading(at, None)))
+    assert isinstance(action, MoveCamera), action
+    return action
 
-    plan.decide(belief(sensed(2, marked), sensed(3, reading())))
 
-    assert (plan._marked == (3, 1)) is kept
+def test_a_sub_cell_border_move_does_not_burn_an_approach() -> None:
+    target = WorldCell((9, 0))
+    start = WorldCell((6, TOP + 2))
+    device = Device(finished(), start)
+    plan = planner(device, target)
+
+    _step_to_move(plan, device, start, (4.5, 2.5))
+    _step_to_move(plan, device, start, (4.5, 1.8))
+    _step_to_move(plan, device, start, (4.5, 1.8))
+    device.origin = WorldCell((6, TOP))
+    tap_action = _step_reading(plan, device, frame(device.origin))
+    assert tap_action == TapEmpty(to_screen(device.origin, target))
+    final = replace(
+        frame(device.origin),
+        tap_mark=TapMarkReading(to_screen(device.origin, target), (Terrain.GROUND,)),
+    )
+    _step_reading(plan, device, final)
+
+    assert plan.terrain_boxes[target] == BOX
+    assert plan.terrain_unread == {}
+
+
+def test_starting_another_border_move_from_the_same_origin_is_not_stuck() -> None:
+    top_target, left_target = WorldCell((4, 0)), WorldCell((0, 2))
+    same_origin = WorldCell((0, TOP + 1))
+    device = Device(finished(), same_origin)
+    plan = planner(device, top_target, left_target)
+
+    # First border move starts from 'same_origin' and reaches the top border.
+    _step_to_move(plan, device, same_origin)
+    device.origin = WorldCell((0, TOP))
+    action = _step_reading(plan, device, frame(device.origin))
+    assert action == TapEmpty(to_screen(device.origin, top_target))
+    at = to_screen(device.origin, top_target)
+    marked = replace(frame(device.origin), tap_mark=TapMarkReading(at, (Terrain.GROUND,)))
+
+    # Record the top border cell, then start the left border move from the same origin.
+    _step_reading(plan, device, marked)
+    _step_to_move(plan, device, same_origin)
+    # One real stall leaves one retry before reaching the left border.
+    _step_to_move(plan, device, same_origin)
+    device.origin = WorldCell((LEFT, TOP + 1))
+    left_tap = _step_reading(plan, device, frame(device.origin))
+    assert left_tap == TapEmpty(to_screen(device.origin, left_target))
+    left_at = to_screen(device.origin, left_target)
+    _step_reading(
+        plan,
+        device,
+        replace(frame(device.origin), tap_mark=TapMarkReading(left_at, (Terrain.GROUND,))),
+    )
+
+    assert plan.terrain_boxes[top_target] == BOX
+    assert plan.terrain_boxes[left_target] == BOX
+    assert plan.terrain_unread == {}

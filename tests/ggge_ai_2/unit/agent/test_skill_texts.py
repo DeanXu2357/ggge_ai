@@ -37,6 +37,7 @@ from ggge_ai_2.belief.contract import (
     WeaponCategory,
     WeaponInfo,
 )
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.weapon_skill_survey import SurveyedList, SurveyedSkill, SurveyedWeapon
@@ -111,9 +112,9 @@ TEXTS: dict[int, tuple[str, ...] | None] = {
 def test_each_crop_gets_its_text_and_its_file(tmp_path: Path) -> None:
     reader = FakeReader(TEXTS)
 
-    found = unit_lists({(3, 4): SURVEYED}, reader, tmp_path, Path("crops"))
+    found = unit_lists({WorldCell((3, 4)): SURVEYED}, reader, tmp_path, Path("crops"))
 
-    lists = found[(3, 4)]
+    lists = found[WorldCell((3, 4))]
     assert lists is not None
     weapons, mech, pilot = lists
     first = weapons[0]
@@ -141,9 +142,9 @@ def test_each_crop_gets_its_text_and_its_file(tmp_path: Path) -> None:
 
 
 def test_a_weapon_without_its_info_keeps_the_card_values_and_no_text(tmp_path: Path) -> None:
-    found = unit_lists({(3, 4): SURVEYED}, FakeReader(TEXTS), tmp_path, Path("crops"))
+    found = unit_lists({WorldCell((3, 4)): SURVEYED}, FakeReader(TEXTS), tmp_path, Path("crops"))
 
-    lists = found[(3, 4)]
+    lists = found[WorldCell((3, 4))]
     assert lists is not None
     second = lists[0][1]
     assert (second.range, second.power, second.en) == ("3-5", 4800, 28)
@@ -152,16 +153,18 @@ def test_a_weapon_without_its_info_keeps_the_card_values_and_no_text(tmp_path: P
 
 
 def test_without_a_reader_the_crops_still_go_to_files(tmp_path: Path) -> None:
-    found = unit_lists({(3, 4): SURVEYED}, None, tmp_path, Path("crops"))
+    found = unit_lists({WorldCell((3, 4)): SURVEYED}, None, tmp_path, Path("crops"))
 
-    lists = found[(3, 4)]
+    lists = found[WorldCell((3, 4))]
     assert lists is not None
     first = lists[0][0]
     assert first.name is None and len(first.crops) == 3
 
 
 def test_a_unit_without_its_list_stays_without_lists(tmp_path: Path) -> None:
-    assert unit_lists({(3, 4): None}, FakeReader(TEXTS), tmp_path, Path("crops")) == {(3, 4): None}
+    assert unit_lists({WorldCell((3, 4)): None}, FakeReader(TEXTS), tmp_path, Path("crops")) == {
+        (3, 4): None
+    }
 
 
 def test_a_section_that_shows_only_none_is_not_read(tmp_path: Path) -> None:
@@ -169,9 +172,11 @@ def test_a_section_that_shows_only_none_is_not_read(tmp_path: Path) -> None:
     weapon = SurveyedWeapon(0, CARD, replace(info(1, 2, 3), limit=none))
     reader = FakeReader(TEXTS)
 
-    found = unit_lists({(0, 0): SurveyedList((weapon,), (), ())}, reader, tmp_path, Path("crops"))
+    found = unit_lists(
+        {WorldCell((0, 0)): SurveyedList((weapon,), (), ())}, reader, tmp_path, Path("crops")
+    )
 
-    lists = found[(0, 0)]
+    lists = found[WorldCell((0, 0))]
     assert lists is not None and lists[0][0].limit == ("無",)
     assert len(reader.kinds) == 2
 
@@ -225,10 +230,14 @@ def test_each_ability_part_and_property_gets_its_text_and_its_files(tmp_path: Pa
     reader = FakeReader(ABILITY_TEXTS)
 
     found = unit_abilities(
-        {(3, 4): ABILITIES}, {(3, 4): PROPERTIES}, reader, tmp_path, Path("crops")
+        {WorldCell((3, 4)): ABILITIES},
+        {WorldCell((3, 4)): PROPERTIES},
+        reader,
+        tmp_path,
+        Path("crops"),
     )
 
-    unit = found[(3, 4)]
+    unit = found[WorldCell((3, 4))]
     assert unit.mech_abilities is not None and unit.pilot_abilities is not None
     (mech,) = unit.mech_abilities
     assert (mech.name, mech.level, mech.group) == (("新人類",), 3, False)
@@ -282,10 +291,14 @@ def test_a_panel_with_two_chips_gets_the_text_and_the_file_of_each(tmp_path: Pat
     )
 
     found = unit_abilities(
-        {(5, 13): SurveyedAbilities((), (whole,), ())}, {}, reader, tmp_path, Path("crops")
+        {WorldCell((5, 13)): SurveyedAbilities((), (whole,), ())},
+        {},
+        reader,
+        tmp_path,
+        Path("crops"),
     )
 
-    abilities = found[(5, 13)].pilot_abilities
+    abilities = found[WorldCell((5, 13))].pilot_abilities
     assert abilities is not None
     assert abilities[0].entries == (
         stage.StageAbilityEntry(
@@ -301,15 +314,15 @@ def test_a_panel_with_two_chips_gets_the_text_and_the_file_of_each(tmp_path: Pat
 
 def test_an_unread_list_stays_none_and_an_empty_list_stays_empty(tmp_path: Path) -> None:
     found = unit_abilities(
-        {(3, 4): None, (5, 6): SurveyedAbilities((), (), ())},
-        {(5, 6): None},
+        {WorldCell((3, 4)): None, WorldCell((5, 6)): SurveyedAbilities((), (), ())},
+        {WorldCell((5, 6)): None},
         FakeReader(ABILITY_TEXTS),
         tmp_path,
         Path("crops"),
     )
 
-    assert found[(3, 4)] == UnitAbilities(None, None, None, None)
-    assert found[(5, 6)] == UnitAbilities((), (), (), None)
+    assert found[WorldCell((3, 4))] == UnitAbilities(None, None, None, None)
+    assert found[WorldCell((5, 6))] == UnitAbilities((), (), (), None)
 
 
 class FailingReader(FakeReader):
@@ -332,9 +345,9 @@ def property_name(
     name, icon = crop(1), np.zeros((4, 4, 3), np.uint8)
     row = MechPropertyRow(0, 100, icon, name, TextCrop(name.image, none=True))
     with caplog.at_level("WARNING"):
-        found = unit_abilities({}, {(1, 2): (row,)}, reader, None, Path("crops"))
+        found = unit_abilities({}, {WorldCell((1, 2)): (row,)}, reader, None, Path("crops"))
     assert all(image is name.image for image in reader.images)
-    properties = found[(1, 2)].mech_properties
+    properties = found[WorldCell((1, 2))].mech_properties
     assert properties is not None
     return properties[0].name, [record.getMessage() for record in caplog.records]
 
@@ -380,7 +393,9 @@ COMBINATION = SurveyedCombination(
 def test_each_tag_and_logo_gets_its_text_its_mark_and_its_file(tmp_path: Path) -> None:
     reader = SeriesReader({1: ("試作機",), 2: None, 3: ("軍人",), 4: LOGO})
 
-    found = unit_combinations({(3, 4): COMBINATION}, reader, tmp_path, Path("crops"))[(3, 4)]
+    found = unit_combinations({WorldCell((3, 4)): COMBINATION}, reader, tmp_path, Path("crops"))[
+        WorldCell((3, 4))
+    ]
 
     assert found is not None
     assert [(tag.text, tag.applied_bonus) for tag in found.mech_tags] == [
@@ -407,7 +422,9 @@ def test_a_failed_conversion_is_tried_again_and_keeps_the_logo_text() -> None:
     second, never = SeriesReader(texts, failures=1), SeriesReader(texts, failures=9)
 
     results = [
-        unit_combinations({(3, 4): COMBINATION}, reader, None, Path("crops"))[(3, 4)]
+        unit_combinations({WorldCell((3, 4)): COMBINATION}, reader, None, Path("crops"))[
+            WorldCell((3, 4))
+        ]
         for reader in (second, never)
     ]
 
@@ -419,7 +436,9 @@ def test_a_failed_conversion_is_tried_again_and_keeps_the_logo_text() -> None:
 def test_a_logo_without_text_is_not_converted() -> None:
     reader = SeriesReader({1: None, 2: None, 3: None, 4: None})
 
-    found = unit_combinations({(3, 4): COMBINATION}, reader, None, Path("crops"))[(3, 4)]
+    found = unit_combinations({WorldCell((3, 4)): COMBINATION}, reader, None, Path("crops"))[
+        WorldCell((3, 4))
+    ]
 
     assert found is not None
     assert (found.mech_series[0].logo, found.mech_series[0].chinese) == (None, None)
@@ -427,7 +446,7 @@ def test_a_logo_without_text_is_not_converted() -> None:
 
 
 def test_an_unread_combination_tab_stays_none() -> None:
-    assert unit_combinations({(3, 4): None}, None, None, Path("crops")) == {(3, 4): None}
+    assert unit_combinations({WorldCell((3, 4)): None}, None, None, Path("crops")) == {(3, 4): None}
 
 
 def test_the_names_come_from_the_last_summary_page(tmp_path: Path) -> None:
@@ -435,19 +454,23 @@ def test_the_names_come_from_the_last_summary_page(tmp_path: Path) -> None:
         return UnitDetailReading(None, None, None, None, None, unit_names=names)
 
     details = {
-        (3, 4): (page(UnitNames(crop(8), crop(9))), page(UnitNames(crop(1), crop(2))), page(None)),
-        (5, 6): (page(None),),
+        WorldCell((3, 4)): (
+            page(UnitNames(crop(8), crop(9))),
+            page(UnitNames(crop(1), crop(2))),
+            page(None),
+        ),
+        WorldCell((5, 6)): (page(None),),
     }
     reader = FakeReader({1: ("諾耶・吉爾 (EX)",), 2: ("阿納貝爾・卡多",)})
 
     found = unit_names(details, reader, tmp_path, Path("crops"))
 
-    names = found[(3, 4)]
+    names = found[WorldCell((3, 4))]
     assert names is not None
     assert (names.mech, names.pilot) == (("諾耶・吉爾 (EX)",), ("阿納貝爾・卡多",))
     assert all((tmp_path / path).is_file() for path in names.crops.values())
     assert len(names.crops) == 2
-    assert found[(5, 6)] is None
+    assert found[WorldCell((5, 6))] is None
 
 
 def test_an_empty_crop_stays_unread_and_does_not_raise(
@@ -459,10 +482,10 @@ def test_an_empty_crop_stays_unread_and_does_not_raise(
 
     with caplog.at_level("WARNING"):
         found = unit_lists(
-            {(15, 10): SurveyedList((), (skill,), ())}, reader, tmp_path, Path("crops")
+            {WorldCell((15, 10)): SurveyedList((), (skill,), ())}, reader, tmp_path, Path("crops")
         )
 
-    lists = found[(15, 10)]
+    lists = found[WorldCell((15, 10))]
     assert lists is not None
     (mech,) = lists[1]
     assert mech.name == ("單位技能",)
@@ -478,7 +501,7 @@ def test_a_new_visit_reads_only_the_changed_crops_and_its_text_wins(tmp_path: Pa
         return SurveyedList((), (skill,), ())
 
     inner = FakeReader({4: ("單位技能",), 5: ("舊",), 6: ("新",)})
-    anchor = (3, 4)
+    anchor = WorldCell((3, 4))
     with BackgroundTextReader(inner, 1) as reader:
         texts = SurveyTexts(reader, tmp_path, Path("crops"))
         sync = FakeSync(lists={anchor: skills(5)}, visits={anchor: 1})

@@ -9,6 +9,7 @@ import numpy as np
 
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellReading,
     Edge,
     MapReading,
@@ -21,9 +22,12 @@ from ggge_ai_2.belief.contract import (
     UiBasis,
     UiSource,
     UnitDetailReading,
+    TapMarkReading,
+    Terrain,
     UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.cells import ScreenCell, WorldCell, to_screen
 from ggge_ai_2.planner.map_moves import MoveCamera
 from ggge_ai_2.planner.map_sync import MapSyncAction
 from ggge_ai_2.stream.contract import StillWindow
@@ -50,7 +54,7 @@ def panel(seed: int, hp: int = 5000) -> UnitPanel:
 
 
 def unit(
-    pos: tuple[int, int],
+    pos: ScreenCell,
     controllable: bool | None = False,
     selected: bool = False,
     enemy_selected: bool = False,
@@ -95,20 +99,50 @@ def board(
     height: int,
     units: tuple[UnitReading, ...] = (),
     borders: frozenset[Edge] = frozenset(),
-    unreadable: tuple[tuple[int, int], ...] = (),
+    unreadable: tuple[ScreenCell, ...] = (),
     enemy_panel: UnitPanel | None = None,
     ally_panel: UnitPanel | None = None,
 ) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(height)}
+    """Return a frame whose screen is 'width' by 'height' cells."""
+    cells = {ScreenCell((x, y)): CellReading.EMPTY for x in range(width) for y in range(height)}
     for item in units:
         cells[item.pos] = CellReading.OCCUPIED
     for cell in unreadable:
         cells[cell] = CellReading.UNREADABLE
-    return MapReading(cells, borders, units, {}, {}, ally_panel, enemy_panel)
+    camera = CameraView((width / 2, height / 2), width, width, height)
+    return MapReading(cells, borders, units, {}, {}, ally_panel, enemy_panel, camera)
+
+
+# The squares beyond each border of the map that the frame of 'full_map' shows.
+BEYOND = 2
+FULL_MAP_ORIGIN = WorldCell((-BEYOND, -BEYOND))
+
+
+def on_map(x: int, y: int) -> ScreenCell:
+    """Return where the frame of 'full_map' shows a world cell."""
+    return to_screen(FULL_MAP_ORIGIN, WorldCell((x, y)))
 
 
 def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> MapReading:
-    return board(4, 3, units, frozenset(Edge), enemy_panel=enemy_panel)
+    """Return a frame that shows a whole map of 4 by 3 cells and squares beyond its borders."""
+    occupied = {item.pos for item in units}
+    cells = {
+        cell: CellReading.OCCUPIED if cell in occupied else CellReading.EMPTY
+        for cell in (on_map(x, y) for x in range(4) for y in range(3))
+    }
+    width, height = 4 + 2 * BEYOND, 3 + 2 * BEYOND
+    camera = CameraView((width / 2, height / 2), width, width, height)
+    return MapReading(cells, frozenset(Edge), units, {}, {}, None, enemy_panel, camera)
+
+
+def terrain_read(item: MapReading) -> tuple[Sensed, ...]:
+    """Return earlier senses of 'item' where a tap mark showed the terrain box of each empty cell.
+    Their frames come before frame 0."""
+    empty = sorted(cell for cell, seen in item.cells.items() if seen is CellReading.EMPTY)
+    marks = (TapMarkReading(cell, (Terrain.SPACE,)) for cell in empty)
+    return history(
+        *((float(at - len(empty)), replace(item, tap_mark=mark)) for at, mark in enumerate(marks))
+    )
 
 
 def move_of(action: MapSyncAction) -> tuple[float, float]:

@@ -4,17 +4,17 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 
+from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.mapgeom.contract import (
     Axis,
     CellContent,
     CellSeen,
-    MapCell,
+    JoinedViews,
     MapJudgment,
     MapUnit,
     Side,
     TapTarget,
     View,
-    ViewCell,
     ViewUnit,
 )
 
@@ -52,11 +52,10 @@ class StitchMapGeometry:
     directly, so it outweighs every other reading of that unit or cell.
     """
 
-    def judge(self, views: Sequence[View]) -> MapJudgment | None:
+    def judge(self, views: Sequence[View]) -> JoinedViews | None:
         group = _placed_group(views)
         if group is None:
             return None
-        last = len(views) - 1
         newest_first = sorted(group.members, reverse=True)
         verdicts = _place_verdicts(views, group)
         cells: dict[_Cell, CellContent] = {}
@@ -71,8 +70,8 @@ class StitchMapGeometry:
         }
         left, top, right, bottom = _extent(reach)
 
-        def to_map(cell: _Cell) -> MapCell:
-            return (cell[0] - left, cell[1] - top)
+        def to_world(cell: _Cell) -> WorldCell:
+            return WorldCell((cell[0] - left, cell[1] - top))
 
         decided: list[tuple[frozenset[_Cell], list[_Seen]]] = []
         for cluster in _clusters(views, group, newest_first):
@@ -92,71 +91,57 @@ class StitchMapGeometry:
         ]
         found.sort(key=lambda entry: min((y, x) for x, y in entry[0]))
         unit_cells = {
-            to_map(cell): unit_id
+            to_world(cell): unit_id
             for unit_id, (footprint, _) in enumerate(found)
             for cell in footprint
         }
         units = {unit_id: _unit(cluster) for unit_id, (_, cluster) in enumerate(found)}
         width, height = right - left + 1, bottom - top + 1
-        map_cells = {to_map(cell): content for cell, content in cells.items()}
-        uncertain = frozenset(
-            (x, y) for x in range(width) for y in range(height) if (x, y) not in map_cells
+        world_cells = {to_world(cell): content for cell, content in cells.items()}
+        uncertain: frozenset[WorldCell] = frozenset(
+            cell
+            for x in range(width)
+            for y in range(height)
+            if (cell := WorldCell((x, y))) not in world_cells
         )
         borders = {side for member in group.members for side in views[member].borders}
-        current = (
-            frozenset(
-                to_map((x + group.members[last][0], y + group.members[last][1]))
-                for x, y in views[last].cells
-            )
-            if last in group.members
-            else None
-        )
-        return MapJudgment(
+        judgment = MapJudgment(
             stage=next((views[m].stage for m in newest_first if views[m].stage is not None), None),
             turn=next((views[m].turn for m in newest_first if views[m].turn is not None), None),
             phase=next((views[m].phase for m in newest_first if views[m].phase is not None), None),
             columns=Axis(width, Side.LEFT in borders, Side.RIGHT in borders),
             rows=Axis(height, Side.TOP in borders, Side.BOTTOM in borders),
-            cells=map_cells,
+            cells=world_cells,
             uncertain=uncertain,
             unit_cells=unit_cells,
             units=units,
-            current=current,
         )
+        origins = {member: to_world(shift) for member, shift in group.members.items()}
+        return JoinedViews(judgment, origins)
 
-    def placement(self, views: Sequence[View]) -> dict[int, Shift]:
-        """Return the shift from view cells to map cells of each view in the group that
-        'judge' outputs, by the index of the view."""
-        group = _placed_group(views)
-        if group is None:
-            return {}
-        reach = {
-            (x + dx, y + dy)
-            for member, (dx, dy) in group.members.items()
-            for x, y in views[member].cells
-        }
-        left, top, _right, _bottom = _extent(reach)
-        return {member: (dx - left, dy - top) for member, (dx, dy) in group.members.items()}
-
-    def locate(self, judgment: MapJudgment, view: View, marked: MapCell | None) -> Shift | None:
+    def locate(
+        self, judgment: MapJudgment, view: View, marked: WorldCell | None
+    ) -> WorldCell | None:
         if not judgment.complete():
             raise ValueError("locate needs a finished map")
         if not view.cells:
             return None
         whole = _map_view(judgment)
         if marked is not None and view.tap_mark is not None:
-            whole = replace(whole, tap_targets=(TapTarget(marked, view.tap_mark.tap),))
-        return _join((whole, view), _Group({0: (0, 0)}), 0, _Group({1: (0, 0)}), 1)
+            whole = replace(whole, tap_targets=(TapTarget(ScreenCell(marked), view.tap_mark.tap),))
+        shift = _join((whole, view), _Group({0: (0, 0)}), 0, _Group({1: (0, 0)}), 1)
+        return None if shift is None else WorldCell(shift)
 
 
 def _map_view(judgment: MapJudgment) -> View:
-    """Return the finished map as one view, so that the rules of a join apply to it."""
+    """Return the finished map as one view, so that the rules of a join apply to it. In this view,
+    the screen cells are the world cells."""
     seen = {content: cell_seen for cell_seen, content in _CONTENT.items()}
     return View(
         judgment.stage,
         judgment.turn,
         judgment.phase,
-        {cell: seen[content] for cell, content in judgment.cells.items()},
+        {ScreenCell(cell): seen[content] for cell, content in judgment.cells.items()},
         frozenset(Side),
         (),
         None,
@@ -194,7 +179,7 @@ def _output_group(views: Sequence[View]) -> _Group | None:
     # The rules below pick the group to output. The contract leaves the choice open.
     # - Output the group of the last view when other views joined it.
     # - When the last view joined no other view, output the group of the newest
-    #   earlier view, and mark the range of the current view as unknown.
+    #   earlier view, and give the last view no place.
     # - When there is only one view, output that view alone.
     group = groups[owner[last]]
     if len(group.members) == 1 and last > 0:
@@ -255,7 +240,7 @@ def _join(
     return None if strongest is None else group_shift(strongest)
 
 
-def _tap_cells(view: View) -> dict[int, ViewCell]:
+def _tap_cells(view: View) -> dict[int, ScreenCell]:
     """Return the cell of each tap that the view knows, by the number of the tap."""
     cells = {target.tap: target.cell for target in view.tap_targets}
     if view.tap_mark is not None:
@@ -334,7 +319,7 @@ def _compare(old: View, new: View, shift: Shift) -> tuple[int, int, int]:
     for (x, y), seen in new.cells.items():
         if seen is CellSeen.UNREADABLE:
             continue
-        other = old.cells.get((x + shift[0], y + shift[1]))
+        other = old.cells.get(ScreenCell((x + shift[0], y + shift[1])))
         if other is None or other is CellSeen.UNREADABLE:
             continue
         overlap += 1
@@ -537,10 +522,10 @@ def _refuted(
             places.setdefault((dx, dy), Counter())[True] += 1
             continue
         cells = views[member].cells
-        around = [cells.get((x - dx, y - dy)) for x, y in ring]
+        around = [cells.get(ScreenCell((x - dx, y - dy))) for x, y in ring]
         if any(seen is None or seen is CellSeen.UNREADABLE for seen in around):
             continue
-        if all(cells[(x - dx, y - dy)] is CellSeen.EMPTY for x, y in footprint):
+        if all(cells[ScreenCell((x - dx, y - dy))] is CellSeen.EMPTY for x, y in footprint):
             places.setdefault((dx, dy), Counter())[False] += 1
     tally = Counter(
         verdict for count in places.values() if (verdict := _settled(count)) is not None

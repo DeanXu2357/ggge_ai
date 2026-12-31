@@ -7,15 +7,7 @@ from typing import Protocol
 
 import numpy as np
 
-# A view cell is (column, row) in the coordinates of one view: (0, 0) is the top-left
-# corner of the box around the cells that the view reads.
-# Warning: a view cell is valid only in its own view. Two frames of one camera place can
-# number their cells from different origins.
-ViewCell = tuple[int, int]
-# A map cell is (column, row) in the coordinates of one judgment: (0, 0) is the
-# top-left corner of the consistent result. The origin moves when the result grows
-# up or left, so a map cell is valid only in its own judgment.
-MapCell = tuple[int, int]
+from ggge_ai_2.cells import ScreenCell, WorldCell
 
 
 class ViewPhase(StrEnum):
@@ -73,7 +65,7 @@ class UnitBrief:
 
 @dataclass(frozen=True)
 class ViewUnit:
-    pos: ViewCell
+    pos: ScreenCell
     size: tuple[int, int]
     controllable: bool | None
     # True when the left panel shows the unit, False when the right panel shows it.
@@ -85,7 +77,7 @@ class ViewUnit:
 # it.
 @dataclass(frozen=True)
 class TapMark:
-    cell: ViewCell
+    cell: ScreenCell
     # A new tap moves the mark. Two views show the same mark only when they carry the
     # same tap.
     tap: int
@@ -95,7 +87,7 @@ class TapMark:
 # or the unit that the tap locked. Unlike a mark, a target can be a cell with a unit.
 @dataclass(frozen=True)
 class TapTarget:
-    cell: ViewCell
+    cell: ScreenCell
     tap: int
 
 
@@ -104,7 +96,7 @@ class View:
     stage: str | None
     turn: int | None
     phase: ViewPhase | None
-    cells: Mapping[ViewCell, CellSeen]
+    cells: Mapping[ScreenCell, CellSeen]
     borders: frozenset[Side]
     units: tuple[ViewUnit, ...]
     tap_mark: TapMark | None
@@ -146,11 +138,10 @@ class MapJudgment:
     phase: ViewPhase | None
     columns: Axis
     rows: Axis
-    cells: Mapping[MapCell, CellContent]
-    uncertain: frozenset[MapCell]
-    unit_cells: Mapping[MapCell, UnitId]
+    cells: Mapping[WorldCell, CellContent]
+    uncertain: frozenset[WorldCell]
+    unit_cells: Mapping[WorldCell, UnitId]
     units: Mapping[UnitId, MapUnit]
-    current: frozenset[MapCell] | None
 
     def complete(self) -> bool:
         columns, rows = self.columns.size(), self.rows.size()
@@ -163,29 +154,32 @@ class MapJudgment:
         return len(inside) == columns * rows
 
 
+@dataclass(frozen=True)
+class JoinedViews:
+    judgment: MapJudgment
+    # The world cell of the screen cell (0, 0) of each view with a place on the map, by the index
+    # of the view.
+    origins: Mapping[int, WorldCell]
+
+
 class MapGeometry(Protocol):
-    def judge(self, views: Sequence[View]) -> MapJudgment | None:
+    def judge(self, views: Sequence[View]) -> JoinedViews | None:
         """Join the views into one map and return what is above the threshold.
 
-        'views' is in time order; the last view is the current frame.
+        'views' is in time order.
         Return None when the views give no consistent result above the threshold.
         'cells', 'unit_cells' and 'units' hold only content above the threshold. Every other cell
-        inside the axes is in 'uncertain'. 'current' is the range of the last view,
-        or None when the last view has no place above the threshold.
+        inside the axes is in 'uncertain'. A view without a place above the threshold is not in
+        'origins'.
         """
         ...
 
-    def placement(self, views: Sequence[View]) -> dict[int, tuple[int, int]]:
-        """Return the shift from view cells to map cells of each view that 'judge' joins, by
-        the index of the view."""
-        ...
-
     def locate(
-        self, judgment: MapJudgment, view: View, marked: MapCell | None
-    ) -> tuple[int, int] | None:
-        """Return the shift from the cells of the view to the cells of a finished map.
+        self, judgment: MapJudgment, view: View, marked: WorldCell | None
+    ) -> WorldCell | None:
+        """Return the world cell of the screen cell (0, 0) of the view on a finished map.
 
-        'marked' is the map cell of the tap mark of the view, or None when it is not known.
+        'marked' is the world cell of the tap mark of the view, or None when it is not known.
         Return None when the evidence does not give exactly one place. Do not guess: the
         survey stores the terrain of a cell by its place.
         """

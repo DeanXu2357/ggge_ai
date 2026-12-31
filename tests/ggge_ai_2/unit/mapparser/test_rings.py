@@ -10,6 +10,7 @@ from ggge_ai_2.mapparser.topview import CELL, TopView, outside, top_view
 from ggge_ai_2.mapparser.units import HUD_MARGIN
 from ggge_ai_2.stream.contract import Frame
 from tests.ggge_ai_2.dataset import cases, load_image
+from tests.ggge_ai_2.unit.mapparser.readable_map import numbered_as_labeled
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 
 
@@ -56,7 +57,8 @@ def test_rejects_arc_when_hud_hides_most_of_the_band() -> None:
 
 def test_recovers_the_two_damaged_units_in_rec20261014_672() -> None:
     case = _case_by_id("rec20261014-672")
-    reading = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+    parsed = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+    reading = numbered_as_labeled(parsed)
     assert reading is not None
 
     positions = {unit.pos for unit in reading.units if not unit.cropped}
@@ -66,7 +68,8 @@ def test_recovers_the_two_damaged_units_in_rec20261014_672() -> None:
 
 def test_keeps_cut_wide_unit_when_only_its_upper_cell_is_under_hud() -> None:
     case = _case_by_id("map20261112-2")
-    reading = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+    parsed = OpenCvMapParser().parse(Frame(load_image(case), 0.0, 0), scope_of(case))
+    reading = numbered_as_labeled(parsed)
     assert reading is not None
 
     cropped = {(unit.pos, unit.size) for unit in reading.units if unit.cropped}

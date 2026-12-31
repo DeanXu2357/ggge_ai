@@ -2,52 +2,22 @@ from __future__ import annotations
 
 import pytest
 
-from ggge_ai_2.agent.camera_room import ScreenCameraRoom
-from ggge_ai_2.belief.contract import CellPlace, CellReading, Edge, MapReading
-from ggge_ai_2.mapparser.lattice import Lattice
+from ggge_ai_2.agent.camera_room import camera_room
+from ggge_ai_2.belief.contract import CameraView, CellReading, Edge, MapReading
+from ggge_ai_2.cells import ScreenCell
 
-SCREEN = (2340, 1080)
-
-
-def lattice_with_middle(column: float, row: float) -> Lattice:
-    """A lattice with cells of about 128 by 125 pixels whose lattice point (column, row) is at the
-    middle of the screen."""
-    width, height, horizon = SCREEN[0], SCREEN[1], -2000.0
-    depth = height / 2 - horizon
-    column_step, row_step = 128 / depth, -125 / depth**2
-    return Lattice(
-        width,
-        height,
-        horizon,
-        width / 2,
-        1 / depth - row * row_step,
-        row_step,
-        -column * column_step,
-        column_step,
-    )
-
-
-LATTICE = lattice_with_middle(8.95, 4.03)
+# The column and the row of the grid at the middle of the screen.
+MIDDLE = (8.95, 4.03)
 
 
 def reading(columns: range, rows: range, borders: set[Edge]) -> MapReading:
-    """A reading of the lattice cells in 'columns' and 'rows', with the screen places that the
-    parser gives. The first of these cells is view cell (0, 0)."""
-    places: dict[tuple[int, int], CellPlace] = {}
-    for column in columns:
-        for row in rows:
-            corners = tuple(
-                LATTICE.project(column + dx, row + dy)
-                for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1))
-            )
-            top_left, top_right, bottom_right, bottom_left = (
-                (round(x), round(y)) for x, y in corners
-            )
-            places[(column - columns.start, row - rows.start)] = CellPlace(
-                LATTICE.center((column, row)), (top_left, top_right, bottom_right, bottom_left)
-            )
-    cells = dict.fromkeys(places, CellReading.EMPTY)
-    return MapReading(cells, frozenset(borders), (), {}, places, None, None)
+    """A reading of the grid cells in 'columns' and 'rows'. The first of these cells is screen cell
+    (0, 0)."""
+    cells = {
+        ScreenCell((x, y)): CellReading.EMPTY for x in range(len(columns)) for y in range(len(rows))
+    }
+    camera = CameraView((MIDDLE[0] - columns.start, MIDDLE[1] - rows.start), 19.2, 17.3, 8.9)
+    return MapReading(cells, frozenset(borders), (), {}, {}, None, None, camera)
 
 
 @pytest.mark.parametrize(
@@ -67,4 +37,4 @@ def reading(columns: range, rows: range, borders: set[Edge]) -> MapReading:
 def test_the_room_counts_the_whole_cells_from_the_middle_line_to_each_visible_border(
     columns: range, rows: range, borders: set[Edge], room: dict[Edge, int]
 ) -> None:
-    assert ScreenCameraRoom(SCREEN)(reading(columns, rows, borders)) == room
+    assert camera_room(reading(columns, rows, borders)) == room

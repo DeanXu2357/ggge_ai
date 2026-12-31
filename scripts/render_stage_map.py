@@ -7,7 +7,7 @@ the map sync planner on the traced readings as analyze_run.py does, places each 
 output map group as mapgeom
 placed it, and pastes the top view of each readable cell, newest view first. It draws the
 units of the stage store over the mosaic and writes stage_map.html, stage_map.png and
-stage_map_plain.png in the run directory. --views also prints the shift and the units of each
+stage_map_plain.png in the run directory. --views also prints the origin and the units of each
 placed view.
 """
 
@@ -18,7 +18,7 @@ import base64
 import html
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -34,16 +34,16 @@ from ggge_ai_2.belief.contract import (
     Sensed,
     UiBasis,
     UiSource,
-    ViewCell,
 )
 from ggge_ai_2.agent.map_reading import map_reading
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_survey import UnitData, stage_data
+from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.border import read_border
-from ggge_ai_2.mapparser.lattice import read_lattice
+from ggge_ai_2.mapparser.lattice import LatticeCell, read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.unitdetailparser.opencv_parser import OpenCvUnitDetailParser
 from ggge_ai_2.mapparser.region import read_region
@@ -113,8 +113,9 @@ def main() -> int:
     judgment = planner.judgment
     records = [record for record in replay.records if record.still.frame_seq > planner.start]
     views = planner.views
-    placement = StitchMapGeometry().placement(views)
-    if judgment is None or not placement:
+    joined = StitchMapGeometry().judge(views)
+    origins = {} if joined is None else joined.origins
+    if judgment is None or not origins:
         print(f"render_stage_map: the survey of {run_dir} has no map", file=sys.stderr)
         return 2
     width, height = judgment.columns.length, judgment.rows.length
@@ -130,7 +131,7 @@ def main() -> int:
             UnitData(details=planner.details),
         )
 
-    mosaic, pasted = paste(run_dir, records, placement, width, height)
+    mosaic, pasted = paste(run_dir, records, origins, width, height)
     drawn = mosaic.copy()
     draw_grid(drawn, width, height)
     for cell, unit_id in judgment.unit_cells.items():
@@ -147,19 +148,19 @@ def main() -> int:
     cv2.imwrite(str(run_dir / "stage_map.png"), drawn)
     cv2.imwrite(str(run_dir / "stage_map_plain.png"), mosaic)
     same = same_units(stored, replayed)
-    note = f"{width}x{height} from {len(placement)} of {len(views)} views, {len(pasted)} pasted"
+    note = f"{width}x{height} from {len(origins)} of {len(views)} views, {len(pasted)} pasted"
     (run_dir / "stage_map.html").write_text(
         page(run_dir, replay.stage, stored, note, same), encoding="utf-8"
     )
     print(f"stage map: {run_dir / 'stage_map.html'} ({note}, same as the store: {same})")
     if args.views:
-        for member in sorted(placement):
-            dx, dy = placement[member]
+        for member in sorted(origins):
+            dx, dy = origins[member]
             cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in map_of(records[member]).units)
             mark = views[member].tap_mark
             print(
                 records[member].still.frame_seq,
-                "shift",
+                "origin",
                 (dx, dy),
                 "tap",
                 None if mark is None else mark.tap,
@@ -207,21 +208,21 @@ def add_last_reading(run_dir: Path, rows: list[Row], records: list[Sensed]) -> N
 def paste(
     run_dir: Path,
     records: list[Sensed],
-    placement: dict[int, tuple[int, int]],
+    origins: Mapping[int, WorldCell],
     width: int,
     height: int,
 ) -> tuple[np.ndarray, list[int]]:
     mosaic = np.zeros((height * CELL, width * CELL, 3), np.uint8)
     filled = np.zeros((height, width), bool)
     pasted: list[int] = []
-    for member in sorted(placement, reverse=True):
+    for member in sorted(origins, reverse=True):
         record = records[member]
         image = read_frame(run_dir, record.still.frame_seq)
         found = None if image is None else frame_view(image)
         if found is None:
             continue
         view, to_lattice = found
-        dx, dy = placement[member]
+        dx, dy = origins[member]
         count = 0
         for cell, seen in map_of(record).cells.items():
             x, y = cell[0] + dx, cell[1] + dy
@@ -242,8 +243,8 @@ def paste(
     return mosaic, pasted
 
 
-def frame_view(image: np.ndarray) -> tuple[TopView, Callable[[ViewCell], ViewCell]] | None:
-    """Return the top view of the frame and the map from view cells to lattice cells, with the
+def frame_view(image: np.ndarray) -> tuple[TopView, Callable[[ScreenCell], LatticeCell]] | None:
+    """Return the top view of the frame and the map from screen cells to lattice cells, with the
     occlusion that the screen model gives, as the parser reads them."""
     judgment = MODEL.judge([found for detector in DETECTORS for found in detector.detect(image)])
     lattice = read_lattice(image)

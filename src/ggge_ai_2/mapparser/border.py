@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import Edge, ViewCell
+from ggge_ai_2.mapparser.contract import Edge
+from ggge_ai_2.mapparser.lattice import LatticeCell
 from ggge_ai_2.mapparser.topview import CELL, TopView
 
 EDGE_SPAN = (0.15, 0.85)
@@ -38,7 +39,7 @@ class Border:
         )
         return frozenset(edge for edge, bound in bounds if bound is not None)
 
-    def contains(self, cell: ViewCell) -> bool:
+    def contains(self, cell: LatticeCell) -> bool:
         column, row = cell
         return (
             (self.left is None or column >= self.left)

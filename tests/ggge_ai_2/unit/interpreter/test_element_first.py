@@ -4,10 +4,12 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pytest
 
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
     Screen,
+    SeenCameraView,
     SeenCell,
     SeenCellPlace,
     SeenEdge,
@@ -31,6 +33,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from tests.ggge_ai_2.dataset import cases, load_image
 from ggge_ai_2.mapparser.contract import (
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -82,7 +85,9 @@ OVERVIEW = ScreenJudgment(
     MapRequest(chevrons=True),
     frozenset(),
 )
-EMPTY_READING = MapReading({}, frozenset(), (), {}, {}, None, None)
+EMPTY_READING = MapReading(
+    {}, frozenset(), (), {}, {}, None, None, CameraView((0.0, 0.0), 18.0, 18.0, 8.0)
+)
 
 
 @dataclass
@@ -252,14 +257,18 @@ def test_converts_every_field_of_the_map_reading() -> None:
     enemy_mech = MechPanel(PanelIcon.YELLOW, None, 9000, None, None, None, None)
     enemy_pilot = PilotPanel(PanelIcon.GRAY, None, None, None, None, None, None)
     reading = MapReading(
-        cells={(0, 0): CellReading.OCCUPIED, (1, 0): CellReading.UNREADABLE},
+        cells={
+            ScreenCell((0, 0)): CellReading.OCCUPIED,
+            ScreenCell((1, 0)): CellReading.UNREADABLE,
+        },
         borders=frozenset({Edge.TOP}),
-        units=(UnitReading((0, 0), (1, 1), True, False, True, cropped=True),),
-        markers={(1, 0): frozenset({Marker.ENEMY_MOVE_RANGE})},
-        places={(0, 0): CellPlace((700, 400), corners)},
+        units=(UnitReading(ScreenCell((0, 0)), (1, 1), True, False, True, cropped=True),),
+        markers={ScreenCell((1, 0)): frozenset({Marker.ENEMY_MOVE_RANGE})},
+        places={ScreenCell((0, 0)): CellPlace((700, 400), corners)},
         panel=UnitPanel(mech, pilot),
         enemy_panel=UnitPanel(enemy_mech, enemy_pilot),
-        tap_mark=TapMarkReading((1, 0), (Terrain.ATMOSPHERIC, Terrain.SPACE)),
+        camera=CameraView((1.75, 4.61), 19.2, 17.3, 8.9),
+        tap_mark=TapMarkReading(ScreenCell((1, 0)), (Terrain.ATMOSPHERIC, Terrain.SPACE)),
     )
 
     situation = _interpreter(MockScreenModel(OVERVIEW), MockMapParser(reading)).interpret(
@@ -268,11 +277,11 @@ def test_converts_every_field_of_the_map_reading() -> None:
 
     assert situation is not None
     assert situation.map == SeenMap(
-        cells={(0, 0): SeenCell.OCCUPIED, (1, 0): SeenCell.UNREADABLE},
+        cells={ScreenCell((0, 0)): SeenCell.OCCUPIED, ScreenCell((1, 0)): SeenCell.UNREADABLE},
         borders=frozenset({SeenEdge.TOP}),
-        units=(SeenUnit((0, 0), (1, 1), True, False, True, True),),
-        markers={(1, 0): frozenset({SeenMarker.ENEMY_MOVE_RANGE})},
-        places={(0, 0): SeenCellPlace((700, 400), corners)},
+        units=(SeenUnit(ScreenCell((0, 0)), (1, 1), True, False, True, True),),
+        markers={ScreenCell((1, 0)): frozenset({SeenMarker.ENEMY_MOVE_RANGE})},
+        places={ScreenCell((0, 0)): SeenCellPlace((700, 400), corners)},
         panel=SeenUnitPanel(
             SeenMechPanel(SeenPanelIcon.RED, None, 20000, 20, -1500, None, "KILL"),
             SeenPilotPanel(SeenPanelIcon.BLUE, None, 0, 12, SeenPilotState.STRONG, 300, 1),
@@ -281,7 +290,8 @@ def test_converts_every_field_of_the_map_reading() -> None:
             SeenMechPanel(SeenPanelIcon.YELLOW, None, 9000, None, None, None, None),
             SeenPilotPanel(SeenPanelIcon.GRAY, None, None, None, None, None, None),
         ),
-        tap_mark=SeenTapMark((1, 0), (SeenTerrain.ATMOSPHERIC, SeenTerrain.SPACE)),
+        camera=SeenCameraView((1.75, 4.61), 19.2, 17.3, 8.9),
+        tap_mark=SeenTapMark(ScreenCell((1, 0)), (SeenTerrain.ATMOSPHERIC, SeenTerrain.SPACE)),
     )
 
 
@@ -291,7 +301,9 @@ def test_keeps_the_mask_of_each_name_on_the_panels() -> None:
         MechPanel(None, NameTemplate(mech_name), None, None, None, None, None),
         PilotPanel(None, NameTemplate(pilot_name), None, None, None, None, None),
     )
-    reading = MapReading({}, frozenset(), (), {}, {}, None, panel)
+    reading = MapReading(
+        {}, frozenset(), (), {}, {}, None, panel, CameraView((0.0, 0.0), 18.0, 18.0, 8.0)
+    )
 
     situation = _interpreter(MockScreenModel(OVERVIEW), MockMapParser(reading)).interpret(
         FRAME, frozenset()
