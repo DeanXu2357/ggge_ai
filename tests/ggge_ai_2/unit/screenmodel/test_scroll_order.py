@@ -27,6 +27,7 @@ NORMAL, HARD = Difficulty.NORMAL, Difficulty.HARD
         (Series.SEED_DESTINY, Place(Side.VISIBLE)),
         (Series.ZZ, Place(Side.COVERED)),
         (Series.VICTORY, Place(Side.RIGHT, 13)),
+        (Series.G_RECONGUISTA, Place(Side.RIGHT, 14)),
     ],
 )
 def test_places_a_series_by_the_order_of_the_list(target: Series, place: Place) -> None:
@@ -50,6 +51,10 @@ def test_places_a_stage_by_its_difficulty_and_number(target: Stage, place: Place
 def test_a_stage_of_the_other_difficulty_has_a_side_but_no_count() -> None:
     assert place_of_stage(Stage(HARD, 1), [Stage(NORMAL, 1)]) == Place(Side.RIGHT)
     assert place_of_stage(Stage(NORMAL, 9), [Stage(HARD, 2)]) == Place(Side.LEFT)
+
+
+def test_a_series_left_of_the_last_one_has_a_side_when_only_the_last_one_shows() -> None:
+    assert place_of_series(Series.UNICORN, [Series.G_RECONGUISTA]) == Place(Side.LEFT, 6)
 
 
 def test_no_visible_option_gives_no_place() -> None:

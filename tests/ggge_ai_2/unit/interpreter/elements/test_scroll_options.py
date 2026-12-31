@@ -9,7 +9,8 @@ from tests.ggge_ai_2.dataset import cases, load_image
 
 CASES = {case.id: case for case in cases()}
 FIRST_SERIES = "cap20261230-series_s00"
-LAST_SERIES = "cap20261230-series_s17"
+BEFORE_LAST_SERIES = "cap20261230-series_s17"
+LAST_SERIES = "run20261231-112946-3349530"
 STAGES = "cap20261230-tap_g1_N13"
 
 
@@ -26,7 +27,22 @@ def test_names_the_series_at_both_ends_of_the_list() -> None:
     last = {series for series, _ in series_cards(_image(LAST_SERIES))}
 
     assert first == {Series.GUNDAM, Series.ZETA, Series.SEED}
-    assert last == {Series.NARRATIVE, Series.F91, Series.VICTORY}
+    assert last == {Series.VICTORY, Series.G_RECONGUISTA}
+
+
+def test_the_new_last_series_is_only_on_its_own_card() -> None:
+    others = [
+        case.id for case in cases() if case.screen == "series_list" and case.id != LAST_SERIES
+    ]
+
+    assert BEFORE_LAST_SERIES in others
+    for case_id in others:
+        assert Series.G_RECONGUISTA not in dict(series_cards(_image(case_id))), case_id
+    assert {series for series, _ in series_cards(_image(BEFORE_LAST_SERIES))} == {
+        Series.NARRATIVE,
+        Series.F91,
+        Series.VICTORY,
+    }
 
 
 def test_a_covered_logo_is_no_option() -> None:
