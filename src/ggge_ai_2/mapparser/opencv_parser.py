@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from ggge_ai_2.mapparser.border import Border, read_border
+from ggge_ai_2.mapparser.camera import read_camera
 from ggge_ai_2.mapparser.contract import (
     CellPlace,
     CellReading,
@@ -61,6 +62,7 @@ class OpenCvMapParser:
             places={region.to_view(cell): _place(lattice, cell) for cell in region.lattice_cells},
             panel=read_panel(frame.image, SELECTED),
             enemy_panel=read_panel(frame.image, ENEMY),
+            camera=read_camera(lattice, region.origin),
             tap_mark=read_tap_mark(
                 frame.image,
                 lattice,

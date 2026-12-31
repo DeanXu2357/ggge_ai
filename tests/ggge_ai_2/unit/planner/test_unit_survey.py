@@ -7,6 +7,7 @@ import numpy as np
 from ggge_ai_2.belief.contract import (
     AbilityList,
     AbilitySection,
+    CameraView,
     CombinationInfo,
     CombinationSection,
     CombinationSeries,
@@ -18,8 +19,8 @@ from ggge_ai_2.belief.contract import (
     MechCondition,
     MechPanel,
     MechParameters,
-    ModifierEffects,
     ModifierEffectState,
+    ModifierEffects,
     NameTemplate,
     PanelIcon,
     Parameter,
@@ -144,7 +145,11 @@ def see(
     shown: UnitPanel | None = None,
     detail: UnitDetailReading | None = None,
 ) -> object:
-    reading = MapReading({}, frozenset(), (), {}, {}, shown, None) if shown else None
+    reading = (
+        MapReading({}, frozenset(), (), {}, {}, shown, None, CameraView((0.0, 0.0), (9.0, 4.0)))
+        if shown
+        else None
+    )
     window = still(at)
     survey.observe(Sensed(window, screen, map=reading, detail=detail))
     return survey.next_intent(screen, window.since, window.frame_seq)
@@ -198,7 +203,18 @@ def test_the_survey_waits_for_a_whole_panel_and_keeps_it() -> None:
     )
     survey.observe(
         Sensed(
-            still(4.0), MENU, map=MapReading({}, frozenset(), (), {}, {}, panel(icon=None), None)
+            still(4.0),
+            MENU,
+            map=MapReading(
+                {},
+                frozenset(),
+                (),
+                {},
+                {},
+                panel(icon=None),
+                None,
+                CameraView((0.0, 0.0), (9.0, 4.0)),
+            ),
         )
     )
 

@@ -8,6 +8,7 @@ from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
     Screen,
+    SeenCameraView,
     SeenCell,
     SeenCellPlace,
     SeenEdge,
@@ -31,6 +32,7 @@ from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from tests.ggge_ai_2.dataset import cases, load_image
 from ggge_ai_2.mapparser.contract import (
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -82,7 +84,9 @@ OVERVIEW = ScreenJudgment(
     MapRequest(chevrons=True),
     frozenset(),
 )
-EMPTY_READING = MapReading({}, frozenset(), (), {}, {}, None, None)
+EMPTY_READING = MapReading(
+    {}, frozenset(), (), {}, {}, None, None, CameraView((0.0, 0.0), (9.0, 4.0))
+)
 
 
 @dataclass
@@ -259,6 +263,7 @@ def test_converts_every_field_of_the_map_reading() -> None:
         places={(0, 0): CellPlace((700, 400), corners)},
         panel=UnitPanel(mech, pilot),
         enemy_panel=UnitPanel(enemy_mech, enemy_pilot),
+        camera=CameraView((1.75, 4.61), (9.6, 4.7)),
         tap_mark=TapMarkReading((1, 0), (Terrain.ATMOSPHERIC, Terrain.SPACE)),
     )
 
@@ -281,6 +286,7 @@ def test_converts_every_field_of_the_map_reading() -> None:
             SeenMechPanel(SeenPanelIcon.YELLOW, None, 9000, None, None, None, None),
             SeenPilotPanel(SeenPanelIcon.GRAY, None, None, None, None, None, None),
         ),
+        camera=SeenCameraView((1.75, 4.61), (9.6, 4.7)),
         tap_mark=SeenTapMark((1, 0), (SeenTerrain.ATMOSPHERIC, SeenTerrain.SPACE)),
     )
 
@@ -291,7 +297,9 @@ def test_keeps_the_mask_of_each_name_on_the_panels() -> None:
         MechPanel(None, NameTemplate(mech_name), None, None, None, None, None),
         PilotPanel(None, NameTemplate(pilot_name), None, None, None, None, None),
     )
-    reading = MapReading({}, frozenset(), (), {}, {}, None, panel)
+    reading = MapReading(
+        {}, frozenset(), (), {}, {}, None, panel, CameraView((0.0, 0.0), (9.0, 4.0))
+    )
 
     situation = _interpreter(MockScreenModel(OVERVIEW), MockMapParser(reading)).interpret(
         FRAME, frozenset()

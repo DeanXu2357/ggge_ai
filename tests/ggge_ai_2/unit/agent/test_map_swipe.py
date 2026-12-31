@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ggge_ai_2.belief.contract import CellPlace, CellReading, MapReading
+from ggge_ai_2.belief.contract import CameraView, CellPlace, CellReading, MapReading
 from ggge_ai_2.agent.map_swipe import (
     CELL_PIXELS,
     MIN_SWIPE_PIXELS,
@@ -34,7 +34,9 @@ def reading_with(
     for index, (cx, cy) in enumerate(occupied):
         cells[(index, 1)] = CellReading.OCCUPIED
         places[(index, 1)] = cell_place(cx, cy)
-    return MapReading(cells, frozenset(), (), {}, places, None, None, None)
+    return MapReading(
+        cells, frozenset(), (), {}, places, None, None, CameraView((0.0, 0.0), (9.0, 4.0))
+    )
 
 
 def test_upward_swipe_starts_lower_to_fit_full_drag() -> None:

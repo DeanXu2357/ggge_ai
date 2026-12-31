@@ -6,7 +6,14 @@ from dataclasses import dataclass
 
 import pytest
 
-from ggge_ai_2.belief.contract import Belief, MapReading, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import (
+    Belief,
+    CameraView,
+    MapReading,
+    Sensed,
+    UiBasis,
+    UiSource,
+)
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.trace_json import decode_record, decode_ui
@@ -36,7 +43,10 @@ def belief() -> Belief:
     )
 
 
-RECORD = Sensed(StillWindow(1.0, 2.0, 7), map=MapReading({}, frozenset(), (), {}, {}, None, None))
+RECORD = Sensed(
+    StillWindow(1.0, 2.0, 7),
+    map=MapReading({}, frozenset(), (), {}, {}, None, None, CameraView((1.75, 4.61), (9.6, 4.7))),
+)
 
 
 def test_the_trace_logs_the_input_and_the_output_of_next(caplog: pytest.LogCaptureFixture):

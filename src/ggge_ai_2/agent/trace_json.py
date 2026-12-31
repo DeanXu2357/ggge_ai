@@ -14,6 +14,7 @@ import numpy as np
 from ggge_ai_2.actuator.contract import Key, Swipe, Tap
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -68,6 +69,10 @@ def encode_record(record: Sensed) -> Json:
         ],
         "panel": _encode_panel(reading.panel),
         "enemy_panel": _encode_panel(reading.enemy_panel),
+        "camera": {
+            "centre": list(reading.camera.centre),
+            "extent": list(reading.camera.extent),
+        },
         "tap_mark": None
         if reading.tap_mark is None
         else {
@@ -82,7 +87,7 @@ def encode_record(record: Sensed) -> Json:
 
 
 def decode_record(data: Json) -> Sensed:
-    tap_mark = data["tap_mark"]
+    tap_mark, camera = data["tap_mark"], data["camera"]
     reading = MapReading(
         cells={(x, y): CellReading(value) for x, y, value in data["cells"]},
         borders=frozenset(Edge(edge) for edge in data["borders"]),
@@ -103,6 +108,7 @@ def decode_record(data: Json) -> Sensed:
         places={(x, y): _decode_place(center, corners) for x, y, center, corners in data["places"]},
         panel=_decode_panel(data["panel"]),
         enemy_panel=_decode_panel(data["enemy_panel"]),
+        camera=CameraView(_point(camera["centre"]), _point(camera["extent"])),
         tap_mark=None
         if tap_mark is None
         else TapMarkReading(
@@ -264,3 +270,8 @@ def _decode_name(data: Json | None) -> NameTemplate | None:
     shape: list[int] = data["shape"]
     mask: np.ndarray = np.frombuffer(raw, dtype=np.dtype(data["dtype"]))
     return NameTemplate(mask.reshape(shape).copy())
+
+
+def _point(values: list[float]) -> tuple[float, float]:
+    x, y = values
+    return x, y

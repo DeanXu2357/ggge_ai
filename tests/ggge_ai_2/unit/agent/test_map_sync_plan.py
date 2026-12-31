@@ -14,6 +14,7 @@ from ggge_ai_2.agent.map_swipe import CELL_PIXELS, SWIPE_CENTRE
 from ggge_ai_2.agent.map_sync_plan import WAIT, MapSyncPlan
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -105,7 +106,9 @@ def board(
         if with_places
         else {}
     )
-    return MapReading(cells, borders, units, {}, places, None, enemy_panel)
+    return MapReading(
+        cells, borders, units, {}, places, None, enemy_panel, CameraView((0.0, 0.0), (9.0, 4.0))
+    )
 
 
 def sync_plan() -> MapSyncPlan:
@@ -238,6 +241,7 @@ def test_a_camera_move_without_a_safe_swipe_logs_and_sends_nothing(
         {(0, 0): CellPlace(SWIPE_CENTRE, corners)},
         None,
         None,
+        CameraView((0.5, 0.5), (9.0, 4.0)),
     )
     belief = given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=unit_only),))
 

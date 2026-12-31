@@ -11,6 +11,7 @@ import pytest
 
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -148,6 +149,7 @@ def reading(target: MapCell, at: Move, hidden: Sequence[tuple[int, int]]) -> Map
         {cell: place(cell) for cell in cells},
         None,
         None,
+        CameraView(((1170 - 400) / 125, (540 - 100) / 125), (1170 / 125, 540 / 125)),
     )
 
 

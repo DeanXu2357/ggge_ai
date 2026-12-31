@@ -127,6 +127,18 @@ class CellPlace:
     corners: tuple[ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint]
 
 
+# What the camera shows in one frame, in cells. The distances are to the edges of the screen, not
+# to the borders of the map.
+@dataclass(frozen=True)
+class CameraView:
+    # The middle of the screen in view cells. The cell (x, y) is from x to x + 1 and from y to
+    # y + 1.
+    centre: tuple[float, float]
+    # The longest distance from the centre to a screen edge, on x and on y. The camera tilts
+    # down, so the frame shows fewer cells than this at its bottom.
+    extent: tuple[float, float]
+
+
 @dataclass(frozen=True)
 class MapReading:
     cells: Mapping[ViewCell, CellReading]
@@ -136,6 +148,7 @@ class MapReading:
     places: Mapping[ViewCell, CellPlace]
     panel: UnitPanel | None
     enemy_panel: UnitPanel | None
+    camera: CameraView
     tap_mark: TapMarkReading | None = None
     # The squares of the grid that the frame shows whole, also beyond a border of the map.
     # 'covered_cells' are under the HUD or the text line of this frame. What they hold is not

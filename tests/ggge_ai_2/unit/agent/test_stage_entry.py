@@ -14,6 +14,7 @@ import pytest
 from ggge_ai_2.belief import contract as read
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellReading,
     MapReading,
     MechPanel,
@@ -26,7 +27,7 @@ from ggge_ai_2.belief.contract import (
     UnitPanel,
     UnitReading,
 )
-from ggge_ai_2.agent.camera_room import ScreenCameraRoom
+from ggge_ai_2.agent.camera_room import camera_room
 from ggge_ai_2.agent.generic_plans import AutoOffPlan, TapToContinuePlan
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.stage_plan_controller import (
@@ -63,6 +64,7 @@ REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "st
 BATTLE_SIM = ChartUiSim(load_chart(REAL_STAGES))
 SEARCH = BfsUiSearch(BATTLE_SIM)
 SCREEN = (2340, 1080)
+CAMERA = CameraView((0.0, 0.0), (9.0, 4.0))
 GOAL = UiScreen.DROP_REWARD_RESULT
 PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
@@ -120,7 +122,7 @@ def still(at: float) -> StillWindow:
 
 
 def readings(*times: float) -> tuple[Sensed, ...]:
-    empty = MapReading({}, frozenset(), (), {}, {}, None, None)
+    empty = MapReading({}, frozenset(), (), {}, {}, None, None, CAMERA)
     return tuple(Sensed(still(at), map=empty) for at in times)
 
 
@@ -207,9 +209,7 @@ def controller(setup: StageSurvey) -> StagePlanController:
 
 
 def stage_plan(entry: StageEntry, setup: StageSurvey, surveying: bool = False) -> StagePlan:
-    sync = MapSyncPlanner(
-        STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng, ScreenCameraRoom(SCREEN)
-    )
+    sync = MapSyncPlanner(STAGE, 0, setup.geometry, BATTLE_SIM, SEARCH, setup.rng, camera_room)
     reader = setup.text_reader
     ahead = isinstance(reader, BackgroundTextReader)
     texts = SurveyTexts(reader, setup.run_dir, Path("crops")) if ahead else None
@@ -265,6 +265,7 @@ LOCKED = MapReading(
         MechPanel(None, None, 5000, 120, None, None, None),
         PilotPanel(None, None, 30, 40, None, None, None),
     ),
+    CAMERA,
 )
 
 
@@ -431,14 +432,14 @@ def test_a_run_that_checked_auto_by_hand_starts_the_survey_on_the_overview():
     assert plan.survey.planner.start == 3
 
 
-def test_the_survey_counts_the_camera_room_on_the_screen_of_the_controller():
+def test_the_survey_counts_the_camera_room_from_the_map_reading():
     setup = replace(survey(MockStageStore()), auto_checked=True)
 
     plan = controller(setup).think(given(on(OVERVIEW, at=3.0), readings(1.0, 2.0, 3.0)), [])
 
     assert plan is not None and plan.survey is not None
     assert isinstance(plan.survey.planner, MapSyncPlanner)
-    assert plan.survey.planner.camera_room == ScreenCameraRoom(SCREEN)
+    assert plan.survey.planner.camera_room == camera_room
 
 
 def test_the_survey_uses_the_map_sync_of_the_setup():

@@ -10,6 +10,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenUnitPanel,
 )
 from ggge_ai_2.belief.contract import (
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -51,6 +52,7 @@ def map_reading(seen: SeenMap) -> MapReading:
         },
         panel=_panel(seen.panel),
         enemy_panel=_panel(seen.enemy_panel),
+        camera=CameraView(seen.camera.centre, seen.camera.extent),
         tap_mark=_tap_mark(seen.tap_mark),
         covered_cells=seen.covered_cells,
         max_covered_cells=seen.max_covered_cells,

@@ -10,6 +10,7 @@ import pytest
 
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellPlace,
     CellReading,
     Edge,
@@ -197,6 +198,10 @@ def reading(
         {cell: place(cell) for cell in cells},
         None,
         PANEL if locked else None,
+        CameraView(
+            ((1170 - left) / 125 - origin[0], (540 - top) / 125 - origin[1]),
+            (1170 / 125, 540 / 125),
+        ),
         mark,
     )
 

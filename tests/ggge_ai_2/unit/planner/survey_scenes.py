@@ -9,6 +9,7 @@ import numpy as np
 
 from ggge_ai_2.belief.contract import (
     Belief,
+    CameraView,
     CellReading,
     Edge,
     MapReading,
@@ -104,7 +105,9 @@ def board(
         cells[item.pos] = CellReading.OCCUPIED
     for cell in unreadable:
         cells[cell] = CellReading.UNREADABLE
-    return MapReading(cells, borders, units, {}, {}, ally_panel, enemy_panel)
+    return MapReading(
+        cells, borders, units, {}, {}, ally_panel, enemy_panel, CameraView((0.0, 0.0), (9.0, 4.0))
+    )
 
 
 def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> MapReading:

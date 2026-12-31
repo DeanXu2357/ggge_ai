@@ -23,6 +23,7 @@ def test_a_map_reading_comes_back_whole_from_the_map_of_the_interpreter() -> Non
             parsed.MechPanel(parsed.PanelIcon.RED, None, 9000, 30, -1500, None, "KILL"),
             parsed.PilotPanel(parsed.PanelIcon.RED, None, 0, 10, parsed.PilotState.NORMAL, 300, None),
         ),
+        camera=parsed.CameraView((1.75, 4.61), (9.6, 4.7)),
         tap_mark=parsed.TapMarkReading((1, 0), (parsed.Terrain.GROUND, parsed.Terrain.UNDERWATER)),
         covered_cells=frozenset({(-1, 0), (2, 0)}),
         max_covered_cells=frozenset({(-1, 0), (0, 0), (2, 0)}),
@@ -43,6 +44,7 @@ def test_a_map_reading_comes_back_whole_from_the_map_of_the_interpreter() -> Non
             belief.MechPanel(belief.PanelIcon.RED, None, 9000, 30, -1500, None, "KILL"),
             belief.PilotPanel(belief.PanelIcon.RED, None, 0, 10, belief.PilotState.NORMAL, 300, None),
         ),
+        camera=belief.CameraView((1.75, 4.61), (9.6, 4.7)),
         tap_mark=belief.TapMarkReading((1, 0), (belief.Terrain.GROUND, belief.Terrain.UNDERWATER)),
         covered_cells=frozenset({(-1, 0), (2, 0)}),
         max_covered_cells=frozenset({(-1, 0), (0, 0), (2, 0)}),
@@ -58,7 +60,10 @@ def test_the_masks_of_the_names_come_back_unchanged() -> None:
         parsed.PilotPanel(None, parsed.NameTemplate(pilot_name), None, None, None, None, None),
     )
 
-    back = map_reading(seen_map(parsed.MapReading({}, frozenset(), (), {}, {}, panel, None))).panel
+    camera = parsed.CameraView((0.0, 0.0), (9.0, 4.0))
+    reading = parsed.MapReading({}, frozenset(), (), {}, {}, panel, None, camera)
+
+    back = map_reading(seen_map(reading)).panel
 
     assert back is not None and back.mech.name is not None and back.pilot.name is not None
     assert back.mech.name.mask is mech_name
