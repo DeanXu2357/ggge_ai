@@ -17,20 +17,30 @@ TERRAIN_TEMPLATES = (
     Path(__file__).resolve().parents[3] / "assets" / "templates" / "mapparser" / "terrain"
 )
 
-# The fill of the tapped cell is a translucent overlay: inside = share * FILL_COLOR +
-# (1 - share) * outside. Each side of the cell compares a strip inside with a strip outside,
-# in top view pixels from the side. FILL_COLOR is fitted to the ruled frames map20261112-5
-# to -34 and the frames of run 20261116-134032; a fitted channel can be above 255.
-FILL_COLOR = np.array([285.0, 211.0, 23.0])
-FILL_STRIP = (10, 20)
-FILL_SIDES_MIN = 3
-FILL_VISIBLE = 0.8
-# A strong fill counts alone. A weak fill counts only with the triangle above the cell: on
-# grass, a gray cell inside a red move range fits the overlay as well as a faint fill.
-FILL_SHARE_MIN = 0.18
-FILL_RESIDUAL_MAX = 0.6
-STRONG_SHARE_MIN = 0.3
-STRONG_RESIDUAL_MAX = 0.35
+# The fill of the tapped cell is a translucent overlay, so the map behind it changes its
+# brightness much more than its color. The check compares the pixels in the (a, b) plane of
+# Lab, with the median of the cell itself as the reference color.
+FILL_COLOR_REACH = 12.0
+# The angle and the length of the fill color in the (a, b) plane. The red cells of a move range
+# are as even and as square as the mark, so the shape alone does not find it.
+FILL_HUE = (205.0, 275.0)
+FILL_CHROMA_MIN = 15.0
+# In top view pixels: the grid line at the side of a cell, the ring around the cell, and the
+# strips along both sides of an edge.
+FILL_LINE = 3
+FILL_RING = 24
+FILL_STRIP = 12
+# A strip leaves out the corners of the cell.
+FILL_CORNER = 12
+FILL_SHARE_MIN = 0.55
+FILL_RING_MAX = 0.45
+# The mean share of the length of the sides where the color stops at the side. Just after the
+# tap, the mark flashes and its color glows past the sides. Then the triangle must confirm it.
+FILL_SIDES_MIN = 0.5
+FILL_SIDES_WITH_TRIANGLE = 0.15
+# The HUD can cover a part of the cell. These are the smallest visible shares that count.
+FILL_CELL_VISIBLE = 0.35
+FILL_STRIP_VISIBLE = 0.4
 
 # The terrain box and its triangle are screen UI. All positions are in frame pixels from the
 # tip of the triangle, at the zoom of 'REFERENCE_EDGE'. The values come from the ruled frames
@@ -169,16 +179,14 @@ def read_tap_mark(
     when 'box_hidden' holds for the box of the marked cell.
     """
     edges = _edges(image)
+    colors = _colors(view.image)
     marked: list[tuple[ViewCell, np.ndarray | None]] = []
     for cell in sorted(region.lattice_cells & empty):
-        fill = _fill(view, cell)
-        if fill is None:
-            continue
-        share, residual = fill
-        if share < FILL_SHARE_MIN or residual > FILL_RESIDUAL_MAX:
+        sides = _filled_sides(view, colors, cell)
+        if sides is None or sides < FILL_SIDES_WITH_TRIANGLE:
             continue
         tip = _tip(edges, lattice, cell)
-        if tip is not None or (share >= STRONG_SHARE_MIN and residual <= STRONG_RESIDUAL_MAX):
+        if tip is not None or sides >= FILL_SIDES_MIN:
             marked.append((cell, tip))
     if len(marked) != 1:
         return None
@@ -256,48 +264,73 @@ def find_tip(image: np.ndarray, lattice: Lattice, region: Region) -> np.ndarray 
     return tips[0] if len(tips) == 1 else None
 
 
-def _fill(view: TopView, cell: ViewCell) -> tuple[float, float] | None:
-    """Return the overlay share of the fill and the residual of the fit over the rise, or
-    None when fewer than FILL_SIDES_MIN sides show."""
+def _colors(image: np.ndarray) -> np.ndarray:
+    """Return the (a, b) plane of Lab, with a gray pixel at (0, 0)."""
+    lab = cv2.cvtColor(cv2.GaussianBlur(image, (3, 3), 0), cv2.COLOR_BGR2Lab)
+    return lab[..., 1:].astype(np.float32) - 128.0
+
+
+def _filled_sides(view: TopView, colors: np.ndarray, cell: ViewCell) -> float | None:
+    """Return the mean share of the sides where the fill stops, or None when the color of the
+    mark does not fill the cell or also fills the ring around it."""
     left, top = view.origin(cell)
-    height, width = view.visible.shape
-    near, far = FILL_STRIP
-    along_x = slice(left + far, left + CELL - far)
-    along_y = slice(top + far, top + CELL - far)
-    spans = (
-        ((slice(top + near, top + far), along_x), (slice(top - far, top - near), along_x)),
-        (
-            (slice(top + CELL - far, top + CELL - near), along_x),
-            (slice(top + CELL + near, top + CELL + far), along_x),
-        ),
-        ((along_y, slice(left + near, left + far)), (along_y, slice(left - far, left - near))),
-        (
-            (along_y, slice(left + CELL - far, left + CELL - near)),
-            (along_y, slice(left + CELL + near, left + CELL + far)),
-        ),
+    window = (
+        slice(top - FILL_RING, top + CELL + FILL_RING),
+        slice(left - FILL_RING, left + CELL + FILL_RING),
     )
-    rises: list[np.ndarray] = []
-    toward: list[np.ndarray] = []
-    for inner, outer in spans:
-        if min(span.start for span in (*inner, *outer)) < 0:
-            continue
-        if max(inner[0].stop, outer[0].stop) > height or max(inner[1].stop, outer[1].stop) > width:
-            continue
-        shown_in, shown_out = view.visible[inner], view.visible[outer]
-        if shown_in.mean() < FILL_VISIBLE or shown_out.mean() < FILL_VISIBLE:
-            continue
-        inside = view.image[inner][shown_in].astype(np.float32).mean(axis=0)
-        outside = view.image[outer][shown_out].astype(np.float32).mean(axis=0)
-        rises.append(inside - outside)
-        toward.append(FILL_COLOR - outside)
-    if len(rises) < FILL_SIDES_MIN:
+    visible, color = view.visible[window], colors[window]
+    inside, ring = _cell_masks()
+    shown = visible & inside
+    if shown.sum() < FILL_CELL_VISIBLE * inside.sum():
         return None
-    rise: np.ndarray = np.array(rises)
-    base: np.ndarray = np.array(toward)
-    share = float((rise * base).sum()) / max(float((base * base).sum()), 1e-6)
-    left_over = float(np.sqrt(((rise - share * base) ** 2).sum()))
-    residual = left_over / max(float(np.sqrt((rise * rise).sum())), 1e-6)
-    return share, residual
+    a, b = (float(value) for value in np.median(color[shown], axis=0))
+    hue = math.degrees(math.atan2(b, a)) % 360
+    if not FILL_HUE[0] <= hue <= FILL_HUE[1] or math.hypot(a, b) < FILL_CHROMA_MIN:
+        return None
+    filled = visible & (np.hypot(color[..., 0] - a, color[..., 1] - b) <= FILL_COLOR_REACH)
+    if filled[shown].mean() < FILL_SHARE_MIN:
+        return None
+    around = visible & ring
+    if around.any() and filled[around].mean() > FILL_RING_MAX:
+        return None
+    sides = [
+        share
+        for turn in range(4)
+        if (share := _top_side(np.rot90(filled, turn), np.rot90(visible, turn))) is not None
+    ]
+    return float(np.mean(sides)) if sides else None
+
+
+@functools.cache
+def _cell_masks() -> tuple[np.ndarray, np.ndarray]:
+    """Return the masks of the cell and of the ring around it, both without the grid line."""
+    size = CELL + 2 * FILL_RING
+    inside = np.zeros((size, size), bool)
+    inside[
+        FILL_RING + FILL_LINE : -FILL_RING - FILL_LINE,
+        FILL_RING + FILL_LINE : -FILL_RING - FILL_LINE,
+    ] = True
+    ring = np.ones((size, size), bool)
+    ring[
+        FILL_RING - FILL_LINE : FILL_LINE - FILL_RING, FILL_RING - FILL_LINE : FILL_LINE - FILL_RING
+    ] = False
+    return inside, ring
+
+
+def _top_side(filled: np.ndarray, visible: np.ndarray) -> float | None:
+    """Return the share of the top side of the cell with the fill below it and not above it, or
+    None when the side does not show."""
+    along = slice(FILL_RING + FILL_CORNER, FILL_RING + CELL - FILL_CORNER)
+    inner = (slice(FILL_RING + FILL_LINE, FILL_RING + FILL_LINE + FILL_STRIP), along)
+    outer = (slice(FILL_RING - FILL_LINE - FILL_STRIP, FILL_RING - FILL_LINE), along)
+    if min(visible[inner].mean(), visible[outer].mean()) < FILL_STRIP_VISIBLE:
+        return None
+    # A column of a strip counts as filled when most of its visible pixels are filled.
+    below, above = (
+        filled[strip].sum(axis=0) > visible[strip].sum(axis=0) / 2 for strip in (inner, outer)
+    )
+    shown = visible[inner].any(axis=0) & visible[outer].any(axis=0)
+    return float((below & ~above)[shown].mean()) if shown.any() else None
 
 
 def _tip(edges: _Edges, lattice: Lattice, cell: ViewCell) -> np.ndarray | None:

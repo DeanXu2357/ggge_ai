@@ -122,7 +122,11 @@ MARKED_IN_PANEL_AREA = (656, 176)
 
 
 def _overview(seq: int | str) -> Frame:
-    image = cv2.imread(str(FIXTURES / f"terrain_box_{seq}.jpg"))
+    return _decoded(f"terrain_box_{seq}")
+
+
+def _decoded(name: str) -> Frame:
+    image = cv2.imread(str(FIXTURES / f"{name}.jpg"))
     assert image is not None
     return Frame(image, 0.0, 0)
 
@@ -159,6 +163,32 @@ def test_a_mark_in_the_area_of_the_enemy_panel_gives_no_tap_mark() -> None:
 
     assert reading is not None
     assert MARKED_IN_PANEL_AREA not in {place.center for place in reading.places.values()}
+    assert reading.tap_mark is None
+
+
+# 'under_text' has the text '敵軍全滅' over the lower part of the cell, and the frame edge cuts
+# off the triangle. 'between_units' has the sprites of two units over the cell. 'flash' is the
+# frame just after the tap, where the fill glows past the sides of the cell.
+@pytest.mark.parametrize(
+    ("name", "cell"), [("under_text", (9, 0)), ("between_units", (3, 4)), ("flash", (8, 2))]
+)
+def test_reads_a_mark_with_an_impure_fill(name: str, cell: ViewCell) -> None:
+    reading = PARSER.parse(_decoded(f"tap_mark_{name}"), MapScope(OVERVIEW_HUD, False))
+
+    assert reading is not None and reading.tap_mark is not None
+    assert reading.tap_mark.cell == cell
+
+
+def test_a_flash_without_the_triangle_gives_no_tap_mark() -> None:
+    frame = _decoded("tap_mark_flash")
+    lattice = read_lattice(frame.image)
+    assert lattice is not None
+    x, y = (int(value) for value in lattice.project(15.5, 3))
+    frame.image[y - 50 : y - 25, x - 60 : x + 60] = 60
+
+    reading = PARSER.parse(frame, MapScope(OVERVIEW_HUD, False))
+
+    assert reading is not None
     assert reading.tap_mark is None
 
 
