@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from ggge_ai_2.belief.contract import (
+    CameraView,
     CellReading,
     Edge,
     MapReading,
@@ -15,7 +17,14 @@ from ggge_ai_2.belief.contract import (
     ViewCell,
 )
 from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment
-from ggge_ai_2.planner.map_moves import Move, in_view_range, move_to_place, view_centre
+from ggge_ai_2.planner.map_moves import (
+    MapPoint,
+    Move,
+    camera_place,
+    in_view_range,
+    move_to_place,
+    view_centre,
+)
 
 log = logging.getLogger(__name__)
 
@@ -45,10 +54,12 @@ class TerrainSurvey:
     # Why the survey did not read a cell or a unit.
     unread: dict[MapCell, str] = field(default_factory=lambda: dict[MapCell, str](), init=False)
     _tries: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
-    # The place of the view of the last failed try of a cell.
-    _tried_at: dict[MapCell, Move] = field(
-        default_factory=lambda: dict[MapCell, Move](), init=False
+    # The camera place of the last failed try of a cell.
+    _tried_at: dict[MapCell, MapPoint] = field(
+        default_factory=lambda: dict[MapCell, MapPoint](), init=False
     )
+    # The camera place where the last move to a border began.
+    _border_move_from: MapPoint | None = field(default=None, init=False)
     _approaches: Counter[MapCell] = field(default_factory=lambda: Counter[MapCell](), init=False)
 
     def empty_cells(self) -> set[MapCell]:
@@ -66,13 +77,13 @@ class TerrainSurvey:
         self.boxes[cell] = terrains
         self.unread.pop(cell, None)
 
-    def fail(self, cell: MapCell, reason: str, shift: Move | None, frame_seq: int) -> None:
-        """Count a failed try of an empty cell with the view at 'shift'."""
+    def fail(self, cell: MapCell, reason: str, camera: MapPoint | None, frame_seq: int) -> None:
+        """Count a failed try of an empty cell that was tapped at the camera place 'camera'."""
         if cell not in self.empty_cells():
             return
         self._tries[cell] += 1
-        if shift is not None:
-            self._tried_at[cell] = shift
+        if camera is not None:
+            self._tried_at[cell] = camera
         log.warning(
             "terrain tap failed",
             extra={
@@ -129,40 +140,112 @@ class TerrainSurvey:
             and not self._approaches[target]
         )
 
+    def borders(self, cell: MapCell) -> frozenset[Edge]:
+        """Return the map borders that the box of 'cell' crosses.
+
+        The box stands above its cell, and a box with more than one icon is wider than the cell.
+        No map cell beyond the border can show that this part of the box is in the frame, so the
+        camera must be at the border (user ruling, 2026-12-31).
+        """
+        columns, rows = self.judgment.columns, self.judgment.rows
+        crossed = {
+            Edge.TOP: rows.start_closed and cell[1] == 0,
+            Edge.LEFT: columns.start_closed and cell[0] == 0,
+            Edge.RIGHT: columns.end_closed and cell[0] == columns.length - 1,
+        }
+        return frozenset(edge for edge, crosses in crossed.items() if crosses)
+
+    def move_to_borders(
+        self, target: MapCell, camera: CameraView, room: Mapping[Edge, int]
+    ) -> Move | None:
+        """Return the camera move to the borders that the box of 'target' crosses, or None when
+        the camera is at each of them.
+
+        The camera stops at a border, so the move asks for one cell more than the room. A swipe
+        that moves the camera a little less than asked still gets there.
+        """
+        borders = self.borders(target)
+        if all(room.get(edge) == 0 for edge in borders):
+            return None
+        reach_x, reach_y = math.floor(camera.extent[0]), math.floor(camera.extent[1])
+        # The camera stops with a border on the middle line of the screen, and a border that does
+        # not show yet is past the edge of the screen.
+        reach = {Edge.TOP: reach_y, Edge.LEFT: reach_x, Edge.RIGHT: reach_x}
+        cells = {
+            edge: 0 if room.get(edge) == 0 else room[edge] + 1 if edge in room else reach[edge]
+            for edge in borders
+        }
+        return cells.get(Edge.RIGHT, 0) - cells.get(Edge.LEFT, 0), -cells.get(Edge.TOP, 0)
+
+    def border_move_stuck(self, camera: MapPoint) -> bool:
+        """Return True when the camera is where the last move to a border began."""
+        before, self._border_move_from = self._border_move_from, camera
+        return before is not None and _same_place(before, camera)
+
     def move_to_box_place(
         self, latest: MapReading, shift: Move, target: MapCell, room: Mapping[Edge, int]
     ) -> Move | None:
         """Return the camera move that puts 'target' on the nearest other view cell where this
         frame can show its box, or None when no view cell can. The move does not go back to a
-        camera place where a tap on the target failed, and does not go toward a border farther
-        than its 'room'."""
-        return move_to_place(
-            latest,
-            shift,
-            target,
-            room,
-            lambda cell, after: (
-                self._tried_at.get(target) != after and self._box_fits(latest, cell, after)
-            ),
-        )
+        camera place where a tap on the target failed, does not go toward a border farther
+        than its 'room', and does not leave a border that the box crosses. Along a border, the
+        move goes to where the most boxes show, so that the camera does not go cell by cell."""
+        borders = self.borders(target)
+        beside = [cell for cell in self.empty_cells() if borders and self.borders(cell) == borders]
+
+        def fits(cell: ViewCell, after: Move) -> bool:
+            x, y = after[0] - shift[0], after[1] - shift[1]
+            leaves = (
+                (Edge.TOP in borders and y > 0)
+                or (Edge.LEFT in borders and x > 0)
+                or (Edge.RIGHT in borders and x < 0)
+            )
+            return (
+                not leaves
+                and not self._failed_at(camera_place(latest, after), target)
+                and self._box_fits(latest, cell, after)
+            )
+
+        def boxes(after: Move) -> int:
+            places = ((cell[0] - after[0], cell[1] - after[1]) for cell in beside)
+            return sum(
+                place in latest.cells and self._box_fits(latest, place, after) for place in places
+            )
+
+        return move_to_place(latest, shift, target, room, fits, boxes)
 
     def approached(self, target: MapCell) -> None:
         self._approaches[target] += 1
 
-    def tappable(self, latest: MapReading, shift: Move) -> ViewCell | None:
-        """Return the first cell, row by row, that a tap can read in this view."""
+    def tappable(
+        self, latest: MapReading, shift: Move, room: Mapping[Edge, int]
+    ) -> ViewCell | None:
+        """Return the first cell, row by row, that a tap can read in this view. A cell with a
+        failed try comes after the others."""
         targets = self.empty_cells()
-        cells: list[ViewCell] = []
+        cells: list[tuple[int, int, int]] = []
         for cell, seen in latest.cells.items():
             target = (cell[0] + shift[0], cell[1] + shift[1])
             if (
                 seen is CellReading.EMPTY
                 and target in targets
-                and self._tried_at.get(target) != shift
+                and all(room.get(edge) == 0 for edge in self.borders(target))
+                and not self._failed_at(camera_place(latest, shift), target)
                 and self._box_fits(latest, cell, shift)
             ):
-                cells.append(cell)
-        return min(cells, key=lambda cell: (cell[1], cell[0]), default=None)
+                cells.append((self._tries[target], cell[1], cell[0]))
+        if not cells:
+            return None
+        _, y, x = min(cells)
+        return x, y
+
+    def _failed_at(self, camera: MapPoint, target: MapCell) -> bool:
+        """Return True when a tap on 'target' failed at the camera place 'camera' and a new tap
+        there is no use."""
+        tried = self._tried_at.get(target)
+        # The box of a cell at a border shows only with the camera at that border. A corner cell
+        # has no other camera place, so a new tap at the same place is the only new try.
+        return tried is not None and not self.borders(target) and _same_place(tried, camera)
 
     def _box_fits(self, latest: MapReading, cell: ViewCell, shift: Move) -> bool:
         if cell not in latest.places:
@@ -177,3 +260,8 @@ class TerrainSurvey:
             if near in latest.covered_cells or (in_map and near not in latest.cells):
                 return False
         return True
+
+
+def _same_place(one: MapPoint, other: MapPoint) -> bool:
+    """Return True when two camera places are less than half a cell apart."""
+    return math.dist(one, other) < 0.5

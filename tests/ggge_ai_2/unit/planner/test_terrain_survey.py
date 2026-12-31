@@ -71,6 +71,10 @@ PANEL = UnitPanel(
 )
 
 
+# The camera is at each border that a terrain box needs.
+AT_BORDERS = {Edge.TOP: 0, Edge.LEFT: 0, Edge.RIGHT: 0}
+
+
 def judgment() -> MapJudgment:
     units = {ENEMY: 0, ALLY: 1}
     return MapJudgment(
@@ -251,7 +255,7 @@ def test_a_survey_without_a_missing_terrain_is_done() -> None:
 
 
 def test_the_cells_are_tapped_row_by_row() -> None:
-    plan = survey({(3, 0), (2, 2), (5, 0)})
+    plan = survey({(3, 0), (2, 2), (5, 0)}, room=AT_BORDERS)
 
     assert first_tap(plan, reading()) == TapEmpty((3, 0))
     second = plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR)))))
@@ -260,7 +264,7 @@ def test_the_cells_are_tapped_row_by_row() -> None:
 
 
 def test_the_box_of_the_tapped_cell_is_recorded_with_every_terrain() -> None:
-    plan = survey({(3, 0)})
+    plan = survey({(3, 0)}, room=AT_BORDERS)
     first_tap(plan, reading())
 
     done = plan.decide(
@@ -308,7 +312,7 @@ def test_a_cell_under_a_covered_square_beyond_the_border_gets_no_try(
 ) -> None:
     start = replace(reading(), covered_cells=frozenset({(0, -1)}))
 
-    assert_only_a_mark_tap(survey({(0, 0)}), start, caplog)
+    assert_only_a_mark_tap(survey({(0, 0)}, room=AT_BORDERS), start, caplog)
 
 
 @pytest.mark.parametrize(
@@ -320,7 +324,7 @@ def test_only_the_reading_says_where_a_box_is_hidden(
     start: MapReading, caplog: pytest.LogCaptureFixture
 ) -> None:
     # The reader knows the zoom of the frame, and the planner does not.
-    plan = survey({(0, 0)})
+    plan = survey({(0, 0)}, room=AT_BORDERS)
     assert first_tap(plan, start) == TapEmpty((0, 0))
     after = replace(start, tap_mark=TapMarkReading((0, 0), None))
 
@@ -330,7 +334,7 @@ def test_only_the_reading_says_where_a_box_is_hidden(
 
 
 def test_a_cell_at_the_row_of_the_ruled_frame_is_tapped() -> None:
-    assert first_tap(survey({(3, 0)}), reading(top=99)) == TapEmpty((3, 0))
+    assert first_tap(survey({(3, 0)}, room=AT_BORDERS), reading(top=99)) == TapEmpty((3, 0))
 
 
 def without(start: MapReading, *cells: tuple[int, int]) -> MapReading:
@@ -474,14 +478,15 @@ def test_a_cell_under_a_readable_cell_is_tapped() -> None:
 
 
 def test_a_mark_tap_that_shows_a_box_records_it() -> None:
-    plan = survey({(0, 0)})
+    # The camera is not at the left border, so the tap on (0, 1) is only the mark for the move.
+    plan = survey({(0, 1)}, room={Edge.LEFT: 1})
     start = reading(left=-100)
     mark = first_tap(plan, start)
-    assert mark == TapEmpty((0, 0))
-    seen = replace(start, tap_mark=box((0, 0), GROUND))
+    assert mark == TapEmpty((0, 1))
+    seen = replace(start, tap_mark=box((0, 1), GROUND))
     plan.decide(belief(sensed(1, start), sensed(2, seen)))
 
-    assert plan.terrain_boxes[(0, 0)] == {GROUND}
+    assert plan.terrain_boxes[(0, 1)] == {GROUND}
 
 
 def test_a_view_without_a_known_place_gets_no_tap() -> None:
@@ -509,7 +514,7 @@ def test_swipes_without_a_new_terrain_keep_searching_for_remaining_cells() -> No
 
 
 def test_visible_empty_cells_are_tapped_before_an_unlocked_unit() -> None:
-    plan = survey({(3, 0)}, unvisited={ENEMY, ALLY})
+    plan = survey({(3, 0)}, unvisited={ENEMY, ALLY}, room=AT_BORDERS)
 
     first = first_tap(plan, reading())
     second = plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((3, 0), AIR)))))
@@ -589,3 +594,157 @@ def test_a_mark_that_a_move_can_hide_stays_the_live_mark(
     plan.decide(belief(sensed(2, marked), sensed(3, reading())))
 
     assert (plan._marked == (3, 1)) is kept
+
+
+@pytest.mark.parametrize(
+    ("target", "border", "move"),
+    [
+        ((3, 0), Edge.TOP, (0, -1)),
+        ((0, 2), Edge.LEFT, (-1, 0)),
+        ((5, 1), Edge.RIGHT, (1, 0)),
+        ((0, 0), Edge.TOP, (0, -1)),
+        ((0, 0), Edge.LEFT, (-1, 0)),
+        ((5, 0), Edge.RIGHT, (1, 0)),
+    ],
+)
+@pytest.mark.parametrize("shown", [True, False], ids=["border_shown", "border_not_shown"])
+def test_a_cell_at_a_border_gets_no_try_before_the_camera_is_at_the_border(
+    target: MapCell,
+    border: Edge,
+    move: tuple[int, int],
+    shown: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    room = {edge: cells for edge, cells in AT_BORDERS.items() if edge is not border}
+    if shown:
+        room[border] = 1
+
+    (first,) = moves_until(survey({target}, room=room), reading(), 1)
+
+    assert tuple(np.sign(first.move)) == move
+    assert "terrain tap failed" not in [record.getMessage() for record in caplog.records]
+
+
+@pytest.mark.parametrize("target", [(3, 0), (0, 2), (5, 1), (0, 0), (5, 0)])
+def test_a_cell_at_a_border_is_tapped_when_the_camera_is_at_the_border(target: MapCell) -> None:
+    assert first_tap(survey({target}, room=AT_BORDERS), reading()) == TapEmpty(target)
+
+
+def test_the_way_to_a_border_uses_no_approach() -> None:
+    room = {**AT_BORDERS, Edge.TOP: 4}
+    plan = survey({(3, 0)}, room=room)
+    senses = [sensed(1, reading(top=10))]
+    moves = 0
+    for at in range(2, 20):
+        action = plan.decide(belief(*senses))
+        if action == TapEmpty((3, 0)) and room[Edge.TOP] == 0:
+            break
+        mark = None
+        if isinstance(action, MoveCamera):
+            moves += 1
+            room[Edge.TOP] -= 1
+        elif isinstance(action, TapEmpty):
+            mark = box(action.cell)
+        senses.append(sensed(at, reading(top=10 + 125 * moves, mark=mark)))
+
+    assert (moves, room[Edge.TOP]) == (4, 0)
+    assert plan.terrain_unread == {}
+
+
+# The screen edges are 9.36 columns and 4.32 rows from the middle of the screen. A move past the
+# border does no harm, because the camera stops there.
+@pytest.mark.parametrize(
+    ("target", "room", "move"),
+    [
+        ((3, 0), {Edge.TOP: 3}, (0, -4)),
+        ((0, 2), {Edge.LEFT: 2}, (-3, 0)),
+        ((5, 1), {Edge.RIGHT: 2}, (3, 0)),
+        ((0, 0), {Edge.TOP: 0, Edge.LEFT: 2}, (-3, 0)),
+        ((0, 2), {}, (-9, 0)),
+        ((5, 1), {}, (9, 0)),
+        ((3, 0), {}, (0, -4)),
+    ],
+)
+def test_one_move_goes_to_a_border_or_to_the_edge_of_the_view_when_the_border_does_not_show(
+    target: MapCell, room: dict[Edge, int], move: tuple[int, int]
+) -> None:
+    (first,) = moves_until(survey({target}, room=room), reading(), 1)
+
+    assert first.move == move
+
+
+def test_a_cell_is_given_up_when_the_camera_does_not_come_to_its_border() -> None:
+    plan = survey({(3, 0)}, room={**AT_BORDERS, Edge.TOP: 1})
+
+    moves_until(plan, reading(), 9)
+
+    assert plan.terrain_unread == {(3, 0): "no camera place allows a tap"}
+
+
+def test_a_failed_cell_at_a_border_is_tried_again_at_the_same_camera_place() -> None:
+    plan = survey({(0, 0)}, room=AT_BORDERS)
+    assert first_tap(plan, reading()) == TapEmpty((0, 0))
+    failed = reading(mark=box((0, 0)))
+    senses = [sensed(1, reading()), sensed(2, failed)]
+
+    assert plan.decide(belief(*senses)) == TapEmpty((0, 0))
+    plan.decide(belief(*senses, sensed(3, failed)))
+
+    assert plan.terrain_unread == {(0, 0): "no terrain box"}
+
+
+def test_the_other_cells_are_tapped_before_a_failed_cell_at_a_border() -> None:
+    plan = survey({(2, 0), (3, 0)}, room=AT_BORDERS)
+    assert first_tap(plan, reading()) == TapEmpty((2, 0))
+
+    action = plan.decide(belief(sensed(1, reading()), sensed(2, reading(mark=box((2, 0))))))
+
+    assert action == TapEmpty((3, 0))
+
+
+# The view shows the top left corner of the map before and after the move, so the first cell of
+# the view stays the map cell (0, 0). Only the places on the screen tell that the camera moved.
+@pytest.mark.parametrize(("moved", "again"), [(125, True), (4, False)])
+def test_a_failed_cell_is_tried_again_only_at_another_place_on_the_screen(
+    moved: int, again: bool
+) -> None:
+    plan = survey({(3, 1)})
+    assert first_tap(plan, reading()) == TapEmpty((3, 1))
+    senses = [sensed(1, reading()), sensed(2, reading(mark=box((3, 1))))]
+    plan.decide(belief(*senses))
+    plan._mark_move = None
+
+    action = plan.decide(belief(*senses, sensed(3, reading(top=300 + moved))))
+
+    assert (action == TapEmpty((3, 1))) is again
+
+
+def test_a_box_place_of_a_cell_at_a_border_keeps_the_camera_at_the_border() -> None:
+    # The nearest place that shows the box of (2, 0) is one row down, but there the camera is
+    # not at the top border. On the border, the box fits two cells right.
+    start = without(reading(), (1, 0), (2, 1))
+    start = replace(start, covered_cells=frozenset({(2, -1)}))
+
+    (move,) = moves_until(survey({(2, 0)}, room={Edge.TOP: 0}), start, 1)
+
+    assert move.move[1] == 0
+
+
+def test_the_cells_at_the_borders_come_after_the_other_cells() -> None:
+    # The middle of the view is (4, 1). The border cell (4, 0) is nearer than (2, 2).
+    view_right = reading(origin=(3, 0), borders=frozenset(Edge) - {Edge.LEFT})
+    plan = survey({(4, 0), (2, 2)}, room={Edge.TOP: 2, Edge.RIGHT: 0})
+
+    (move,) = moves_until(plan, view_right, 1)
+
+    assert move.move[0] < 0
+
+
+def test_a_move_along_a_border_goes_to_where_the_most_boxes_show() -> None:
+    # The first two cells of the top row are hidden, so no box of the two targets shows. One cell
+    # to the left shows the box of (2, 0) only. Two cells to the left show both boxes.
+    start = without(reading(), (0, 0), (1, 0))
+
+    (move,) = moves_until(survey({(1, 0), (2, 0)}, room={Edge.TOP: 0}), start, 1)
+
+    assert move.move == (-2, 0)

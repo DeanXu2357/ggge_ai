@@ -16,8 +16,9 @@ from ggge_ai_2.mapgeom.contract import TapTarget, UnitBrief, UnitId, View
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
-from ggge_ai_2.planner.map_moves import CameraRoom, Move, MoveCamera, TapAlly, TapEmpty
-from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, cell_for_mark, in_detail
+from ggge_ai_2.planner.map_moves import CameraRoom, MapPoint, Move, MoveCamera, TapAlly, TapEmpty
+from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait, camera_place, cell_for_mark
+from ggge_ai_2.planner.map_moves import in_detail
 from ggge_ai_2.planner.map_moves import in_view_range, mark_stays_visible, move_to_place
 from ggge_ai_2.planner.map_moves import move_toward, open_detail, shift_to_map, stays_visible
 from ggge_ai_2.planner.map_moves import unit_anchors, view_centre
@@ -182,6 +183,8 @@ class MapSyncPlanner:
     # on the map. The fields below are in use only after the exploration.
     _terrain: TerrainSurvey | None = field(default=None, init=False)
     _shift: Move | None = field(default=None, init=False)
+    # The place of the camera on the finished map, with the same life as '_shift'.
+    _camera: MapPoint | None = field(default=None, init=False)
     # The map cell of the live tap mark.
     _marked: MapCell | None = field(default=None, init=False)
     # True when the last camera move can have put the live mark where a frame does not show it.
@@ -345,6 +348,7 @@ class MapSyncPlanner:
                 self._terrain = TerrainSurvey(judgment, boxes)
                 if judgment.current is not None:
                     self._shift = shift_to_map(judgment.current, last_map.cells)
+                    self._camera = camera_place(last_map, self._shift)
                     if self._live_tap is not None and last_map.tap_mark is not None:
                         self._marked = self._moved(last_map.tap_mark.cell, self._shift)
         self._judgment = judgment
@@ -512,11 +516,12 @@ class MapSyncPlanner:
 
         def fail(reason: str) -> None:
             if tap is not None and tap.for_terrain and tap.map_cell is not None:
-                terrain.fail(tap.map_cell, reason, self._shift, seq)
+                terrain.fail(tap.map_cell, reason, self._camera, seq)
 
         if sensed.screen is not OVERVIEW or reading is None or not reading.cells:
             fail("the tap left the overview")
-            self._shift, self._live_tap, self._marked = None, None, None
+            self._shift, self._camera = None, None
+            self._live_tap, self._marked = None, None
             return None
         mark = reading.tap_mark
         # A tap on an empty cell moves the mark to the cell and does not move the camera, so
@@ -548,6 +553,7 @@ class MapSyncPlanner:
         if mark is not None or tap is not None:
             self._mark_hidden = False
         self._shift = shift
+        self._camera = None if shift is None else camera_place(reading, shift)
         return None if shift is None else frozenset(self._moved(c, shift) for c in reading.cells)
 
     def _step_active(self, active: _ActiveUnit, belief: Belief) -> MapSyncAction | None:
@@ -670,7 +676,7 @@ class MapSyncPlanner:
             return action
         # Tapping an empty cell keeps the camera still and stays on the overview, whereas
         # tapping a unit can shift the camera and move visible empty cells under the HUD.
-        cell = terrain.tappable(latest, shift)
+        cell = terrain.tappable(latest, shift, self.camera_room(latest))
         if cell is not None:
             return self._tap_empty(cell, frame_seq, True)
         cx, cy = view_centre(judgment.current)
@@ -691,9 +697,15 @@ class MapSyncPlanner:
                 return TapAlly(unit.pos)
             return TapEnemy(unit.pos)
         unit_targets = {anchor for anchor, _ in pending.values()}
+        # The cells at the borders come last. Between other targets, the camera would go to the
+        # border and back again and again.
         candidates = sorted(
             unit_targets | terrain.empty_cells(),
-            key=lambda item: (abs(item[0] - cx) + abs(item[1] - cy), item),
+            key=lambda item: (
+                item not in unit_targets and bool(terrain.borders(item)),
+                abs(item[0] - cx) + abs(item[1] - cy),
+                item,
+            ),
         )
         for target in candidates:
             if target in unit_targets:
@@ -750,14 +762,17 @@ class MapSyncPlanner:
         terrain = self._terrain
         assert judgment.current is not None and terrain is not None
         in_view = in_view_range(judgment.current, target)
+        room = self.camera_room(latest)
+        to_borders = terrain.move_to_borders(target, latest.camera, room) if in_view else None
+        if to_borders is not None:
+            # A move that brings the camera nearer to the border uses no approach.
+            if terrain.border_move_stuck(camera_place(latest, shift)):
+                terrain.approached(target)
+            return self._travel(latest, to_borders, frame_seq)
         # The HUD can hide a target in the view, or the cells that its box needs. A move toward
         # the target can leave it or its box under the HUD, and a move toward a target in the
         # middle is no move.
-        place = (
-            terrain.move_to_box_place(latest, shift, target, self.camera_room(latest))
-            if in_view
-            else None
-        )
+        place = terrain.move_to_box_place(latest, shift, target, room) if in_view else None
         if place is not None:
             move = place
         elif terrain.move_up_first(target, judgment.current):

@@ -12,6 +12,7 @@ from ggge_ai_2.uisearch.contract import Allowed
 from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen
 
 Move = tuple[int, int]
+MapPoint = tuple[float, float]
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 MENU = UiScreen.SELECT_ACTION_IN_BATTLE
@@ -84,6 +85,16 @@ def shift_to_map(current: frozenset[MapCell], view_cells: Iterable[tuple[int, in
         min(x for x, _ in current) - min(x for x, _ in cells),
         min(y for _, y in current) - min(y for _, y in cells),
     )
+
+
+def camera_place(latest: MapReading, shift: Move) -> MapPoint:
+    """Return the middle of the screen in map cells. 'shift' goes from view cells to map cells.
+
+    The shift alone does not tell where the camera is. It stays the same while the first
+    readable cell of the view stays the same (run 20261231-165205, frames 3278957 to 3283362).
+    """
+    x, y = latest.camera.centre
+    return x + shift[0], y + shift[1]
 
 
 def is_readable(reading: MapReading, cell: tuple[int, int]) -> bool:
@@ -170,11 +181,13 @@ def move_to_place(
     target: MapCell,
     room: Mapping[Edge, int],
     fits: Callable[[ViewCell, Move], bool],
+    gain: Callable[[Move], int] = lambda after: 0,
 ) -> Move | None:
     """Return the camera move that puts 'target' on the nearest other view cell that 'fits'
     accepts, or None when 'fits' accepts no view cell. 'fits' gets the view cell and the shift
     from view cells to map cells after the move. The move does not go toward a border farther
-    than its 'room'.
+    than its 'room'. A place with a higher 'gain', from the shift after the move, comes before a
+    nearer place.
 
     The HUD stays still on the screen when the camera moves, so a view cell that is readable in
     this frame is readable after the move.
@@ -189,7 +202,15 @@ def move_to_place(
             and fits(cell, (shift[0] + move[0], shift[1] + move[1]))
         ):
             moves.append(move)
-    return min(moves, key=lambda move: (abs(move[0]) + abs(move[1]), move), default=None)
+    return min(
+        moves,
+        key=lambda move: (
+            -gain((shift[0] + move[0], shift[1] + move[1])),
+            abs(move[0]) + abs(move[1]),
+            move,
+        ),
+        default=None,
+    )
 
 
 def unit_anchors(judgment: MapJudgment) -> dict[UnitId, MapCell]:

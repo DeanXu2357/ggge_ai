@@ -20,6 +20,7 @@ from ggge_ai_2.belief.contract import (
     CombinationSeries,
     CombinationTag,
     DamageType,
+    Edge,
     FactionLabel,
     ListHeader,
     ListSection,
@@ -28,8 +29,8 @@ from ggge_ai_2.belief.contract import (
     MechParameters,
     MechPropertyList,
     MechPropertyRow,
-    ModifierEffects,
     ModifierEffectState,
+    ModifierEffects,
     Parameter,
     ParameterKind,
     PilotCondition,
@@ -51,8 +52,13 @@ from ggge_ai_2.belief.contract import (
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import TapAlly, TapEmpty, TapEnemy, UiAction, Wait
-from ggge_ai_2.planner.map_sync import MapSync, MapSyncAction, MapSyncPhase
-from ggge_ai_2.planner.map_sync import MapSyncPlanner, SurveyDone
+from ggge_ai_2.planner.map_sync import (
+    MapSync,
+    MapSyncAction,
+    MapSyncPhase,
+    MapSyncPlanner,
+    SurveyDone,
+)
 from ggge_ai_2.planner.unit_gaps import Part
 from ggge_ai_2.planner.unit_survey import UnitSurvey
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -82,7 +88,7 @@ def planner() -> Factory:
         BATTLE_SIM,
         BfsUiSearch(BATTLE_SIM),
         Random(),
-        lambda latest: {},
+        lambda latest: {Edge.TOP: 0, Edge.LEFT: 0, Edge.RIGHT: 0},
     )
 
 
