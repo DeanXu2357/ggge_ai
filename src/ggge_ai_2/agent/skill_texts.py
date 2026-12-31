@@ -30,7 +30,7 @@ from ggge_ai_2.belief.contract import (
     UnitDetailReading,
     WeaponInfo,
 )
-from ggge_ai_2.mapgeom.contract import MapCell
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_sync import MapSync
@@ -59,11 +59,11 @@ def unit_data(
     reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
-    only: MapCell | None = None,
+    only: WorldCell | None = None,
 ) -> UnitData:
     """Read the texts of all units, or of the unit 'only', as 'unit_lists' reads its lists."""
 
-    def chosen[T](units: Mapping[MapCell, T]) -> Mapping[MapCell, T]:
+    def chosen[T](units: Mapping[WorldCell, T]) -> Mapping[WorldCell, T]:
         return {anchor: unit for anchor, unit in units.items() if only in (None, anchor)}
 
     details = chosen(survey.details)
@@ -85,7 +85,7 @@ class SurveyTexts:
         self._ahead = ReadAhead(reader)
         self._run_dir = run_dir
         self._crops = crops
-        self._visits: dict[MapCell, int] = {}
+        self._visits: dict[WorldCell, int] = {}
 
     def read_ahead(self, survey: MapSync) -> None:
         for anchor, visits in survey.visits.items():
@@ -95,11 +95,11 @@ class SurveyTexts:
 
 
 def unit_lists(
-    lists: Mapping[MapCell, SurveyedList | None],
+    lists: Mapping[WorldCell, SurveyedList | None],
     reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
-) -> dict[MapCell, UnitLists | None]:
+) -> dict[WorldCell, UnitLists | None]:
     """Read the text of each crop and save each crop to 'run_dir / crops'.
 
     'reader' None leaves every text None; the saved crops let a later read fill them.
@@ -107,7 +107,7 @@ def unit_lists(
     """
     if run_dir is not None:
         (run_dir / crops).mkdir(parents=True, exist_ok=True)
-    found: dict[MapCell, UnitLists | None] = {}
+    found: dict[WorldCell, UnitLists | None] = {}
     for anchor, surveyed in sorted(lists.items()):
         if surveyed is None:
             found[anchor] = None
@@ -131,16 +131,16 @@ def unit_lists(
 
 
 def unit_abilities(
-    abilities: Mapping[MapCell, SurveyedAbilities | None],
-    properties: Mapping[MapCell, tuple[MechPropertyRow, ...] | None],
+    abilities: Mapping[WorldCell, SurveyedAbilities | None],
+    properties: Mapping[WorldCell, tuple[MechPropertyRow, ...] | None],
     reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
-) -> dict[MapCell, UnitAbilities]:
+) -> dict[WorldCell, UnitAbilities]:
     """Read the '能力' lists and the mech properties as 'unit_lists' reads its lists."""
     if run_dir is not None:
         (run_dir / crops).mkdir(parents=True, exist_ok=True)
-    found: dict[MapCell, UnitAbilities] = {}
+    found: dict[WorldCell, UnitAbilities] = {}
     for anchor in sorted(abilities.keys() | properties.keys()):
         texts = _Texts(reader, run_dir, crops / f"unit-{anchor[0]}-{anchor[1]}")
         surveyed = abilities.get(anchor)
@@ -174,15 +174,15 @@ def unit_abilities(
 
 
 def unit_combinations(
-    combinations: Mapping[MapCell, SurveyedCombination | None],
+    combinations: Mapping[WorldCell, SurveyedCombination | None],
     reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
-) -> dict[MapCell, stage.StageCombination | None]:
+) -> dict[WorldCell, stage.StageCombination | None]:
     """Read the '組合資訊' tabs as 'unit_lists' reads its lists."""
     if run_dir is not None:
         (run_dir / crops).mkdir(parents=True, exist_ok=True)
-    found: dict[MapCell, stage.StageCombination | None] = {}
+    found: dict[WorldCell, stage.StageCombination | None] = {}
     for anchor, surveyed in sorted(combinations.items()):
         if surveyed is None:
             found[anchor] = None
@@ -215,15 +215,15 @@ def unit_combinations(
 
 
 def unit_names(
-    details: Mapping[MapCell, Sequence[UnitDetailReading]],
+    details: Mapping[WorldCell, Sequence[UnitDetailReading]],
     reader: TextReader | ReadAhead | None,
     run_dir: Path | None,
     crops: Path,
-) -> dict[MapCell, stage.StageNames | None]:
+) -> dict[WorldCell, stage.StageNames | None]:
     """Read the full names of each unit from its last summary page."""
     if run_dir is not None:
         (run_dir / crops).mkdir(parents=True, exist_ok=True)
-    found: dict[MapCell, stage.StageNames | None] = {}
+    found: dict[WorldCell, stage.StageNames | None] = {}
     for anchor, pages in sorted(details.items()):
         names = next((page.unit_names for page in reversed(pages) if page.unit_names), None)
         if names is None:

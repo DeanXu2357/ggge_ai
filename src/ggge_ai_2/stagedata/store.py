@@ -15,6 +15,7 @@ from psycopg import sql
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
@@ -33,7 +34,6 @@ from ggge_ai_2.stagedata.contract import (
     RangeGrid,
     StageAbility,
     StageAbilityEntry,
-    StageCell,
     StageChip,
     StageCombination,
     StageData,
@@ -136,16 +136,17 @@ class PostgresStageStore:
                 return None
             found_run, surveyed_at, code_version, columns, rows = head
             key = (stage, app_version, found_run)
-            terrain: defaultdict[StageCell, set[Terrain]] = defaultdict(set)
-            sources: dict[StageCell, TerrainSource] = {}
+            terrain: defaultdict[WorldCell, set[Terrain]] = defaultdict(set)
+            sources: dict[WorldCell, TerrainSource] = {}
             for column, row, name, source in cursor.execute(
                 f"SELECT cell_column, cell_row, terrain, source FROM stage_terrain WHERE {KEY}",
                 key,
             ):
-                terrain[(column, row)].add(Terrain(name))
-                sources[(column, row)] = TerrainSource(source)
+                cell = WorldCell((column, row))
+                terrain[cell].add(Terrain(name))
+                sources[cell] = TerrainSource(source)
             deploy_cells = tuple(
-                (column, row)
+                WorldCell((column, row))
                 for column, row in cursor.execute(
                     f"SELECT cell_column, cell_row FROM stage_deploy_cell WHERE {KEY}"
                     " ORDER BY slot",
@@ -648,7 +649,7 @@ def _unit(row: TupleRow) -> StageUnit:
         state=PilotState(state),
     )
     return StageUnit(
-        (column, anchor_row),
+        WorldCell((column, anchor_row)),
         (width, height),
         Faction(faction),
         controllable,

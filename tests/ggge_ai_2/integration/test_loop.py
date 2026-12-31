@@ -37,6 +37,7 @@ from ggge_ai_2.belief.contract import (
     screen_history,
 )
 from ggge_ai_2.belief.contract import Phase as BeliefPhase
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
@@ -245,7 +246,7 @@ def test_animated_screen_settles_on_two_frames_with_the_same_interpretation():
 
 
 SEEN = SeenMap(
-    {(0, 0): SeenCell.EMPTY},
+    {ScreenCell((0, 0)): SeenCell.EMPTY},
     frozenset(),
     (),
     {},
@@ -256,7 +257,7 @@ SEEN = SeenMap(
     None,
 )
 READING = MapReading(
-    {(0, 0): CellReading.EMPTY},
+    {ScreenCell((0, 0)): CellReading.EMPTY},
     frozenset(),
     (),
     {},

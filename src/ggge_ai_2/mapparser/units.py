@@ -8,8 +8,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import CellReading, Rect, ScreenPoint, UnitReading, ViewCell
-from ggge_ai_2.mapparser.lattice import Lattice, ridge
+from ggge_ai_2.mapparser.contract import CellReading, Rect, ScreenPoint
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell, ridge
 from ggge_ai_2.mapparser.markers import enemy_move_range
 from ggge_ai_2.mapparser.rings import (
     RING_DEPTH,
@@ -130,21 +130,21 @@ RED_CIRCLE_AT_CENTER = 0.18
 
 @dataclass(frozen=True)
 class _Footprint:
-    pos: ViewCell
+    pos: LatticeCell
     width: int
     height: int
 
     @staticmethod
-    def square(pos: ViewCell, width: int) -> _Footprint:
+    def square(pos: LatticeCell, width: int) -> _Footprint:
         return _Footprint(pos, width, width)
 
-    def cells(self) -> tuple[ViewCell, ...]:
+    def cells(self) -> tuple[LatticeCell, ...]:
         column, row = self.pos
         return tuple(
             (column + dx, row + dy) for dy in range(self.height) for dx in range(self.width)
         )
 
-    def reach(self) -> tuple[ViewCell, ...]:
+    def reach(self) -> tuple[LatticeCell, ...]:
         """Return the cells next to the footprint that the sprite can cover.
 
         A sprite overflows into the cells above. A large sprite also covers the cells
@@ -167,9 +167,18 @@ class GridLines:
     columns: np.ndarray
 
 
+@dataclass(frozen=True)
+class LatticeUnit:
+    pos: LatticeCell
+    size: tuple[int, int]
+    controllable: bool | None
+    selected: bool
+    enemy_selected: bool
+
+
 def read_units(
     image: np.ndarray, lattice: Lattice, rects: tuple[Rect, ...], view: TopView, chevrons: bool
-) -> tuple[tuple[UnitReading, ...], dict[ViewCell, CellReading]]:
+) -> tuple[tuple[LatticeUnit, ...], dict[LatticeCell, CellReading]]:
     """Return the units and the reading of each frame cell.
 
     The controllable state of every unit is None when 'chevrons' is False.
@@ -212,7 +221,7 @@ def read_units(
     footprints.extend(hidden.units)
     selected = _selected(view, footprints)
     units = tuple(
-        UnitReading(
+        LatticeUnit(
             pos=footprint.pos,
             size=(footprint.width, footprint.height),
             controllable=_controllable(white, lattice, visible, footprint) if chevrons else None,
@@ -222,7 +231,7 @@ def read_units(
         for footprint in sorted(footprints, key=lambda footprint: footprint.pos[::-1])
     )
     occupied = {cell for footprint in footprints for cell in footprint.cells()}
-    cells: dict[ViewCell, CellReading] = {}
+    cells: dict[LatticeCell, CellReading] = {}
     for cell in frame_cells:
         if cell in hud or cell in hidden.unreadable:
             cells[cell] = CellReading.UNREADABLE
@@ -238,7 +247,7 @@ def covered(point: ScreenPoint, rects: tuple[Rect, ...]) -> bool:
     return any(left <= x < right and top <= y < bottom for left, top, right, bottom in rects)
 
 
-def _body(view: TopView, ring: Ring, taken: set[ViewCell]) -> _Footprint:
+def _body(view: TopView, ring: Ring, taken: set[LatticeCell]) -> _Footprint:
     """Return the footprint of the unit or object on the ring.
 
     A ring spans the width of the footprint and lies on its bottom row. The footprint is
@@ -319,7 +328,7 @@ def _selected(view: TopView, footprints: list[_Footprint]) -> _Footprint | None:
     return best[1]
 
 
-def _enemy_selected(view: TopView, cells: frozenset[ViewCell]) -> _Footprint | None:
+def _enemy_selected(view: TopView, cells: frozenset[LatticeCell]) -> _Footprint | None:
     """Return the one-cell footprint in the red selection circle, or None."""
     hsv = cv2.cvtColor(view.image, cv2.COLOR_BGR2HSV)
     hue, saturation, value = hsv[..., 0], hsv[..., 1], hsv[..., 2]
@@ -362,7 +371,7 @@ def _enemy_selected(view: TopView, cells: frozenset[ViewCell]) -> _Footprint | N
 
 
 def _fitted_red_circle(
-    view: TopView, glow: np.ndarray, cells: frozenset[ViewCell], least_share: float = 0.0
+    view: TopView, glow: np.ndarray, cells: frozenset[LatticeCell], least_share: float = 0.0
 ) -> _Footprint | None:
     """Return the one-cell footprint whose surrounding glow fits the red circle, or None."""
     inner, outer = (bound * CELL for bound in RED_RING_WINDOW)
@@ -427,7 +436,7 @@ def _least_squares_circle(xs: np.ndarray, ys: np.ndarray) -> tuple[float, float,
 
 
 def _red_circle(
-    view: TopView, glow: np.ndarray, cells: frozenset[ViewCell], least: float
+    view: TopView, glow: np.ndarray, cells: frozenset[LatticeCell], least: float
 ) -> _Footprint | None:
     best: tuple[float, _Footprint | None] = (least, None)
     for cell in sorted(cells):
@@ -463,7 +472,7 @@ def _circle_sides(view: TopView, glow: np.ndarray, footprint: _Footprint) -> lis
 
 
 def _cells_region(
-    shape: tuple[int, int], lattice: Lattice, cells: frozenset[ViewCell]
+    shape: tuple[int, int], lattice: Lattice, cells: frozenset[LatticeCell]
 ) -> np.ndarray:
     """Return the screen pixels inside the cells."""
     region = np.zeros(shape, np.uint8)
@@ -526,7 +535,7 @@ def _line_share(
 @dataclass(frozen=True)
 class _Hidden:
     units: list[_Footprint]
-    unreadable: frozenset[ViewCell]
+    unreadable: frozenset[LatticeCell]
 
 
 def _hidden(
@@ -535,7 +544,7 @@ def _hidden(
     rings: RingImage,
     view: TopView,
     visible: np.ndarray,
-    readable: frozenset[ViewCell],
+    readable: frozenset[LatticeCell],
     footprints: list[_Footprint],
 ) -> _Hidden:
     """Find the units that show no ring, from the grid lines that their sprites hide.
@@ -549,7 +558,7 @@ def _hidden(
     taken = {cell for footprint in footprints for cell in footprint.cells()}
     near = {cell for footprint in footprints for cell in footprint.reach()}
     units: list[_Footprint] = []
-    unreadable: set[ViewCell] = set()
+    unreadable: set[LatticeCell] = set()
     for column, row in sorted(readable, key=lambda cell: (-cell[1], cell[0])):
         # The ring and the glow of a unit cover the edge below it, so that edge is no cue.
         if (column, row) in taken or (column, row - 1) in taken:
@@ -569,7 +578,7 @@ def _hidden(
 
 
 def _top_hidden(
-    lattice: Lattice, lines: GridLines, arcs: np.ndarray, visible: np.ndarray, cell: ViewCell
+    lattice: Lattice, lines: GridLines, arcs: np.ndarray, visible: np.ndarray, cell: LatticeCell
 ) -> bool:
     """Return True when a sprite hides the middle of the top edge of the cell.
 

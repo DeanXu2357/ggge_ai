@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from ggge_ai_2.agent.survey_check import Missing, missing_data, tag_spellings
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.planner.unit_gaps import Gap, Part
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
@@ -85,12 +86,14 @@ DETAIL = UnitDetail(
     combination=COMBINATION,
     names=StageNames(("鋼彈",), ("阿姆羅・雷",), {}),
 )
-OURS = SortieUnit((4, 2), (1, 1), Faction.ALLY, "我軍", UnitRole.ATTACK, None, None, DETAIL)
+OURS = SortieUnit(
+    WorldCell((4, 2)), (1, 1), Faction.ALLY, "我軍", UnitRole.ATTACK, None, None, DETAIL
+)
 BOX = CellTerrain(frozenset({Terrain.SPACE}), TerrainSource.BOX)
 
 
 def check(detail: UnitDetail) -> list[tuple[tuple[int, int] | None, str]]:
-    found = missing_data({(1, 1): detail}, (), {}, {(0, 0): BOX}, 1, 1, {})
+    found = missing_data({WorldCell((1, 1)): detail}, (), {}, {WorldCell((0, 0)): BOX}, 1, 1, {})
     return [(item.unit, item.field) for item in found]
 
 
@@ -171,9 +174,9 @@ def test_a_weapon_without_its_info_page_has_no_text_to_read() -> None:
 def test_a_gap_of_the_screen_keeps_its_reason_and_its_frame() -> None:
     gap = Gap(Part.ABILITIES, "abilities", "the list end does not show", 41)
 
-    found = missing_data({}, (), {(1, 1): (gap,)}, {(0, 0): BOX}, 1, 1, {})
+    found = missing_data({}, (), {WorldCell((1, 1)): (gap,)}, {WorldCell((0, 0)): BOX}, 1, 1, {})
 
-    assert found == (Missing((1, 1), "abilities", "the list end does not show", 41),)
+    assert found == (Missing(WorldCell((1, 1)), "abilities", "the list end does not show", 41),)
 
 
 def test_an_unread_list_is_missing_one_time() -> None:
@@ -184,7 +187,9 @@ def test_an_unread_list_is_missing_one_time() -> None:
 
 
 def test_each_cell_without_a_terrain_is_missing() -> None:
-    found = missing_data({}, (), {}, {(0, 0): BOX}, 2, 1, {(1, 0): "no terrain box"})
+    found = missing_data(
+        {}, (), {}, {WorldCell((0, 0)): BOX}, 2, 1, {WorldCell((1, 0)): "no terrain box"}
+    )
 
     assert found == (Missing(None, "terrain (1, 0)", "no terrain box", None),)
 
@@ -193,7 +198,7 @@ def test_our_units_are_checked_as_the_other_units() -> None:
     names = StageNames(("鋼彈",), None, {})
     ours = replace(OURS, detail=replace(DETAIL, names=names))
 
-    found = missing_data({}, (ours,), {}, {(0, 0): BOX}, 1, 1, {})
+    found = missing_data({}, (ours,), {}, {WorldCell((0, 0)): BOX}, 1, 1, {})
 
     assert [(item.unit, item.field) for item in found] == [((4, 2), "names.pilot")]
 
@@ -204,7 +209,7 @@ def test_a_controlled_unit_that_is_not_classified_is_missing_its_faction(
 ) -> None:
     ours = replace(OURS, faction=None, label=label)
 
-    (found,) = missing_data({}, (ours,), {}, {(0, 0): BOX}, 1, 1, {})
+    (found,) = missing_data({}, (ours,), {}, {WorldCell((0, 0)): BOX}, 1, 1, {})
 
     assert (found.unit, found.field) == ((4, 2), "faction")
     assert str(label) in found.reason

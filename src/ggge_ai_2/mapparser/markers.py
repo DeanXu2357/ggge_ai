@@ -8,7 +8,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import Marker, Rect, ViewCell
+from ggge_ai_2.mapparser.contract import Marker, Rect
+from ggge_ai_2.mapparser.lattice import LatticeCell
 from ggge_ai_2.mapparser.topview import CELL, TopView
 
 TEMPLATES = Path(__file__).resolve().parents[3] / "assets" / "templates" / "mapparser"
@@ -71,8 +72,8 @@ class _Line:
 
 
 def read_markers(
-    image: np.ndarray, view: TopView, cells: Iterable[ViewCell]
-) -> dict[ViewCell, frozenset[Marker]]:
+    image: np.ndarray, view: TopView, cells: Iterable[LatticeCell]
+) -> dict[LatticeCell, frozenset[Marker]]:
     """Return the markers on each cell.
 
     Each cell gets an entry, also a cell without markers. The game draws the move
@@ -80,7 +81,7 @@ def read_markers(
     screens give no markers.
     """
     cells = tuple(cells)
-    found: dict[ViewCell, frozenset[Marker]] = dict.fromkeys(cells, frozenset())
+    found: dict[LatticeCell, frozenset[Marker]] = dict.fromkeys(cells, frozenset())
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     if (
         not _shown(gray, "back", BACK, BUTTON_SCORE)
@@ -245,7 +246,7 @@ def _glyph(white: np.ndarray, visible: np.ndarray) -> bool:
     return best >= GLYPH_SCORE and contrast >= GLYPH_CONTRAST
 
 
-def enemy_move_range(view: TopView, cells: Iterable[ViewCell]) -> frozenset[ViewCell]:
+def enemy_move_range(view: TopView, cells: Iterable[LatticeCell]) -> frozenset[LatticeCell]:
     """Return the cells with the red tint of the move range of the selected enemy."""
     return frozenset(cell for cell in cells if _tinted(*view.cell(cell)[::2]))
 

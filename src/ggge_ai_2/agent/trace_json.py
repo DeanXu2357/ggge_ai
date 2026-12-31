@@ -33,6 +33,7 @@ from ggge_ai_2.belief.contract import (
     UnitReading,
     screen_changes,
 )
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen, UiState, UiUnitList
 
@@ -89,11 +90,11 @@ def encode_record(record: Sensed) -> Json:
 def decode_record(data: Json) -> Sensed:
     tap_mark, camera = data["tap_mark"], data["camera"]
     reading = MapReading(
-        cells={(x, y): CellReading(value) for x, y, value in data["cells"]},
+        cells={ScreenCell((x, y)): CellReading(value) for x, y, value in data["cells"]},
         borders=frozenset(Edge(edge) for edge in data["borders"]),
         units=tuple(
             UnitReading(
-                pos=_pair(unit["pos"]),
+                pos=ScreenCell(_pair(unit["pos"])),
                 size=_pair(unit["size"]),
                 controllable=unit["controllable"],
                 selected=unit["selected"],
@@ -103,22 +104,26 @@ def decode_record(data: Json) -> Sensed:
             for unit in data["units"]
         ),
         markers={
-            (x, y): frozenset(Marker(value) for value in values) for x, y, values in data["markers"]
+            ScreenCell((x, y)): frozenset(Marker(value) for value in values)
+            for x, y, values in data["markers"]
         },
-        places={(x, y): _decode_place(center, corners) for x, y, center, corners in data["places"]},
+        places={
+            ScreenCell((x, y)): _decode_place(center, corners)
+            for x, y, center, corners in data["places"]
+        },
         panel=_decode_panel(data["panel"]),
         enemy_panel=_decode_panel(data["enemy_panel"]),
         camera=CameraView(_point(camera["centre"]), _point(camera["extent"])),
         tap_mark=None
         if tap_mark is None
         else TapMarkReading(
-            _pair(tap_mark["cell"]),
+            ScreenCell(_pair(tap_mark["cell"])),
             None
             if tap_mark["terrain"] is None
             else tuple(Terrain(terrain) for terrain in tap_mark["terrain"]),
         ),
-        covered_cells=frozenset(_pair(cell) for cell in data["covered_cells"]),
-        max_covered_cells=frozenset(_pair(cell) for cell in data["max_covered_cells"]),
+        covered_cells=frozenset(ScreenCell(_pair(cell)) for cell in data["covered_cells"]),
+        max_covered_cells=frozenset(ScreenCell(_pair(cell)) for cell in data["max_covered_cells"]),
     )
     phase = data["phase"]
     return Sensed(

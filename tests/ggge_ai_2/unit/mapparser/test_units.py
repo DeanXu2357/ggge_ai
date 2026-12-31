@@ -2,10 +2,10 @@ import functools
 
 import pytest
 
-from ggge_ai_2.mapparser.contract import CellReading, UnitReading, ViewCell
-from ggge_ai_2.mapparser.lattice import read_lattice
+from ggge_ai_2.mapparser.contract import CellReading
+from ggge_ai_2.mapparser.lattice import LatticeCell, read_lattice
 from ggge_ai_2.mapparser.topview import top_view
-from ggge_ai_2.mapparser.units import covered, read_units
+from ggge_ai_2.mapparser.units import LatticeUnit, covered, read_units
 from tests.ggge_ai_2.dataset import Case, cases, load_image
 from tests.ggge_ai_2.unit.mapparser.scope import scope_of
 from tests.ggge_ai_2.unit.mapparser.test_lattice import GRID_CASES, NO_GRID_CASES
@@ -16,12 +16,12 @@ GRID_PARAMS = [
 ]
 
 
-def _read(case: Case) -> tuple[tuple[UnitReading, ...], dict[ViewCell, CellReading]] | None:
+def _read(case: Case) -> tuple[tuple[LatticeUnit, ...], dict[LatticeCell, CellReading]] | None:
     return _read_id(case.id)
 
 
 @functools.cache
-def _read_id(case_id: str) -> tuple[tuple[UnitReading, ...], dict[ViewCell, CellReading]] | None:
+def _read_id(case_id: str) -> tuple[tuple[LatticeUnit, ...], dict[LatticeCell, CellReading]] | None:
     case = next(case for case in cases() if case.id == case_id)
     image = load_image(case)
     lattice = read_lattice(image)
@@ -32,13 +32,13 @@ def _read_id(case_id: str) -> tuple[tuple[UnitReading, ...], dict[ViewCell, Cell
     return read_units(image, lattice, scope.occluded, view, scope.chevrons)
 
 
-def _units(case: Case) -> tuple[UnitReading, ...]:
+def _units(case: Case) -> tuple[LatticeUnit, ...]:
     reading = _read(case)
     assert reading is not None
     return reading[0]
 
 
-def _footprint(unit: UnitReading) -> set[ViewCell]:
+def _footprint(unit: LatticeUnit) -> set[LatticeCell]:
     column, row = unit.pos
     width, height = unit.size
     return {(column + dx, row + dy) for dx in range(width) for dy in range(height)}

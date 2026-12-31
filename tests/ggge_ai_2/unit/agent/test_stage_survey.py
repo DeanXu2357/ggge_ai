@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from ggge_ai_2.agent.stage_survey import UnitAbilities, UnitData, sortie_units, stage_data
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.stagedata import contract as stage
 from ggge_ai_2.belief import contract as read
@@ -33,7 +34,7 @@ def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
 
 
 def judgment(
-    unit_cells: dict[geo.MapCell, geo.UnitId], units: dict[geo.UnitId, geo.MapUnit]
+    unit_cells: dict[WorldCell, geo.UnitId], units: dict[geo.UnitId, geo.MapUnit]
 ) -> geo.MapJudgment:
     return geo.MapJudgment(
         stage=None,
@@ -45,7 +46,6 @@ def judgment(
         uncertain=frozenset(),
         unit_cells=unit_cells,
         units=units,
-        current=frozenset(),
     )
 
 
@@ -56,7 +56,7 @@ def enemy(seed: int = 1, hp: int = 5000) -> geo.MapUnit:
 def surveyed(
     found: geo.MapJudgment,
     code_version: str = "9416000a",
-    details: dict[geo.MapCell, tuple[read.UnitDetailReading, ...]] | None = None,
+    details: dict[WorldCell, tuple[read.UnitDetailReading, ...]] | None = None,
 ) -> stage.StageData:
     return stage_data(found, STAGE, "1.4.0", code_version, UnitData(details=details or {}))
 
@@ -72,13 +72,13 @@ def test_the_stage_data_takes_the_map_size_and_the_versions():
 def test_the_stage_data_keeps_only_the_units_that_the_player_does_not_control():
     sortie = geo.MapUnit(True, None, None)
 
-    data = surveyed(judgment({(1, 1): 0, (4, 2): 1}, {0: enemy(), 1: sortie}))
+    data = surveyed(judgment({WorldCell((1, 1)): 0, WorldCell((4, 2)): 1}, {0: enemy(), 1: sortie}))
 
     assert [unit.pos for unit in data.units] == [(1, 1)]
 
 
 def test_a_unit_takes_its_top_left_cell_and_its_size():
-    cells = {(2, 1): 0, (3, 1): 0, (2, 2): 0, (3, 2): 0}
+    cells = {WorldCell(cell): 0 for cell in ((2, 1), (3, 1), (2, 2), (3, 2))}
 
     (unit,) = surveyed(judgment(cells, {0: enemy()})).units
 
@@ -88,13 +88,13 @@ def test_a_unit_takes_its_top_left_cell_and_its_size():
 def test_a_unit_without_the_enemy_faction_is_an_ally():
     npc = geo.MapUnit(False, None, brief(2))
 
-    (unit,) = surveyed(judgment({(0, 0): 0}, {0: npc})).units
+    (unit,) = surveyed(judgment({WorldCell((0, 0)): 0}, {0: npc})).units
 
     assert unit.faction is stage.Faction.ALLY
 
 
 def test_the_brief_takes_the_stage_types():
-    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy(3)})).units
+    (unit,) = surveyed(judgment({WorldCell((0, 0)): 0}, {0: enemy(3)})).units
 
     assert (unit.faction, unit.controllable) == (stage.Faction.ENEMY, False)
     assert (unit.brief.mech_role, unit.brief.pilot_role, unit.brief.state) == (
@@ -109,7 +109,10 @@ def test_the_brief_takes_the_stage_types():
 
 def test_the_units_are_in_reading_order():
     data = surveyed(
-        judgment({(4, 0): 0, (1, 2): 1, (2, 0): 2}, {0: enemy(), 1: enemy(), 2: enemy()})
+        judgment(
+            {WorldCell((4, 0)): 0, WorldCell((1, 2)): 1, WorldCell((2, 0)): 2},
+            {0: enemy(), 1: enemy(), 2: enemy()},
+        )
     )
 
     assert [unit.pos for unit in data.units] == [(2, 0), (4, 0), (1, 2)]
@@ -138,10 +141,10 @@ BONUS = read.Parameter(775, read.ParameterKind.BONUS)
 
 
 def test_a_unit_takes_the_numbers_of_the_readings_at_its_anchor():
-    cells = {(2, 1): 0, (3, 1): 0}
+    cells = {WorldCell((2, 1)): 0, WorldCell((3, 1)): 0}
     readings = (SUMMARY_PAGE, tab(RAISED), tab(BONUS), tab(RAISED), tab(BONUS))
 
-    (unit,) = surveyed(judgment(cells, {0: enemy()}), details={(2, 1): readings}).units
+    (unit,) = surveyed(judgment(cells, {0: enemy()}), details={WorldCell((2, 1)): readings}).units
 
     detail = unit.detail
     assert detail.total_power == 91016
@@ -156,7 +159,9 @@ def test_a_unit_takes_the_numbers_of_the_readings_at_its_anchor():
 def test_a_steady_number_takes_the_last_reading_that_gives_it():
     readings = (tab(RAISED, power=91000), tab(RAISED), tab(None, power=None))
 
-    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
+    (unit,) = surveyed(
+        judgment({WorldCell((0, 0)): 0}, {0: enemy()}), details={WorldCell((0, 0)): readings}
+    ).units
 
     assert unit.detail.total_power == 91016
 
@@ -165,7 +170,9 @@ def test_a_blinking_number_takes_the_value_that_most_frames_agree_on():
     misread = read.Parameter(21800, read.ParameterKind.RAISED_TOTAL)
     readings = (tab(RAISED), tab(BONUS), tab(RAISED), tab(None), tab(BONUS), tab(misread))
 
-    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
+    (unit,) = surveyed(
+        judgment({WorldCell((0, 0)): 0}, {0: enemy()}), details={WorldCell((0, 0)): readings}
+    ).units
 
     assert unit.detail.mech_parameters.hp == stage.Parameter(21000, 775)
 
@@ -173,13 +180,15 @@ def test_a_blinking_number_takes_the_value_that_most_frames_agree_on():
 def test_a_blinking_number_without_agreement_stays_unread():
     readings = (tab(RAISED), tab(BONUS), tab(BONUS))
 
-    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()}), details={(0, 0): readings}).units
+    (unit,) = surveyed(
+        judgment({WorldCell((0, 0)): 0}, {0: enemy()}), details={WorldCell((0, 0)): readings}
+    ).units
 
     assert unit.detail.mech_parameters.hp == stage.Parameter(None, 775)
 
 
 def test_a_unit_without_readings_has_no_numbers():
-    (unit,) = surveyed(judgment({(0, 0): 0}, {0: enemy()})).units
+    (unit,) = surveyed(judgment({WorldCell((0, 0)): 0}, {0: enemy()})).units
 
     assert unit.detail.total_power is None
     assert unit.detail.mech_parameters.hp == stage.Parameter(None, None)
@@ -209,8 +218,8 @@ WEAPON = stage.StageWeapon(
 
 
 def test_a_unit_takes_the_lists_surveyed_at_its_anchor():
-    found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
-    lists = {(1, 1): ((WEAPON,), (), (SKILL,)), (3, 2): None}
+    found = judgment({WorldCell((1, 1)): 7, WorldCell((3, 2)): 8}, {7: enemy(1), 8: enemy(2)})
+    lists = {WorldCell((1, 1)): ((WEAPON,), (), (SKILL,)), WorldCell((3, 2)): None}
 
     data = stage_data(found, STAGE, "1.4.0", "9416000a", UnitData(lists=lists))
 
@@ -224,12 +233,12 @@ def test_a_unit_takes_the_lists_surveyed_at_its_anchor():
 
 
 def test_a_unit_takes_the_abilities_and_the_mech_properties_surveyed_at_its_anchor():
-    found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
+    found = judgment({WorldCell((1, 1)): 7, WorldCell((3, 2)): 8}, {7: enemy(1), 8: enemy(2)})
     ability = stage.StageAbility(
         ("新人類",), 3, False, (stage.StageAbilityEntry((), ("命中率提升",)),), {}
     )
     item = stage.StageTextItem(("I力場",), ("光束傷害減輕",), {})
-    abilities = {(1, 1): UnitAbilities((ability,), (), (item,), None)}
+    abilities = {WorldCell((1, 1)): UnitAbilities((ability,), (), (item,), None)}
 
     data = stage_data(found, STAGE, "1.4.0", "9416000a", UnitData(abilities=abilities))
 
@@ -245,12 +254,15 @@ AIR_AND_GROUND = frozenset({stage.Terrain.ATMOSPHERIC, stage.Terrain.GROUND})
 AIR = frozenset({stage.Terrain.ATMOSPHERIC})
 
 
-def with_terrain(cells: dict[geo.MapCell, stage.CellTerrain]) -> stage.StageData:
+def with_terrain(cells: dict[WorldCell, stage.CellTerrain]) -> stage.StageData:
     return stage_data(judgment({}, {}), STAGE, "1.4.0", "9416000a", UnitData(), cells)
 
 
 def test_the_stage_data_keeps_the_terrain_and_its_source():
-    cells = {(0, 0): stage.CellTerrain(AIR_AND_GROUND, BOX), (1, 0): stage.CellTerrain(AIR, UNIT)}
+    cells = {
+        WorldCell((0, 0)): stage.CellTerrain(AIR_AND_GROUND, BOX),
+        WorldCell((1, 0)): stage.CellTerrain(AIR, UNIT),
+    }
 
     assert with_terrain(cells).terrain == cells
 
@@ -261,8 +273,8 @@ def test_a_unit_takes_the_last_read_grade_of_each_terrain():
         panel = read.TerrainAdaptability(grades, None)
         return read.UnitDetailReading(None, None, None, None, None, terrain_adaptability=panel)
 
-    found = judgment({(1, 1): 0}, {0: enemy()})
-    (unit,) = surveyed(found, details={(1, 1): (page(3, 2), page(None, 1))}).units
+    found = judgment({WorldCell((1, 1)): 0}, {0: enemy()})
+    (unit,) = surveyed(found, details={WorldCell((1, 1)): (page(3, 2), page(None, 1))}).units
 
     assert unit.detail.terrain_adaptability == stage.TerrainAdaptability(space=1, ground=3)
 
@@ -278,8 +290,11 @@ NAMES = stage.StageNames(("諾耶・吉爾 (EX)",), ("阿納貝爾・卡多",), 
 
 
 def test_a_unit_takes_the_combination_info_and_the_names_surveyed_at_its_anchor():
-    found = judgment({(1, 1): 7, (3, 2): 8}, {7: enemy(1), 8: enemy(2)})
-    data = UnitData(combinations={(1, 1): COMBINATION, (3, 2): None}, names={(1, 1): NAMES})
+    found = judgment({WorldCell((1, 1)): 7, WorldCell((3, 2)): 8}, {7: enemy(1), 8: enemy(2)})
+    data = UnitData(
+        combinations={WorldCell((1, 1)): COMBINATION, WorldCell((3, 2)): None},
+        names={WorldCell((1, 1)): NAMES},
+    )
 
     first, second = stage_data(found, STAGE, "1.4.0", "9416000a", data).units
 
@@ -299,7 +314,14 @@ def labeled(label: read.FactionLabel | None) -> read.UnitDetailReading:
 
 
 OURS = judgment(
-    {(1, 1): 0, (4, 2): 1, (5, 2): 1, (4, 3): 1, (5, 3): 1, (0, 0): 2},
+    {
+        WorldCell((1, 1)): 0,
+        WorldCell((4, 2)): 1,
+        WorldCell((5, 2)): 1,
+        WorldCell((4, 3)): 1,
+        WorldCell((5, 3)): 1,
+        WorldCell((0, 0)): 2,
+    },
     {0: enemy(), 1: geo.MapUnit(True, None, None), 2: geo.MapUnit(True, None, None)},
 )
 
@@ -308,15 +330,15 @@ def test_the_sortie_holds_each_unit_that_the_player_controls_with_its_whole_deta
     page = labeled(read.FactionLabel.PLAYER)
     data = UnitData(
         details={
-            (4, 2): (page, tab(RAISED), tab(BONUS), tab(RAISED), tab(BONUS)),
-            (0, 0): (page,),
+            WorldCell((4, 2)): (page, tab(RAISED), tab(BONUS), tab(RAISED), tab(BONUS)),
+            WorldCell((0, 0)): (page,),
         },
-        lists={(4, 2): ((WEAPON,), (), (SKILL,))},
-        combinations={(4, 2): COMBINATION},
-        names={(4, 2): NAMES},
+        lists={WorldCell((4, 2)): ((WEAPON,), (), (SKILL,))},
+        combinations={WorldCell((4, 2)): COMBINATION},
+        names={WorldCell((4, 2)): NAMES},
     )
 
-    first, large = sortie_units(OURS, data, {(4, 2): sortie_panel()})
+    first, large = sortie_units(OURS, data, {WorldCell((4, 2)): sortie_panel()})
 
     assert (first.pos, first.size) == ((0, 0), (1, 1))
     assert (large.pos, large.size) == ((4, 2), (2, 2))
@@ -336,7 +358,7 @@ def test_the_sortie_holds_each_unit_that_the_player_controls_with_its_whole_deta
 def test_a_controlled_unit_without_our_label_stays_in_the_sortie_without_a_faction(
     label: read.FactionLabel | None,
 ):
-    data = UnitData(details={(4, 2): (labeled(label),)})
+    data = UnitData(details={WorldCell((4, 2)): (labeled(label),)})
 
     _, unit = sortie_units(OURS, data, {})
 

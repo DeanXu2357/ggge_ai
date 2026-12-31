@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pytest
 
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Phase,
@@ -256,15 +257,18 @@ def test_converts_every_field_of_the_map_reading() -> None:
     enemy_mech = MechPanel(PanelIcon.YELLOW, None, 9000, None, None, None, None)
     enemy_pilot = PilotPanel(PanelIcon.GRAY, None, None, None, None, None, None)
     reading = MapReading(
-        cells={(0, 0): CellReading.OCCUPIED, (1, 0): CellReading.UNREADABLE},
+        cells={
+            ScreenCell((0, 0)): CellReading.OCCUPIED,
+            ScreenCell((1, 0)): CellReading.UNREADABLE,
+        },
         borders=frozenset({Edge.TOP}),
-        units=(UnitReading((0, 0), (1, 1), True, False, True, cropped=True),),
-        markers={(1, 0): frozenset({Marker.ENEMY_MOVE_RANGE})},
-        places={(0, 0): CellPlace((700, 400), corners)},
+        units=(UnitReading(ScreenCell((0, 0)), (1, 1), True, False, True, cropped=True),),
+        markers={ScreenCell((1, 0)): frozenset({Marker.ENEMY_MOVE_RANGE})},
+        places={ScreenCell((0, 0)): CellPlace((700, 400), corners)},
         panel=UnitPanel(mech, pilot),
         enemy_panel=UnitPanel(enemy_mech, enemy_pilot),
         camera=CameraView((1.75, 4.61), (9.6, 4.7)),
-        tap_mark=TapMarkReading((1, 0), (Terrain.ATMOSPHERIC, Terrain.SPACE)),
+        tap_mark=TapMarkReading(ScreenCell((1, 0)), (Terrain.ATMOSPHERIC, Terrain.SPACE)),
     )
 
     situation = _interpreter(MockScreenModel(OVERVIEW), MockMapParser(reading)).interpret(
@@ -273,11 +277,11 @@ def test_converts_every_field_of_the_map_reading() -> None:
 
     assert situation is not None
     assert situation.map == SeenMap(
-        cells={(0, 0): SeenCell.OCCUPIED, (1, 0): SeenCell.UNREADABLE},
+        cells={ScreenCell((0, 0)): SeenCell.OCCUPIED, ScreenCell((1, 0)): SeenCell.UNREADABLE},
         borders=frozenset({SeenEdge.TOP}),
-        units=(SeenUnit((0, 0), (1, 1), True, False, True, True),),
-        markers={(1, 0): frozenset({SeenMarker.ENEMY_MOVE_RANGE})},
-        places={(0, 0): SeenCellPlace((700, 400), corners)},
+        units=(SeenUnit(ScreenCell((0, 0)), (1, 1), True, False, True, True),),
+        markers={ScreenCell((1, 0)): frozenset({SeenMarker.ENEMY_MOVE_RANGE})},
+        places={ScreenCell((0, 0)): SeenCellPlace((700, 400), corners)},
         panel=SeenUnitPanel(
             SeenMechPanel(SeenPanelIcon.RED, None, 20000, 20, -1500, None, "KILL"),
             SeenPilotPanel(SeenPanelIcon.BLUE, None, 0, 12, SeenPilotState.STRONG, 300, 1),
@@ -287,7 +291,7 @@ def test_converts_every_field_of_the_map_reading() -> None:
             SeenPilotPanel(SeenPanelIcon.GRAY, None, None, None, None, None, None),
         ),
         camera=SeenCameraView((1.75, 4.61), (9.6, 4.7)),
-        tap_mark=SeenTapMark((1, 0), (SeenTerrain.ATMOSPHERIC, SeenTerrain.SPACE)),
+        tap_mark=SeenTapMark(ScreenCell((1, 0)), (SeenTerrain.ATMOSPHERIC, SeenTerrain.SPACE)),
     )
 
 

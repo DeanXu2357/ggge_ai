@@ -4,15 +4,18 @@ import pytest
 
 from ggge_ai_2.agent.camera_room import camera_room
 from ggge_ai_2.belief.contract import CameraView, CellReading, Edge, MapReading
+from ggge_ai_2.cells import ScreenCell
 
 # The column and the row of the grid at the middle of the screen.
 MIDDLE = (8.95, 4.03)
 
 
 def reading(columns: range, rows: range, borders: set[Edge]) -> MapReading:
-    """A reading of the grid cells in 'columns' and 'rows'. The first of these cells is view cell
+    """A reading of the grid cells in 'columns' and 'rows'. The first of these cells is screen cell
     (0, 0)."""
-    cells = {(x, y): CellReading.EMPTY for x in range(len(columns)) for y in range(len(rows))}
+    cells = {
+        ScreenCell((x, y)): CellReading.EMPTY for x in range(len(columns)) for y in range(len(rows))
+    }
     camera = CameraView((MIDDLE[0] - columns.start, MIDDLE[1] - rows.start), (9.6, 4.7))
     return MapReading(cells, frozenset(borders), (), {}, {}, None, None, camera)
 

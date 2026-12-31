@@ -15,6 +15,7 @@ import numpy as np
 import psycopg
 import pytest
 
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.gamedata.store import database_url
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
@@ -63,7 +64,7 @@ def mask(seed: int) -> NameMask:
     return NameMask(np.random.default_rng(seed).integers(0, 2, (14, 60), np.uint8) * 255)
 
 
-def enemy(pos: tuple[int, int], seed: int) -> StageUnit:
+def enemy(pos: WorldCell, seed: int) -> StageUnit:
     brief = UnitBrief(
         mech_role=UnitRole.ATTACK,
         mech_name=mask(seed),
@@ -238,11 +239,15 @@ def stage_data(stage: str, app_version: str = "1.4.0", code_version: str = "9416
         columns=24,
         rows=14,
         terrain={
-            (0, 0): CellTerrain(frozenset({Terrain.SPACE}), TerrainSource.UNIT),
-            (3, 2): CellTerrain(frozenset(Terrain), TerrainSource.BOX),
+            WorldCell((0, 0)): CellTerrain(frozenset({Terrain.SPACE}), TerrainSource.UNIT),
+            WorldCell((3, 2)): CellTerrain(frozenset(Terrain), TerrainSource.BOX),
         },
-        deploy_cells=((5, 7), (4, 7)),
-        units=(enemy((10, 3), 1), enemy((12, 5), 2), enemy((0, 13), 3)),
+        deploy_cells=(WorldCell((5, 7)), WorldCell((4, 7))),
+        units=(
+            enemy(WorldCell((10, 3)), 1),
+            enemy(WorldCell((12, 5)), 2),
+            enemy(WorldCell((0, 13)), 3),
+        ),
         victory=(),
         events=(),
         run_id="20261201-154626",

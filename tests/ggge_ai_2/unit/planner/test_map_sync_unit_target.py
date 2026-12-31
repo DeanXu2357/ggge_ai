@@ -23,10 +23,11 @@ from ggge_ai_2.belief.contract import (
     UiSource,
     UnitReading,
 )
+from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.mapgeom.contract import (
     Axis,
     CellContent,
-    MapCell,
+    JoinedViews,
     MapJudgment,
     MapUnit,
     NameMask,
@@ -47,15 +48,17 @@ OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 COLUMNS, ROWS = 12, 10
 # The view shows 9 columns and 7 rows of the map.
 WIDTH, HEIGHT = 9, 7
-EVERY = frozenset((x, y) for x in range(COLUMNS) for y in range(ROWS))
+EVERY = frozenset(WorldCell((x, y)) for x in range(COLUMNS) for y in range(ROWS))
 # The view at this camera place shows the right border of the map and not the top border.
-AT = (3, 1)
+AT = WorldCell((3, 1))
 RIGHT_STOP = {Edge.RIGHT: 0}
-# The target in the middle of the view, at view cell (4, 3), and the cells over it that a HUD
+# The target in the middle of the view, at screen cell (4, 3), and the cells over it that a HUD
 # rectangle hides.
-MIDDLE, OVER_MIDDLE = (7, 4), ((3, 2), (4, 2), (5, 2))
-# The target in the last column but one, at view cell (7, 3).
-EDGE, OVER_EDGE = (10, 4), ((6, 2), (7, 2))
+MIDDLE = WorldCell((7, 4))
+OVER_MIDDLE = tuple(map(ScreenCell, ((3, 2), (4, 2), (5, 2))))
+# The target in the last column but one, at screen cell (7, 3).
+EDGE = WorldCell((10, 4))
+OVER_EDGE = tuple(map(ScreenCell, ((6, 2), (7, 2))))
 
 
 def brief() -> UnitBrief:
@@ -64,7 +67,7 @@ def brief() -> UnitBrief:
     return UnitBrief(role, name, 5000, 120, role, name, 0, 12, PilotState.NORMAL)
 
 
-def finished(target: MapCell) -> MapJudgment:
+def finished(target: WorldCell) -> MapJudgment:
     """The finished map with one enemy, on 'target', that the harvest has not visited."""
     return MapJudgment(
         stage=None,
@@ -78,7 +81,6 @@ def finished(target: MapCell) -> MapJudgment:
         uncertain=frozenset(),
         unit_cells={target: 0},
         units={0: MapUnit(False, True, brief())},
-        current=None,
     )
 
 
@@ -87,22 +89,21 @@ class PlacedGeometry:
     """Give the finished map, with each view at the camera place 'at'."""
 
     map: MapJudgment
-    at: Move
+    at: WorldCell
 
-    def judge(self, views: Sequence[View]) -> MapJudgment | None:
-        x, y = self.at
-        return replace(self.map, current=frozenset((cx + x, cy + y) for cx, cy in views[-1].cells))
-
-    def placement(self, views: Sequence[View]) -> dict[int, tuple[int, int]]:
+    def judge(self, views: Sequence[View]) -> JoinedViews:
         # The terrain boxes of the map come from views before the first view of the test.
-        return {index: (0, 0) for index in range(-len(EVERY), 0)}
+        earlier = {index: WorldCell((0, 0)) for index in range(-len(EVERY), 0)}
+        return JoinedViews(self.map, earlier | {len(views) - 1: self.at})
 
-    def locate(self, judgment: MapJudgment, view: View, marked: MapCell | None) -> Move | None:
+    def locate(
+        self, judgment: MapJudgment, view: View, marked: WorldCell | None
+    ) -> WorldCell | None:
         return self.at
 
 
 def survey(
-    target: MapCell, room: Mapping[Edge, int] = RIGHT_STOP
+    target: WorldCell, room: Mapping[Edge, int] = RIGHT_STOP
 ) -> tuple[MapSyncPlanner, PlacedGeometry]:
     """A planner whose map has the terrain of each empty cell. The camera has the room 'room'
     in each frame, and no limit toward a border without an entry."""
@@ -112,24 +113,25 @@ def survey(
     )
     known = sorted(EVERY - {target})
     plan._boxes.update(
-        (-index, (cell, frozenset({Terrain.SPACE}))) for index, cell in enumerate(known, 1)
+        (-index, (ScreenCell(cell), frozenset({Terrain.SPACE})))
+        for index, cell in enumerate(known, 1)
     )
     return plan, geometry
 
 
-def reading(target: MapCell, at: Move, hidden: Sequence[tuple[int, int]]) -> MapReading:
-    """The view of the map at the camera place 'at'. A HUD rectangle hides the view cells in
+def reading(target: WorldCell, at: WorldCell, hidden: Sequence[ScreenCell]) -> MapReading:
+    """The view of the map at the camera place 'at'. A HUD rectangle hides the screen cells in
     'hidden'."""
-    cells: dict[tuple[int, int], CellReading] = {}
+    cells: dict[ScreenCell, CellReading] = {}
     for x in range(WIDTH):
         for y in range(HEIGHT):
-            cell = (x + at[0], y + at[1])
+            cell = WorldCell((x + at[0], y + at[1]))
             if cell not in EVERY:
                 continue
             seen = CellReading.OCCUPIED if cell == target else CellReading.EMPTY
-            cells[(x, y)] = CellReading.UNREADABLE if (x, y) in hidden else seen
-    view = (target[0] - at[0], target[1] - at[1])
-    units = (UnitReading(view, (1, 1), False, False, False),) if view in cells else ()
+            cells[ScreenCell((x, y))] = CellReading.UNREADABLE if (x, y) in hidden else seen
+    pos = ScreenCell((target[0] - at[0], target[1] - at[1]))
+    units = (UnitReading(pos, (1, 1), False, False, False),) if pos in cells else ()
     borders = {
         Edge.LEFT: at[0] <= 0,
         Edge.TOP: at[1] <= 0,
@@ -137,7 +139,7 @@ def reading(target: MapCell, at: Move, hidden: Sequence[tuple[int, int]]) -> Map
         Edge.BOTTOM: at[1] + HEIGHT >= ROWS,
     }
 
-    def place(cell: tuple[int, int]) -> CellPlace:
+    def place(cell: ScreenCell) -> CellPlace:
         x, y = 400 + cell[0] * 125, 100 + cell[1] * 125
         return CellPlace((x + 62, y + 62), ((x, y), (x + 125, y), (x + 125, y + 125), (x, y + 125)))
 
@@ -169,18 +171,18 @@ def belief(senses: Sequence[Sensed]) -> Belief:
 class Camera:
     """Give the planner one frame after each action. The camera stays where the test puts it."""
 
-    def __init__(self, plan: MapSyncPlanner, geometry: PlacedGeometry, target: MapCell) -> None:
+    def __init__(self, plan: MapSyncPlanner, geometry: PlacedGeometry, target: WorldCell) -> None:
         self.plan, self.geometry, self.target = plan, geometry, target
         self.senses: list[Sensed] = []
 
-    def see(self, hidden: Sequence[tuple[int, int]], mark: TapMarkReading | None = None) -> None:
+    def see(self, hidden: Sequence[ScreenCell], mark: TapMarkReading | None = None) -> None:
         item = reading(self.target, self.geometry.at, hidden)
         self.senses.append(sensed(len(self.senses) + 1, replace(item, tap_mark=mark)))
 
     def decide(self) -> MapSyncAction:
         return self.plan.decide(belief(self.senses))
 
-    def next_move(self, hidden: Sequence[tuple[int, int]]) -> MapSyncAction:
+    def next_move(self, hidden: Sequence[ScreenCell]) -> MapSyncAction:
         """Decide on a new frame. After a tap for the mark, decide again on the frame with the
         mark. Return the first action that is not a tap for the mark."""
         self.see(hidden)
@@ -191,7 +193,7 @@ class Camera:
         return action
 
 
-def first_move(target: MapCell, hidden: Sequence[tuple[int, int]]) -> MapSyncAction:
+def first_move(target: WorldCell, hidden: Sequence[ScreenCell]) -> MapSyncAction:
     plan, geometry = survey(target)
     return Camera(plan, geometry, target).next_move(hidden)
 
@@ -213,8 +215,8 @@ def test_a_unit_at_the_border_moves_inside_the_camera_room_and_is_tapped() -> No
 
     assert camera.next_move(OVER_EDGE) == MoveCamera((0, -1))
 
-    geometry.at = (AT[0], AT[1] - 1)
-    assert camera.next_move(OVER_EDGE) == TapEnemy((7, 4))
+    geometry.at = WorldCell((AT[0], AT[1] - 1))
+    assert camera.next_move(OVER_EDGE) == TapEnemy(ScreenCell((7, 4)))
 
 
 # The target at (7, 3) needs the cells (6, 2) to (8, 4). The cells right of it are hidden, so a
@@ -223,7 +225,7 @@ def test_a_unit_at_the_border_moves_inside_the_camera_room_and_is_tapped() -> No
 def test_a_unit_moves_to_a_tap_place_that_the_camera_can_reach(room: int, move: Move) -> None:
     plan, geometry = survey(EDGE, {Edge.RIGHT: room})
 
-    action = Camera(plan, geometry, EDGE).next_move(((8, 2), (8, 3)))
+    action = Camera(plan, geometry, EDGE).next_move((ScreenCell((8, 2)), ScreenCell((8, 3))))
 
     assert action == MoveCamera(move)
 
@@ -248,3 +250,19 @@ def test_a_camera_place_that_the_camera_did_not_reach_is_not_asked_again() -> No
 
     assert isinstance(again, SurveyDone)
     assert MIDDLE in plan.gaps
+
+
+def test_a_unit_in_columns_that_the_hud_covers_moves_to_where_a_tap_reaches_it() -> None:
+    # The HUD covers the columns 7 and 8 of the view. The target is between the screen edges, at
+    # screen cell (7, 3), so the move takes it to the nearest cell with readable cells around it.
+    plan, geometry = survey(EDGE, {})
+    seen = reading(EDGE, AT, ())
+    cells = {cell: value for cell, value in seen.cells.items() if cell[0] < 7}
+    covered = replace(seen, cells=cells, units=())
+    mark = plan.decide(belief([sensed(1, covered)]))
+    assert isinstance(mark, TapEmpty)
+    marked = replace(covered, tap_mark=TapMarkReading(mark.cell, None))
+
+    action = plan.decide(belief([sensed(1, covered), sensed(2, marked)]))
+
+    assert action == MoveCamera((2, 0))

@@ -7,12 +7,10 @@ from typing import Protocol
 
 import numpy as np
 
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.stream.contract import Frame
 
 ScreenPoint = tuple[int, int]
-# A cell is (column, row) of a map cell that the frame shows whole and that no element
-# covers. (0, 0) is the top-left corner of the box around these cells.
-ViewCell = tuple[int, int]
 
 
 class Screen(StrEnum):
@@ -106,7 +104,7 @@ class SeenUnit:
     # The anchor is the cell of the footprint with the least column and the least row,
     # as 'pos' in the battle engine. A unit cut by the frame edge can have its anchor
     # outside the frame.
-    pos: ViewCell
+    pos: ScreenCell
     size: tuple[int, int]
     # None when the screen does not draw the chevrons, or the frame does not show the place
     # of the chevron above the unit.
@@ -179,7 +177,7 @@ class SeenTerrain(StrEnum):
 # The mark that a tap on an empty cell leaves: a fill on the cell and a terrain box above it.
 @dataclass(frozen=True)
 class SeenTapMark:
-    cell: ViewCell
+    cell: ScreenCell
     # The icons of the terrain box from left to right. None when the box is outside the frame.
     terrain: tuple[SeenTerrain, ...] | None
 
@@ -196,7 +194,7 @@ class SeenCellPlace:
 # to the borders of the map.
 @dataclass(frozen=True)
 class SeenCameraView:
-    # The middle of the screen in view cells. The cell (x, y) is from x to x + 1 and from y to
+    # The middle of the screen in screen cells. The cell (x, y) is from x to x + 1 and from y to
     # y + 1.
     centre: tuple[float, float]
     # The longest distance from the centre to a screen edge, on x and on y. The camera tilts
@@ -206,12 +204,12 @@ class SeenCameraView:
 
 @dataclass(frozen=True)
 class SeenMap:
-    cells: Mapping[ViewCell, SeenCell]
+    cells: Mapping[ScreenCell, SeenCell]
     borders: frozenset[SeenEdge]
     units: tuple[SeenUnit, ...]
-    markers: Mapping[ViewCell, frozenset[SeenMarker]]
+    markers: Mapping[ScreenCell, frozenset[SeenMarker]]
     # The place on the screen of each readable cell in this frame.
-    places: Mapping[ViewCell, SeenCellPlace]
+    places: Mapping[ScreenCell, SeenCellPlace]
     # The panel of the selected unit at the top right.
     panel: SeenUnitPanel | None
     # The panel of the selected enemy at the top left.
@@ -222,9 +220,8 @@ class SeenMap:
     # 'covered_cells' are under the HUD or the text line of this frame. What they hold is not
     # known. 'max_covered_cells' also has the squares that the enemy panel, a longer text or
     # the buttons can cover at the same camera place. This frame can show those squares. A
-    # number is negative when the square is left of or above all readable cells.
-    covered_cells: frozenset[ViewCell] = frozenset()
-    max_covered_cells: frozenset[ViewCell] = frozenset()
+    covered_cells: frozenset[ScreenCell] = frozenset()
+    max_covered_cells: frozenset[ScreenCell] = frozenset()
 
 
 class SeenParameterKind(StrEnum):

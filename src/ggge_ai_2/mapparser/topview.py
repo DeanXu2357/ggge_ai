@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import Rect, ViewCell
-from ggge_ai_2.mapparser.lattice import Lattice
+from ggge_ai_2.mapparser.contract import Rect
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell
 
 # The top view has CELL x CELL pixels in each cell at every zoom level.
 CELL = 96
@@ -34,11 +34,11 @@ class TopView:
     def rows(self) -> int:
         return self.image.shape[0] // CELL
 
-    def origin(self, cell: ViewCell) -> tuple[int, int]:
+    def origin(self, cell: LatticeCell) -> tuple[int, int]:
         """Return the (x, y) pixel of the top left corner of the cell."""
         return (cell[0] - self.first_column) * CELL, (cell[1] - self.first_row) * CELL
 
-    def cell(self, cell: ViewCell) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def cell(self, cell: LatticeCell) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return the image, the white channel and the visibility of the cell."""
         left, top = self.origin(cell)
         window = (slice(top, top + CELL), slice(left, left + CELL))

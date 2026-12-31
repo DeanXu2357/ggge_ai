@@ -7,7 +7,8 @@ from typing import cast
 
 from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading
 from ggge_ai_2.belief.contract import UiBasis, UiSource, UnitPanel
-from ggge_ai_2.mapgeom.contract import MapCell, MapGeometry, MapJudgment
+from ggge_ai_2.cells import ScreenCell, WorldCell
+from ggge_ai_2.mapgeom.contract import MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
 from ggge_ai_2.planner.map_moves import CameraRoom, TapEnemy
@@ -21,26 +22,26 @@ from tests.ggge_ai_2.fakes.domain import FakeDomain
 from tests.ggge_ai_2.spans import named, recorded_spans
 
 BELIEF = Belief(UiState(UiScreen.PLAYER_PHASE_OVERVIEW), UiBasis(UiSource.SEEN, 1), FakeDomain())
-ACTION = TapEnemy((1, 2))
-CELL: MapCell = (3, 4)
+ACTION = TapEnemy(ScreenCell((1, 2)))
+CELL: WorldCell = WorldCell((3, 4))
 
 
 @dataclass
 class FakeSync:
     judgment: MapJudgment | None = None
-    details: Mapping[MapCell, tuple[UnitDetailReading, ...]] = field(default_factory=dict)
-    terrain_boxes: Mapping[MapCell, frozenset[Terrain]] = field(default_factory=dict)
-    unit_terrain: Mapping[MapCell, Terrain] = field(default_factory=dict)
-    terrain_unread: Mapping[MapCell, str] = field(default_factory=lambda: {CELL: "unread"})
-    lists: Mapping[MapCell, SurveyedList | None] = field(default_factory=dict)
-    abilities: Mapping[MapCell, SurveyedAbilities | None] = field(default_factory=dict)
-    combinations: Mapping[MapCell, SurveyedCombination | None] = field(default_factory=dict)
-    gaps: Mapping[MapCell, tuple[Gap, ...]] = field(default_factory=dict)
-    panels: Mapping[MapCell, UnitPanel | None] = field(default_factory=dict)
-    mech_properties: Mapping[MapCell, tuple[MechPropertyRow, ...] | None] = field(
+    details: Mapping[WorldCell, tuple[UnitDetailReading, ...]] = field(default_factory=dict)
+    terrain_boxes: Mapping[WorldCell, frozenset[Terrain]] = field(default_factory=dict)
+    unit_terrain: Mapping[WorldCell, Terrain] = field(default_factory=dict)
+    terrain_unread: Mapping[WorldCell, str] = field(default_factory=lambda: {CELL: "unread"})
+    lists: Mapping[WorldCell, SurveyedList | None] = field(default_factory=dict)
+    abilities: Mapping[WorldCell, SurveyedAbilities | None] = field(default_factory=dict)
+    combinations: Mapping[WorldCell, SurveyedCombination | None] = field(default_factory=dict)
+    gaps: Mapping[WorldCell, tuple[Gap, ...]] = field(default_factory=dict)
+    panels: Mapping[WorldCell, UnitPanel | None] = field(default_factory=dict)
+    mech_properties: Mapping[WorldCell, tuple[MechPropertyRow, ...] | None] = field(
         default_factory=dict
     )
-    visits: Mapping[MapCell, int] = field(default_factory=lambda: {CELL: 2})
+    visits: Mapping[WorldCell, int] = field(default_factory=lambda: {CELL: 2})
     done: bool = False
     phase: MapSyncPhase = MapSyncPhase.EXPLORE
 

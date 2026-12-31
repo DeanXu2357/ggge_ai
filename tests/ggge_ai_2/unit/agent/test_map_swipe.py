@@ -9,6 +9,7 @@ from ggge_ai_2.agent.map_swipe import (
     camera_swipe,
     swipe_map,
 )
+from ggge_ai_2.cells import ScreenCell
 
 
 def cell_place(cx: int, cy: int, size: int = CELL_PIXELS) -> CellPlace:
@@ -26,14 +27,14 @@ def reading_with(
     empty: tuple[tuple[int, int], ...] = (),
     occupied: tuple[tuple[int, int], ...] = (),
 ) -> MapReading:
-    cells: dict[tuple[int, int], CellReading] = {}
-    places: dict[tuple[int, int], CellPlace] = {}
+    cells: dict[ScreenCell, CellReading] = {}
+    places: dict[ScreenCell, CellPlace] = {}
     for index, (cx, cy) in enumerate(empty):
-        cells[(index, 0)] = CellReading.EMPTY
-        places[(index, 0)] = cell_place(cx, cy)
+        cells[ScreenCell((index, 0))] = CellReading.EMPTY
+        places[ScreenCell((index, 0))] = cell_place(cx, cy)
     for index, (cx, cy) in enumerate(occupied):
-        cells[(index, 1)] = CellReading.OCCUPIED
-        places[(index, 1)] = cell_place(cx, cy)
+        cells[ScreenCell((index, 1))] = CellReading.OCCUPIED
+        places[ScreenCell((index, 1))] = cell_place(cx, cy)
     return MapReading(
         cells, frozenset(), (), {}, places, None, None, CameraView((0.0, 0.0), (9.0, 4.0))
     )

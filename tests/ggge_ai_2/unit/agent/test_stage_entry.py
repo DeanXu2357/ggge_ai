@@ -39,6 +39,7 @@ from ggge_ai_2.agent.stage_plan_controller import (
 from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
+from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_moves import CameraRoom
@@ -95,17 +96,18 @@ class MockStageStore:
 @dataclass(frozen=True)
 class MockMapGeometry:
     judgment: geo.MapJudgment | None
+    placed: bool = True
 
-    def judge(self, views: object) -> geo.MapJudgment | None:
-        return self.judgment
-
-    def placement(self, views: Sequence[geo.View]) -> dict[int, tuple[int, int]]:
-        return {index: (0, 0) for index in range(len(views))}
+    def judge(self, views: Sequence[geo.View]) -> geo.JoinedViews | None:
+        if self.judgment is None:
+            return None
+        placed = range(len(views)) if self.placed else ()
+        return geo.JoinedViews(self.judgment, {index: WorldCell((0, 0)) for index in placed})
 
     def locate(
-        self, judgment: geo.MapJudgment, view: geo.View, marked: geo.MapCell | None
-    ) -> tuple[int, int] | None:
-        return (0, 0)
+        self, judgment: geo.MapJudgment, view: geo.View, marked: WorldCell | None
+    ) -> WorldCell | None:
+        return WorldCell((0, 0))
 
 
 def on(screen: UiScreen, auto: UiAutoMode | None = MANUAL, at: float = 10.0) -> Belief:
@@ -153,12 +155,12 @@ def brief(seed: int, hp: int = 5000) -> geo.UnitBrief:
     )
 
 
-def board(hp: int = 5000, uncertain: frozenset[geo.MapCell] = frozenset()) -> geo.MapJudgment:
+def board(hp: int = 5000, uncertain: frozenset[WorldCell] = frozenset()) -> geo.MapJudgment:
     enemy = geo.MapUnit(False, True, brief(1, hp))
     sortie = geo.MapUnit(True, None, None)
     occupied = {(1, 1), (2, 0)}
     cells = {
-        (x, y): geo.CellContent.OCCUPIED if (x, y) in occupied else geo.CellContent.EMPTY
+        WorldCell((x, y)): geo.CellContent.OCCUPIED if (x, y) in occupied else geo.CellContent.EMPTY
         for x in range(4)
         for y in range(3)
         if (x, y) not in uncertain
@@ -171,9 +173,8 @@ def board(hp: int = 5000, uncertain: frozenset[geo.MapCell] = frozenset()) -> ge
         rows=geo.Axis(3, True, True),
         cells=cells,
         uncertain=uncertain,
-        unit_cells={(1, 1): 0, (2, 0): 1},
+        unit_cells={WorldCell((1, 1)): 0, WorldCell((2, 0)): 1},
         units={0: enemy, 1: sortie},
-        current=frozenset({(0, 0)}),
     )
 
 
@@ -248,15 +249,15 @@ TAB_PAGE = read.UnitDetailReading(
     read.MechParameters(10, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
     read.PilotParameters(9, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
 )
-DETAILS = {(1, 1): (SUMMARY_PAGE, TAB_PAGE)}
+DETAILS = {WorldCell((1, 1)): (SUMMARY_PAGE, TAB_PAGE)}
 # The enemy of 'board' is locked and its panel shows.
 LOCKED = MapReading(
-    {(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
-    | {(1, 1): CellReading.OCCUPIED, (2, 0): CellReading.OCCUPIED},
+    {ScreenCell((x, y)): CellReading.EMPTY for x in range(4) for y in range(3)}
+    | {ScreenCell((1, 1)): CellReading.OCCUPIED, ScreenCell((2, 0)): CellReading.OCCUPIED},
     frozenset(),
     (
-        UnitReading((1, 1), (1, 1), False, False, True, False),
-        UnitReading((2, 0), (1, 1), True, False, False, False),
+        UnitReading(ScreenCell((1, 1)), (1, 1), False, False, True, False),
+        UnitReading(ScreenCell((2, 0)), (1, 1), True, False, False, False),
     ),
     {},
     {},
@@ -269,7 +270,9 @@ LOCKED = MapReading(
 )
 
 
-EMPTY_CELLS = tuple((x, y) for y in range(3) for x in range(4) if (x, y) not in {(1, 1), (2, 0)})
+EMPTY_CELLS = tuple(
+    ScreenCell((x, y)) for y in range(3) for x in range(4) if (x, y) not in {(1, 1), (2, 0)}
+)
 MENU = UiScreen.SELECT_ACTION_IN_BATTLE
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
 MASK = read.NameTemplate(np.ones((4, 4), np.uint8))
@@ -325,10 +328,16 @@ def combination_page(view: np.ndarray) -> read.UnitDetailReading:
     )
 
 
+def unplaced(setup: StageSurvey) -> StageSurvey:
+    """The survey where no frame finds its place on the map."""
+    assert isinstance(setup.geometry, MockMapGeometry)
+    return replace(setup, geometry=replace(setup.geometry, placed=False))
+
+
 def surveyed(
     setup: StageSurvey,
     tabs: tuple[tuple[UiScreen, read.UnitDetailReading], ...],
-    boxes: tuple[tuple[int, int], ...] = EMPTY_CELLS,
+    boxes: tuple[ScreenCell, ...] = EMPTY_CELLS,
     sortie: read.UnitDetailReading = SORTIE_PAGE,
     finished: bool = True,
 ) -> tuple[StagePlan, Belief]:
@@ -372,7 +381,7 @@ def surveyed(
 
 def surveyed_plan(
     setup: StageSurvey,
-    boxes: tuple[tuple[int, int], ...] = EMPTY_CELLS,
+    boxes: tuple[ScreenCell, ...] = EMPTY_CELLS,
     sortie: read.UnitDetailReading = SORTIE_PAGE,
 ) -> tuple[StagePlan, Belief]:
     """Run the survey with each list of the enemy read to its end."""
@@ -505,7 +514,7 @@ def test_a_resurvey_surveys_a_stage_with_data():
 
 
 def test_an_unfinished_survey_goes_on_after_a_rethink():
-    setup = survey(MockStageStore(), replace(board(uncertain=frozenset({(3, 2)})), current=None))
+    setup = unplaced(survey(MockStageStore(), board(uncertain=frozenset({WorldCell((3, 2))}))))
     previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
     belief = given(on(OVERVIEW, at=1.0), readings(1.0))
     previous.next(belief)
@@ -554,7 +563,7 @@ def test_a_finished_resurvey_adds_its_run_and_compares_nothing(
 
 
 def test_a_lock_frame_in_the_survey_gives_the_unlock_step():
-    setup = survey(MockStageStore(), board(uncertain=frozenset({(3, 2)})))
+    setup = survey(MockStageStore(), board(uncertain=frozenset({WorldCell((3, 2))})))
     locked = replace(on(OVERVIEW, at=1.0), screen_lock=ScreenLock.ICON)
 
     step = stage_plan(StageEntry.PASSED, setup, surveying=True).next(given(locked, readings(1.0)))
@@ -726,7 +735,10 @@ def test_the_survey_gets_the_background_reader():
 def test_a_controlled_unit_without_our_label_logs_an_error_and_is_not_stored(
     label: read.FactionLabel | None, caplog: pytest.LogCaptureFixture
 ):
-    details = {(1, 1): (SUMMARY_PAGE,), (2, 0): (replace(SORTIE_PAGE, faction_label=label),)}
+    details = {
+        WorldCell((1, 1)): (SUMMARY_PAGE,),
+        WorldCell((2, 0)): (replace(SORTIE_PAGE, faction_label=label),),
+    }
 
     with caplog.at_level(logging.WARNING):
         check_factions(board(), details)
@@ -742,7 +754,7 @@ def test_a_controlled_unit_without_our_label_logs_an_error_and_is_not_stored(
 
 
 def test_a_label_that_differs_keeps_the_classification(caplog: pytest.LogCaptureFixture):
-    details = {(1, 1): (SORTIE_PAGE,), (2, 0): (SORTIE_PAGE,)}
+    details = {WorldCell((1, 1)): (SORTIE_PAGE,), WorldCell((2, 0)): (SORTIE_PAGE,)}
 
     with caplog.at_level(logging.WARNING):
         check_factions(board(), details)
@@ -841,8 +853,8 @@ def test_a_survey_stage_run_surveys_a_stage_with_data():
 
 
 def test_a_survey_stage_run_goes_on_during_the_survey():
-    judged = replace(board(uncertain=frozenset({(3, 2)})), current=None)
-    setup = replace(survey(MockStageStore(), judged), survey_stage=True)
+    setup = unplaced(survey(MockStageStore(), board(uncertain=frozenset({WorldCell((3, 2))}))))
+    setup = replace(setup, survey_stage=True)
     previous = stage_plan(StageEntry.PASSED, setup, surveying=True)
     belief = given(on(OVERVIEW, at=1.0), readings(1.0))
     previous.next(belief)

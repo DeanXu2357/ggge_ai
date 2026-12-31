@@ -5,6 +5,7 @@ import pytest
 from ggge_ai_2.agent.old_trace import upgrade_belief, upgrade_record
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, encode_record
 from ggge_ai_2.belief.contract import CameraView, CellPlace, MapReading, Sensed
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.stream.contract import StillWindow
 
 # A cell of 125 by 125 pixels with its bottom right corner at the middle of the screen.
@@ -16,12 +17,12 @@ RECORD = Sensed(
         frozenset(),
         (),
         {},
-        {(3, 2): PLACE},
+        {ScreenCell((3, 2)): PLACE},
         None,
         None,
         CameraView((1.75, 4.61), (9.6, 4.7)),
-        covered_cells=frozenset({(-1, 0)}),
-        max_covered_cells=frozenset({(-1, 0), (2, 0)}),
+        covered_cells=frozenset({ScreenCell((-1, 0))}),
+        max_covered_cells=frozenset({ScreenCell((-1, 0)), ScreenCell((2, 0))}),
     ),
 )
 

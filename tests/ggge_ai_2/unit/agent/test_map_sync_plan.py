@@ -32,6 +32,7 @@ from ggge_ai_2.belief.contract import (
     UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import MoveCamera
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
@@ -70,7 +71,7 @@ def given(belief: Belief, senses: tuple[Sensed, ...]) -> Belief:
 
 
 def unit(
-    pos: tuple[int, int], controllable: bool | None = False, enemy_selected: bool = False
+    pos: ScreenCell, controllable: bool | None = False, enemy_selected: bool = False
 ) -> UnitReading:
     return UnitReading(pos, (1, 1), controllable, False, enemy_selected)
 
@@ -86,7 +87,7 @@ def panel(seed: int) -> UnitPanel:
     )
 
 
-def cell_center(cell: tuple[int, int]) -> tuple[int, int]:
+def cell_center(cell: ScreenCell) -> tuple[int, int]:
     return (300 + cell[0] * 125, 250 + cell[1] * 125)
 
 
@@ -98,7 +99,7 @@ def board(
     enemy_panel: UnitPanel | None = None,
     with_places: bool = True,
 ) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(height)}
+    cells = {ScreenCell((x, y)): CellReading.EMPTY for x in range(width) for y in range(height)}
     for item in units:
         cells[item.pos] = CellReading.OCCUPIED
     places = (
@@ -126,7 +127,7 @@ def sync_plan() -> MapSyncPlan:
 
 def test_translates_ui_action_into_an_operation_step():
     belief = replace(on(OVERVIEW, 1.0), ui=UiState(OVERVIEW, unit_list=UiUnitList.OPEN))
-    sensed = Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit((1, 1)),)))
+    sensed = Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit(ScreenCell((1, 1))),)))
 
     step = sync_plan().next(given(belief, (sensed,)))
 
@@ -138,12 +139,13 @@ def test_translates_ui_action_into_an_operation_step():
 
 def test_translates_enemy_tap_into_a_tap_on_the_cell_center():
     belief = given(
-        on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit((1, 1)),))),)
+        on(OVERVIEW, 1.0),
+        (Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit(ScreenCell((1, 1))),))),),
     )
 
     step = sync_plan().next(belief)
 
-    assert (step.name, step.gesture) == ("map_sync_tap_enemy", Tap(cell_center((1, 1))))
+    assert (step.name, step.gesture) == ("map_sync_tap_enemy", Tap(cell_center(ScreenCell((1, 1)))))
     assert (step.deadline, step.expected) == (MapSyncPlan.TAP_DEADLINE, (belief,))
 
 
@@ -151,7 +153,13 @@ def test_untappable_cell_logs_and_sends_nothing(caplog: pytest.LogCaptureFixture
     caplog.set_level(logging.INFO, logger="ggge_ai_2.agent.map_sync_plan")
     belief = given(
         on(OVERVIEW, 1.0),
-        (Sensed(still(1.0), OVERVIEW, map=board(4, 3, (unit((1, 1)),), with_places=False)),),
+        (
+            Sensed(
+                still(1.0),
+                OVERVIEW,
+                map=board(4, 3, (unit(ScreenCell((1, 1))),), with_places=False),
+            ),
+        ),
     )
 
     step = sync_plan().next(belief)
@@ -164,7 +172,12 @@ def test_untappable_cell_logs_and_sends_nothing(caplog: pytest.LogCaptureFixture
 
 def test_translates_empty_tap_and_swipe_into_steps():
     plan = sync_plan()
-    start = board(6, 3, (unit((0, 0), True), unit((2, 2), True)), frozenset({Edge.LEFT}))
+    start = board(
+        6,
+        3,
+        (unit(ScreenCell((0, 0)), True), unit(ScreenCell((2, 2)), True)),
+        frozenset({Edge.LEFT}),
+    )
     first = given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=start),))
 
     tap = plan.next(first)
@@ -207,7 +220,7 @@ def moves_right() -> MapSyncPlan:
 
 
 def test_translates_a_camera_move_into_a_swipe_from_an_empty_cell():
-    start = board(6, 3, (unit((2, 1)),))
+    start = board(6, 3, (unit(ScreenCell((2, 1))),))
     belief = given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=start),))
 
     step = moves_right().next(belief)
@@ -234,11 +247,11 @@ def test_a_camera_move_without_a_safe_swipe_logs_and_sends_nothing(
     x, y = SWIPE_CENTRE
     corners = ((x - 60, y - 60), (x + 60, y - 60), (x + 60, y + 60), (x - 60, y + 60))
     unit_only = MapReading(
-        {(0, 0): CellReading.OCCUPIED},
+        {ScreenCell((0, 0)): CellReading.OCCUPIED},
         frozenset(),
-        (unit((0, 0)),),
+        (unit(ScreenCell((0, 0))),),
         {},
-        {(0, 0): CellPlace(SWIPE_CENTRE, corners)},
+        {ScreenCell((0, 0)): CellPlace(SWIPE_CENTRE, corners)},
         None,
         None,
         CameraView((0.5, 0.5), (9.0, 4.0)),

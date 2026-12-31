@@ -13,9 +13,9 @@ from ggge_ai_2.mapparser.contract import (
     MapScope,
     Marker,
     Rect,
-    ViewCell,
+    UnitReading,
 )
-from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell, read_lattice
 from ggge_ai_2.mapparser.markers import enemy_move_range, read_markers
 from ggge_ai_2.mapparser.region import Region, read_region
 from ggge_ai_2.mapparser.tap_mark import read_tap_mark
@@ -48,18 +48,21 @@ class OpenCvMapParser:
             for cell in enemy_move_range(view, region.lattice_cells) - occupied:
                 markers[cell] = markers[cell] | {Marker.ENEMY_MOVE_RANGE}
         return MapReading(
-            cells={region.to_view(cell): cells[cell] for cell in region.lattice_cells},
+            cells={region.to_screen(cell): cells[cell] for cell in region.lattice_cells},
             borders=border.edges(),
             units=tuple(
-                replace(
-                    unit,
-                    pos=region.to_view(unit.pos),
+                UnitReading(
+                    region.to_screen(unit.pos),
+                    unit.size,
+                    unit.controllable,
+                    unit.selected,
+                    unit.enemy_selected,
                     cropped=not all(region.holds(cell) for cell in _footprint(unit.pos, unit.size)),
                 )
                 for unit in units
             ),
-            markers={region.to_view(cell): value for cell, value in markers.items()},
-            places={region.to_view(cell): _place(lattice, cell) for cell in region.lattice_cells},
+            markers={region.to_screen(cell): value for cell, value in markers.items()},
+            places={region.to_screen(cell): _place(lattice, cell) for cell in region.lattice_cells},
             panel=read_panel(frame.image, SELECTED),
             enemy_panel=read_panel(frame.image, ENEMY),
             camera=read_camera(lattice, region.origin),
@@ -71,8 +74,8 @@ class OpenCvMapParser:
                 frozenset(cell for cell, value in cells.items() if value is CellReading.EMPTY),
                 scope.occluded,
             ),
-            covered_cells=frozenset(map(region.to_view, region.covered_cells)),
-            max_covered_cells=frozenset(map(region.to_view, region.max_covered_cells)),
+            covered_cells=frozenset(map(region.to_screen, region.covered_cells)),
+            max_covered_cells=frozenset(map(region.to_screen, region.max_covered_cells)),
         )
 
 
@@ -96,7 +99,7 @@ def _read(image: np.ndarray, scope: MapScope) -> tuple[Lattice, TopView, Border,
     return lattice, view, border, read_region(lattice, scope.occluded, border, may_cover)
 
 
-def _place(lattice: Lattice, cell: ViewCell) -> CellPlace:
+def _place(lattice: Lattice, cell: LatticeCell) -> CellPlace:
     column, row = cell
     corners = [
         lattice.project(column + dx, row + dy) for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1))
@@ -105,5 +108,5 @@ def _place(lattice: Lattice, cell: ViewCell) -> CellPlace:
     return CellPlace(lattice.center(cell), (top_left, top_right, bottom_right, bottom_left))
 
 
-def _footprint(pos: ViewCell, size: tuple[int, int]) -> list[ViewCell]:
+def _footprint(pos: LatticeCell, size: tuple[int, int]) -> list[LatticeCell]:
     return [(pos[0] + dx, pos[1] + dy) for dx in range(size[0]) for dy in range(size[1])]

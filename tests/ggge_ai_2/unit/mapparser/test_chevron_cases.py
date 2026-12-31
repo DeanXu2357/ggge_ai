@@ -20,8 +20,8 @@ import cv2
 import pytest
 
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
-from ggge_ai_2.mapparser.contract import MapReading, MapScope, ScreenPoint, UnitReading, ViewCell
-from ggge_ai_2.mapparser.lattice import Lattice, read_lattice
+from ggge_ai_2.mapparser.contract import MapReading, MapScope, ScreenPoint, UnitReading
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell, read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
@@ -70,8 +70,8 @@ def _read(file: str) -> tuple[MapReading, Lattice]:
     return reading, lattice
 
 
-def _cell(file: str, point: ScreenPoint) -> ViewCell:
-    """Return the view cell at the point. The cell can be outside the readable cells: the area
+def _cell(file: str, point: ScreenPoint) -> LatticeCell:
+    """Return the screen cell at the point. The cell can be outside the readable cells: the area
     of the enemy panel holds a unit of the r220650 frames."""
     reading, lattice = _read(file)
     known, place = next(iter(reading.places.items()))
@@ -80,7 +80,7 @@ def _cell(file: str, point: ScreenPoint) -> ViewCell:
     return cell[0] - anchor[0] + known[0], cell[1] - anchor[1] + known[1]
 
 
-def _on(reading: MapReading, cell: ViewCell) -> list[UnitReading]:
+def _on(reading: MapReading, cell: LatticeCell) -> list[UnitReading]:
     return [
         unit
         for unit in reading.units

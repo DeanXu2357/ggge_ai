@@ -7,6 +7,7 @@ from typing import Protocol, Self
 
 import numpy as np
 
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import (
     Outcome,
@@ -18,9 +19,6 @@ from ggge_ai_2.uisim.contract import (
 )
 
 ScreenPoint = tuple[int, int]
-# A cell is (column, row) of a map cell that the frame shows whole and that no element
-# covers. (0, 0) is the top-left corner of the box around these cells.
-ViewCell = tuple[int, int]
 
 
 class Phase(StrEnum):
@@ -50,7 +48,7 @@ class Marker(StrEnum):
 
 @dataclass(frozen=True)
 class UnitReading:
-    pos: ViewCell
+    pos: ScreenCell
     size: tuple[int, int]
     controllable: bool | None
     selected: bool
@@ -117,7 +115,7 @@ class Terrain(StrEnum):
 
 @dataclass(frozen=True)
 class TapMarkReading:
-    cell: ViewCell
+    cell: ScreenCell
     terrain: tuple[Terrain, ...] | None
 
 
@@ -131,7 +129,7 @@ class CellPlace:
 # to the borders of the map.
 @dataclass(frozen=True)
 class CameraView:
-    # The middle of the screen in view cells. The cell (x, y) is from x to x + 1 and from y to
+    # The middle of the screen in screen cells. The cell (x, y) is from x to x + 1 and from y to
     # y + 1.
     centre: tuple[float, float]
     # The longest distance from the centre to a screen edge, on x and on y. The camera tilts
@@ -141,11 +139,11 @@ class CameraView:
 
 @dataclass(frozen=True)
 class MapReading:
-    cells: Mapping[ViewCell, CellReading]
+    cells: Mapping[ScreenCell, CellReading]
     borders: frozenset[Edge]
     units: tuple[UnitReading, ...]
-    markers: Mapping[ViewCell, frozenset[Marker]]
-    places: Mapping[ViewCell, CellPlace]
+    markers: Mapping[ScreenCell, frozenset[Marker]]
+    places: Mapping[ScreenCell, CellPlace]
     panel: UnitPanel | None
     enemy_panel: UnitPanel | None
     camera: CameraView
@@ -154,9 +152,8 @@ class MapReading:
     # 'covered_cells' are under the HUD or the text line of this frame. What they hold is not
     # known. 'max_covered_cells' also has the squares that the enemy panel, a longer text or
     # the buttons can cover at the same camera place. This frame can show those squares. A
-    # number is negative when the square is left of or above all readable cells.
-    covered_cells: frozenset[ViewCell] = frozenset()
-    max_covered_cells: frozenset[ViewCell] = frozenset()
+    covered_cells: frozenset[ScreenCell] = frozenset()
+    max_covered_cells: frozenset[ScreenCell] = frozenset()
 
 
 class ParameterKind(StrEnum):

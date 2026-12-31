@@ -40,6 +40,7 @@ from ggge_ai_2.belief.contract import (
     WeaponSkillList,
     slice_by_headers,
 )
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.planner.map_moves import (
     ABILITY_TAB,
     COMBINATION_TAB,
@@ -184,7 +185,7 @@ def complete_detail(
 
 
 def test_with_a_whole_panel_on_the_menu_the_survey_asks_for_the_needed_detail_pages() -> None:
-    survey = UnitSurvey((2, 3), controllable=True)
+    survey = UnitSurvey(WorldCell((2, 3)), controllable=True)
     survey.begin_visit(start=10)
 
     assert see(survey, 2.0, MENU, shown=panel()) == GoToScreens(
@@ -194,7 +195,7 @@ def test_with_a_whole_panel_on_the_menu_the_survey_asks_for_the_needed_detail_pa
 
 
 def test_the_survey_waits_for_a_whole_panel_and_keeps_it() -> None:
-    survey = UnitSurvey((2, 3), controllable=True)
+    survey = UnitSurvey(WorldCell((2, 3)), controllable=True)
     survey.begin_visit(start=10)
 
     assert see(survey, 2.0, MENU, shown=panel(icon=None)) == WaitIntent()
@@ -222,7 +223,7 @@ def test_the_survey_waits_for_a_whole_panel_and_keeps_it() -> None:
 
 
 def test_without_a_whole_panel_the_survey_moves_on_after_the_panel_wait() -> None:
-    survey = UnitSurvey((2, 3), controllable=True)
+    survey = UnitSurvey(WorldCell((2, 3)), controllable=True)
     survey.begin_visit(start=10)
 
     assert see(survey, 2.0, MENU, shown=panel(icon=None)) == WaitIntent()
@@ -233,7 +234,7 @@ def test_without_a_whole_panel_the_survey_moves_on_after_the_panel_wait() -> Non
 
 
 def test_on_the_summary_the_survey_waits_for_the_blue_frame_up_to_the_limit() -> None:
-    survey = UnitSurvey((1, 1), controllable=False)
+    survey = UnitSurvey(WorldCell((1, 1)), controllable=False)
     survey.begin_visit(start=10)
     without_frame = summary_page(current=None, faction=FactionLabel.ENEMY)
 
@@ -245,7 +246,7 @@ def test_on_the_summary_the_survey_waits_for_the_blue_frame_up_to_the_limit() ->
 
 
 def test_a_revisit_that_only_needs_the_panel_leaves_from_the_menu() -> None:
-    survey = UnitSurvey((2, 3), controllable=True)
+    survey = UnitSurvey(WorldCell((2, 3)), controllable=True)
     survey.begin_visit(start=10)
     see(survey, 2.0, MENU, shown=panel(icon=None))
     assert see(survey, 6.0, MENU, shown=panel(icon=None)) == GoToScreens(
@@ -267,7 +268,7 @@ def test_a_revisit_that_only_needs_the_panel_leaves_from_the_menu() -> None:
 
 
 def test_a_missing_blue_frame_triggers_a_revisit_of_only_the_summary() -> None:
-    survey = UnitSurvey((1, 1), controllable=False)
+    survey = UnitSurvey(WorldCell((1, 1)), controllable=False)
     survey.begin_visit(start=10)
     without_frame = summary_page(current=None, faction=FactionLabel.ENEMY)
     assert see(survey, 2.0, SUMMARY, detail=without_frame) == WaitIntent()
@@ -291,7 +292,7 @@ def test_a_missing_blue_frame_triggers_a_revisit_of_only_the_summary() -> None:
 
 
 def test_a_parameter_only_gap_accepts_any_tab_without_extra_switches() -> None:
-    survey = UnitSurvey((1, 1), controllable=False)
+    survey = UnitSurvey(WorldCell((1, 1)), controllable=False)
     survey.begin_visit(start=10)
     raised = Parameter(21000, ParameterKind.RAISED_TOTAL)
     tab_raised = replace(
@@ -327,7 +328,7 @@ def test_a_parameter_only_gap_accepts_any_tab_without_extra_switches() -> None:
 
 
 def test_an_unopened_first_visit_stays_unvisited_and_keeps_the_menu_panel() -> None:
-    survey = UnitSurvey((2, 3), controllable=True)
+    survey = UnitSurvey(WorldCell((2, 3)), controllable=True)
     survey.begin_visit(start=10)
     assert see(survey, 2.0, MENU, shown=panel()) == GoToScreens(
         (DETAIL_TAB, ABILITY_TAB, COMBINATION_TAB, SUMMARY)

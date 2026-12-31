@@ -25,6 +25,7 @@ from ggge_ai_2.belief.contract import (
     UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.planner.map_moves import MoveCamera
 from ggge_ai_2.planner.map_sync import MapSyncAction
 from ggge_ai_2.stream.contract import StillWindow
@@ -51,7 +52,7 @@ def panel(seed: int, hp: int = 5000) -> UnitPanel:
 
 
 def unit(
-    pos: tuple[int, int],
+    pos: ScreenCell,
     controllable: bool | None = False,
     selected: bool = False,
     enemy_selected: bool = False,
@@ -96,18 +97,19 @@ def board(
     height: int,
     units: tuple[UnitReading, ...] = (),
     borders: frozenset[Edge] = frozenset(),
-    unreadable: tuple[tuple[int, int], ...] = (),
+    unreadable: tuple[ScreenCell, ...] = (),
     enemy_panel: UnitPanel | None = None,
     ally_panel: UnitPanel | None = None,
 ) -> MapReading:
-    cells = {(x, y): CellReading.EMPTY for x in range(width) for y in range(height)}
+    """Return a frame whose screen is 'width' by 'height' cells."""
+    cells = {ScreenCell((x, y)): CellReading.EMPTY for x in range(width) for y in range(height)}
     for item in units:
         cells[item.pos] = CellReading.OCCUPIED
     for cell in unreadable:
         cells[cell] = CellReading.UNREADABLE
-    return MapReading(
-        cells, borders, units, {}, {}, ally_panel, enemy_panel, CameraView((0.0, 0.0), (9.0, 4.0))
-    )
+    half = (width / 2, height / 2)
+    camera = CameraView(half, half)
+    return MapReading(cells, borders, units, {}, {}, ally_panel, enemy_panel, camera)
 
 
 def full_map(units: tuple[UnitReading, ...], enemy_panel: UnitPanel | None) -> MapReading:

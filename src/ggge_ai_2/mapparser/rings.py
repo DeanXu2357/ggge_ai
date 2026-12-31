@@ -6,8 +6,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import ViewCell
-from ggge_ai_2.mapparser.lattice import Lattice
+from ggge_ai_2.mapparser.lattice import Lattice, LatticeCell
 from ggge_ai_2.mapparser.topview import CELL, TopView
 
 SIZES = (1, 2, 3)
@@ -98,7 +97,7 @@ NO_RING_EDGE_MIN = 0.50
 @dataclass(frozen=True)
 class Ring:
     # The anchor of the cells over the ring: the ring lies on the bottom row.
-    pos: ViewCell
+    pos: LatticeCell
     width: int
     score: float
     # True when a body in front hides the middle of the ring and the two ends show.
@@ -106,7 +105,7 @@ class Ring:
     # True when Stage 1 matched a two-color HP gauge with a dark lost-HP section.
     damaged: bool = False
 
-    def cells(self) -> tuple[ViewCell, ...]:
+    def cells(self) -> tuple[LatticeCell, ...]:
         column, row = self.pos
         return tuple(
             (column + dx, row + dy) for dy in range(self.width) for dx in range(self.width)
@@ -182,7 +181,7 @@ def clear_red(rings: RingImage, region: np.ndarray) -> RingImage:
 
 
 def find_rings(
-    rings: RingImage, lattice: Lattice, view: TopView, frame_cells: frozenset[ViewCell]
+    rings: RingImage, lattice: Lattice, view: TopView, frame_cells: frozenset[LatticeCell]
 ) -> list[Ring]:
     """Return the rings that do not overlap, best ring first."""
     columns = [column for column, _ in frame_cells]
@@ -200,7 +199,7 @@ def find_rings(
             )
             if score > 0
         )
-    taken: set[ViewCell] = set()
+    taken: set[LatticeCell] = set()
     found: list[Ring] = []
     for ring in sorted(scored, key=lambda ring: -ring.score):
         if taken.isdisjoint(ring.cells()) and _matches_arc_template(view, ring):
@@ -209,7 +208,7 @@ def find_rings(
     return found
 
 
-def hidden_arc_matches(view: TopView, pos: ViewCell) -> bool:
+def hidden_arc_matches(view: TopView, pos: LatticeCell) -> bool:
     """Return True when the outer ends of the cell match the arc template."""
     score = _evaluate_arc_template(view, pos, width=1, hidden_middle=True, damaged=False)
     if score is None:
@@ -253,7 +252,7 @@ def _matches_arc_template(view: TopView, ring: Ring) -> bool:
 
 
 def _evaluate_arc_template(
-    view: TopView, pos: ViewCell, width: int, hidden_middle: bool, damaged: bool
+    view: TopView, pos: LatticeCell, width: int, hidden_middle: bool, damaged: bool
 ) -> _ArcScore | None:
     """Evaluate the dual-feature arc template (directional edges + band mask) on TopView.
 
@@ -349,7 +348,7 @@ def _evaluate_arc_template(
     return None if best is None else best[1]
 
 
-def _canonical_crop(view: TopView, pos: ViewCell, width: int) -> tuple[np.ndarray, np.ndarray]:
+def _canonical_crop(view: TopView, pos: LatticeCell, width: int) -> tuple[np.ndarray, np.ndarray]:
     """Return the BGR crop and visibility mask around the candidate arc at canonical width."""
     origin_x, origin_y = view.origin((pos[0], pos[1] + width))
     canon_w = TEMPLATE_WIDTH + 2 * TEMPLATE_SEARCH_MARGIN

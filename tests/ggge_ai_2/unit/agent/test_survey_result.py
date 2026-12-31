@@ -12,6 +12,7 @@ import numpy as np
 
 from ggge_ai_2.agent.survey_check import Missing
 from ggge_ai_2.agent.survey_result import SurveyResult, write_result
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
     GridMark,
@@ -48,15 +49,19 @@ STAGE = StageData(
     code_version="469884e0",
     columns=2,
     rows=1,
-    terrain={(1, 0): CellTerrain(frozenset({Terrain.SPACE, Terrain.GROUND}), TerrainSource.BOX)},
+    terrain={
+        WorldCell((1, 0)): CellTerrain(
+            frozenset({Terrain.SPACE, Terrain.GROUND}), TerrainSource.BOX
+        )
+    },
     deploy_cells=(),
-    units=(StageUnit((1, 0), (1, 1), Faction.ENEMY, False, BRIEF, ENEMY_DETAIL),),
+    units=(StageUnit(WorldCell((1, 0)), (1, 1), Faction.ENEMY, False, BRIEF, ENEMY_DETAIL),),
     victory=(),
     events=(),
     run_id="20261202-080000",
     surveyed_at=datetime(2026, 12, 2, 8, 0, tzinfo=UTC),
 )
-MISSING = (Missing((4, 2), "names.pilot", "the text reader gave no text", 41),)
+MISSING = (Missing(WorldCell((4, 2)), "names.pilot", "the text reader gave no text", 41),)
 
 
 def written(tmp_path: Path, missing: tuple[Missing, ...] = MISSING) -> dict[str, Any]:

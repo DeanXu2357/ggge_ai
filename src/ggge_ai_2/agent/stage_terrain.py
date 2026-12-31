@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 
 from ggge_ai_2.belief import contract as read
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.planner.map_moves import unit_anchors
 from ggge_ai_2.stagedata.contract import CellTerrain, Terrain, TerrainSource
@@ -15,9 +16,9 @@ log = logging.getLogger(__name__)
 
 def cell_terrain(
     judgment: geo.MapJudgment,
-    boxes: Mapping[geo.MapCell, frozenset[read.Terrain]],
-    frames: Mapping[geo.MapCell, read.Terrain],
-) -> dict[geo.MapCell, CellTerrain]:
+    boxes: Mapping[WorldCell, frozenset[read.Terrain]],
+    frames: Mapping[WorldCell, read.Terrain],
+) -> dict[WorldCell, CellTerrain]:
     anchors = unit_anchors(judgment)
     # Warning: experimental, see 'TerrainSource.UNIT'.
     found = {
@@ -42,7 +43,7 @@ def _terrains(terrains: Iterable[read.Terrain]) -> frozenset[Terrain]:
 # Extend this when a case shows another label.
 def check_factions(
     judgment: geo.MapJudgment,
-    details: Mapping[geo.MapCell, Sequence[read.UnitDetailReading]],
+    details: Mapping[WorldCell, Sequence[read.UnitDetailReading]],
 ) -> None:
     """Log each unit whose faction label does not agree with the classification.
 

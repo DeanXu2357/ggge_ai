@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import math
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from ggge_ai_2.belief.contract import CellReading, Edge, MapReading, ScreenPoint, ViewCell
-from ggge_ai_2.mapgeom.contract import MapCell, MapJudgment, UnitId
+from ggge_ai_2.belief.contract import CellReading, Edge, MapReading, ScreenPoint
+from ggge_ai_2.cells import ScreenCell, WorldCell
+from ggge_ai_2.mapgeom.contract import MapJudgment, UnitId
+from ggge_ai_2.planner.world_camera import WorldCamera, on_screen
 from ggge_ai_2.uisearch.contract import Allowed
 from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen
 
 Move = tuple[int, int]
-MapPoint = tuple[float, float]
 
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
 MENU = UiScreen.SELECT_ACTION_IN_BATTLE
@@ -47,18 +49,18 @@ class UiAction:
 
 @dataclass(frozen=True)
 class TapEnemy:
-    cell: ViewCell
+    cell: ScreenCell
 
 
 @dataclass(frozen=True)
 class TapEmpty:
-    cell: ViewCell
+    cell: ScreenCell
 
 
 # A tap on a unit that the player controls. It opens the command menu of the unit.
 @dataclass(frozen=True)
 class TapAlly:
-    cell: ViewCell
+    cell: ScreenCell
 
 
 @dataclass(frozen=True)
@@ -79,29 +81,17 @@ class Wait:
     pass
 
 
-def shift_to_map(current: frozenset[MapCell], view_cells: Iterable[tuple[int, int]]) -> Move:
-    cells = list(view_cells)
-    return (
-        min(x for x, _ in current) - min(x for x, _ in cells),
-        min(y for _, y in current) - min(y for _, y in cells),
-    )
+def cells_read(latest: MapReading, camera: WorldCamera) -> frozenset[WorldCell]:
+    """Return the world cells that the frame reads: the range of the camera without the cells that
+    the HUD covers."""
+    return frozenset(camera.to_world(cell) for cell in latest.cells)
 
 
-def camera_place(latest: MapReading, shift: Move) -> MapPoint:
-    """Return the middle of the screen in map cells. 'shift' goes from view cells to map cells.
-
-    The shift alone does not tell where the camera is. It stays the same while the first
-    readable cell of the view stays the same (run 20261231-165205, frames 3278957 to 3283362).
-    """
-    x, y = latest.camera.centre
-    return x + shift[0], y + shift[1]
-
-
-def is_readable(reading: MapReading, cell: tuple[int, int]) -> bool:
+def is_readable(reading: MapReading, cell: ScreenCell) -> bool:
     return reading.cells.get(cell, CellReading.UNREADABLE) is not CellReading.UNREADABLE
 
 
-def stays_visible(reading: MapReading, cell: ViewCell) -> bool:
+def stays_visible(reading: MapReading, cell: ScreenCell) -> bool:
     """Return True when the cell is readable and no HUD can cover it at this camera place."""
     return is_readable(reading, cell) and cell not in reading.max_covered_cells
 
@@ -113,11 +103,20 @@ def landings(move: Move) -> tuple[Move, Move]:
     return move, (x + (x > 0) - (x < 0), y + (y > 0) - (y < 0))
 
 
-def mark_stays_visible(latest: MapReading, mark: ViewCell, move: Move) -> bool:
-    return all(stays_visible(latest, (mark[0] - x, mark[1] - y)) for x, y in landings(move))
+def is_free(latest: MapReading, cell: ScreenCell) -> bool:
+    """Return True when the square is on the screen and no HUD can cover it.
+
+    The HUD stays still on the screen when the camera moves, so the square is free after a move
+    also. It can be beyond a border of the map in this frame.
+    """
+    return on_screen(latest.camera, cell) and cell not in latest.max_covered_cells
 
 
-def cell_for_mark(latest: MapReading, move: Move) -> tuple[int, int] | None:
+def mark_stays_visible(latest: MapReading, mark: ScreenCell, move: Move) -> bool:
+    return all(is_free(latest, ScreenCell((mark[0] - x, mark[1] - y))) for x, y in landings(move))
+
+
+def cell_for_mark(latest: MapReading, move: Move) -> ScreenCell | None:
     """Return the empty cell to tap so that its mark stays visible after the move, nearest
     to the middle of the view after the move, or None."""
     readable = [cell for cell in latest.cells if is_readable(latest, cell)]
@@ -141,32 +140,23 @@ def cell_for_mark(latest: MapReading, move: Move) -> tuple[int, int] | None:
     )
 
 
-def view_centre(current: frozenset[MapCell]) -> MapCell:
+def view_centre(current: frozenset[WorldCell]) -> WorldCell:
     left, right = min(x for x, _ in current), max(x for x, _ in current)
     top, bottom = min(y for _, y in current), max(y for _, y in current)
-    return ((left + right) // 2, (top + bottom) // 2)
+    return WorldCell(((left + right) // 2, (top + bottom) // 2))
 
 
-def in_view_range(current: frozenset[MapCell], cell: MapCell) -> bool:
-    """Return True when 'cell' is in the rectangle of the view. The HUD can hide such a cell."""
-    left, right = min(x for x, _ in current), max(x for x, _ in current)
-    top, bottom = min(y for _, y in current), max(y for _, y in current)
-    return left <= cell[0] <= right and top <= cell[1] <= bottom
+def move_toward(camera: WorldCamera, target: WorldCell) -> Move | None:
+    """Return the move that brings the target nearest to the middle of the screen, at most the
+    range of the camera on each axis, or None when the target is there."""
 
+    def step(start: int, middle: float, extent: float) -> int:
+        reach = max(1, math.floor(extent))
+        return max(-reach, min(reach, round(start + 0.5 - middle)))
 
-def move_toward(current: frozenset[MapCell], targets: Sequence[MapCell]) -> Move | None:
-    left, right = min(x for x, _ in current), max(x for x, _ in current)
-    top, bottom = min(y for _, y in current), max(y for _, y in current)
-    centre = view_centre(current)
-    reach = (max(1, (right - left) // 2), max(1, (bottom - top) // 2))
-    for target in targets:
-        move = (
-            max(-reach[0], min(reach[0], target[0] - centre[0])),
-            max(-reach[1], min(reach[1], target[1] - centre[1])),
-        )
-        if move != (0, 0):
-            return move
-    return None
+    (x, y), extent = camera.centre, camera.view.extent
+    move = (step(target[0], x, extent[0]), step(target[1], y, extent[1]))
+    return None if move == (0, 0) else move
 
 
 def _within_room(room: Mapping[Edge, int], move: Move) -> bool:
@@ -177,35 +167,30 @@ def _within_room(room: Mapping[Edge, int], move: Move) -> bool:
 
 def move_to_place(
     latest: MapReading,
-    shift: Move,
-    target: MapCell,
+    camera: WorldCamera,
+    target: WorldCell,
     room: Mapping[Edge, int],
-    fits: Callable[[ViewCell, Move], bool],
-    gain: Callable[[Move], int] = lambda after: 0,
+    fits: Callable[[ScreenCell, WorldCamera], bool],
+    gain: Callable[[WorldCamera], int] = lambda after: 0,
 ) -> Move | None:
-    """Return the camera move that puts 'target' on the nearest other view cell that 'fits'
-    accepts, or None when 'fits' accepts no view cell. 'fits' gets the view cell and the shift
-    from view cells to map cells after the move. The move does not go toward a border farther
-    than its 'room'. A place with a higher 'gain', from the shift after the move, comes before a
-    nearer place.
+    """Return the camera move that puts 'target' on the nearest other screen cell that 'fits'
+    accepts, or None when 'fits' accepts no screen cell. 'fits' gets the screen cell and the
+    camera after the move. The move does not go toward a border farther than its 'room'. A
+    place after the move with a higher 'gain' comes before a nearer place.
 
-    The HUD stays still on the screen when the camera moves, so a view cell that is readable in
+    The HUD stays still on the screen when the camera moves, so a screen cell that is readable in
     this frame is readable after the move.
     """
-    x, y = target[0] - shift[0], target[1] - shift[1]
+    x, y = camera.to_screen(target)
     moves: list[Move] = []
     for cell in latest.cells:
         move = (x - cell[0], y - cell[1])
-        if (
-            move != (0, 0)
-            and _within_room(room, move)
-            and fits(cell, (shift[0] + move[0], shift[1] + move[1]))
-        ):
+        if move != (0, 0) and _within_room(room, move) and fits(cell, camera.after(move)):
             moves.append(move)
     return min(
         moves,
         key=lambda move: (
-            -gain((shift[0] + move[0], shift[1] + move[1])),
+            -gain(camera.after(move)),
             abs(move[0]) + abs(move[1]),
             move,
         ),
@@ -213,8 +198,8 @@ def move_to_place(
     )
 
 
-def unit_anchors(judgment: MapJudgment) -> dict[UnitId, MapCell]:
-    anchors: dict[UnitId, MapCell] = {}
+def unit_anchors(judgment: MapJudgment) -> dict[UnitId, WorldCell]:
+    anchors: dict[UnitId, WorldCell] = {}
     for cell, unit_id in judgment.unit_cells.items():
         anchors[unit_id] = min(anchors.get(unit_id, cell), cell)
     return anchors

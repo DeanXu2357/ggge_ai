@@ -33,8 +33,10 @@ from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.old_trace import upgrade_belief, upgrade_record
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
+from ggge_ai_2.planner.map_moves import cells_read
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -216,7 +218,9 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     assert isinstance(planner, MapSyncPlanner)
     last_mark = planner.views[-1].tap_mark if planner.views else None
     return {
-        "judgment": None if judgment is None else summarize(planner, judgment),
+        "judgment": None
+        if judgment is None
+        else summarize(planner, judgment, last_cells_read(planner, replay.records)),
         "tap": None if last_mark is None else last_mark.tap,
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
@@ -225,17 +229,27 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     }
 
 
-def summarize(planner: MapSyncPlanner, judgment: MapJudgment) -> Row:
+def last_cells_read(planner: MapSyncPlanner, records: list[Sensed]) -> frozenset[WorldCell] | None:
+    """Return the world cells that the last map reading reads, or None when it has no place."""
+    reading = next((record.map for record in reversed(records) if record.map is not None), None)
+    if planner.place is None or reading is None:
+        return None
+    return cells_read(reading, planner.place)
+
+
+def summarize(
+    planner: MapSyncPlanner, judgment: MapJudgment, shown: frozenset[WorldCell] | None
+) -> Row:
     def axis(length: int, start: bool, end: bool) -> str:
         return f"{'[' if start else '('}{length}{']' if end else ')'}"
 
     centre = None
     move: list[int] | None = None
-    if judgment.current:
-        xs = [x for x, _ in judgment.current]
-        ys = [y for _, y in judgment.current]
+    if shown:
+        xs = [x for x, _ in shown]
+        ys = [y for _, y in shown]
         centre = ((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2)
-        explored = planner.exploration_move(judgment)
+        explored = planner.exploration_move(judgment, shown)
         move = None if explored is None else list(explored)
     return {
         "columns": axis(
@@ -244,7 +258,7 @@ def summarize(planner: MapSyncPlanner, judgment: MapJudgment) -> Row:
         "rows": axis(judgment.rows.length, judgment.rows.start_closed, judgment.rows.end_closed),
         "units": len(judgment.units),
         "uncertain": len(judgment.uncertain),
-        "current": None if judgment.current is None else len(judgment.current),
+        "current": None if shown is None else len(shown),
         "centre": None if centre is None else list(centre),
         "move": move,
     }

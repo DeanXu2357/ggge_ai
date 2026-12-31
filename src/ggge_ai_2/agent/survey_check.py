@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import combinations
 
+from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.planner.unit_gaps import Gap
 from ggge_ai_2.stagedata.contract import (
     CellTerrain,
     SortieUnit,
     StageAbility,
-    StageCell,
     StageCombination,
     UnitDetail,
 )
@@ -28,7 +28,7 @@ SIMILAR_RATIO = 0.8
 @dataclass(frozen=True)
 class Missing:
     # The anchor cell of the unit, or None for the map.
-    unit: StageCell | None
+    unit: WorldCell | None
     field: str
     reason: str
     # The last frame of the visit of the unit, or None when no frame belongs to the field.
@@ -36,13 +36,13 @@ class Missing:
 
 
 def missing_data(
-    units: Mapping[StageCell, UnitDetail],
+    units: Mapping[WorldCell, UnitDetail],
     sortie: Sequence[SortieUnit],
-    gaps: Mapping[StageCell, Sequence[Gap]],
-    terrain: Mapping[StageCell, CellTerrain],
+    gaps: Mapping[WorldCell, Sequence[Gap]],
+    terrain: Mapping[WorldCell, CellTerrain],
     columns: int,
     rows: int,
-    terrain_unread: Mapping[StageCell, str],
+    terrain_unread: Mapping[WorldCell, str],
 ) -> tuple[Missing, ...]:
     """Return each required value that is missing. The data is complete when it is empty.
 
@@ -54,18 +54,19 @@ def missing_data(
 
 
 def _missing(
-    units: Mapping[StageCell, UnitDetail],
+    units: Mapping[WorldCell, UnitDetail],
     sortie: Sequence[SortieUnit],
-    gaps: Mapping[StageCell, Sequence[Gap]],
-    terrain: Mapping[StageCell, CellTerrain],
+    gaps: Mapping[WorldCell, Sequence[Gap]],
+    terrain: Mapping[WorldCell, CellTerrain],
     columns: int,
     rows: int,
-    terrain_unread: Mapping[StageCell, str],
+    terrain_unread: Mapping[WorldCell, str],
 ) -> Iterator[Missing]:
     for row in range(rows):
         for column in range(columns):
-            if (column, row) not in terrain:
-                reason = terrain_unread.get((column, row), "the survey has no terrain")
+            cell = WorldCell((column, row))
+            if cell not in terrain:
+                reason = terrain_unread.get(cell, "the survey has no terrain")
                 yield Missing(None, f"terrain ({column}, {row})", reason)
     for anchor, found in sorted(gaps.items()):
         yield from (Missing(anchor, gap.field, gap.reason, gap.frame_seq) for gap in found)

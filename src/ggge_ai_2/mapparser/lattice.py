@@ -7,7 +7,11 @@ from typing import cast
 import cv2
 import numpy as np
 
-from ggge_ai_2.mapparser.contract import ScreenPoint, ViewCell
+from ggge_ai_2.mapparser.contract import ScreenPoint
+
+# A square of the fitted grid as (column, row). The fit sets (0, 0), so the number of a square has
+# no meaning outside the parser. 'Region.to_screen' gives its screen cell.
+LatticeCell = tuple[int, int]
 
 RIDGE_OFFSETS = (6, 12)
 RIDGE_CLIP = 60
@@ -56,24 +60,24 @@ class Lattice:
         xs = self.apex + (ys - self.horizon) * (self.column_origin + self.column_step * columns)
         return xs, ys
 
-    def center(self, cell: ViewCell) -> ScreenPoint:
+    def center(self, cell: LatticeCell) -> ScreenPoint:
         x, y = self.project(cell[0] + 0.5, cell[1] + 0.5)
         return round(x), round(y)
 
-    def cell_at(self, point: ScreenPoint) -> ViewCell | None:
+    def cell_at(self, point: ScreenPoint) -> LatticeCell | None:
         x, y = point
         if y <= self.horizon:
             return None
         return math.floor(self.column_coordinate(x, y)), math.floor(self.row_coordinate(y))
 
-    def inside(self, cell: ViewCell) -> bool:
+    def inside(self, cell: LatticeCell) -> bool:
         x, y = self.project(cell[0] + 0.5, cell[1] + 0.5)
         return 0 <= x < self.width and 0 <= y < self.height
 
-    def cells(self) -> frozenset[ViewCell]:
+    def cells(self) -> frozenset[LatticeCell]:
         top = math.ceil(self.row_coordinate(0.0) - 0.5)
         bottom = math.ceil(self.row_coordinate(float(self.height)) - 0.5)
-        found: set[ViewCell] = set()
+        found: set[LatticeCell] = set()
         for row in range(top, bottom):
             _, y = self.project(0.0, row + 0.5)
             left = math.ceil(self.column_coordinate(0.0, y) - 0.5)
