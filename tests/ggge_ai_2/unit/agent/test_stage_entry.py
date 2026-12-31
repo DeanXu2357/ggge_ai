@@ -39,7 +39,7 @@ from ggge_ai_2.agent.stage_plan_controller import (
 from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
-from ggge_ai_2.cells import ScreenCell, WorldCell
+from ggge_ai_2.cells import ScreenCell, WorldCell, to_screen, to_world
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.map_moves import CameraRoom
@@ -65,7 +65,9 @@ REAL_STAGES = Path(__file__).resolve().parents[4] / "assets" / "ui_stages" / "st
 BATTLE_SIM = ChartUiSim(load_chart(REAL_STAGES))
 SEARCH = BfsUiSearch(BATTLE_SIM)
 SCREEN = (2340, 1080)
-CAMERA = CameraView((0.0, 0.0), (9.0, 4.0))
+# The screen shows 8 by 7 squares: the map of 4 by 3 cells and 2 squares beyond each border.
+ORIGIN = WorldCell((-2, -2))
+CAMERA = CameraView((4.0, 3.5), (4.0, 3.5))
 GOAL = UiScreen.DROP_REWARD_RESULT
 PREVIEW = UiScreen.BATTLE_INFO_PREVIEW
 OVERVIEW = UiScreen.PLAYER_PHASE_OVERVIEW
@@ -102,12 +104,12 @@ class MockMapGeometry:
         if self.judgment is None:
             return None
         placed = range(len(views)) if self.placed else ()
-        return geo.JoinedViews(self.judgment, {index: WorldCell((0, 0)) for index in placed})
+        return geo.JoinedViews(self.judgment, {index: ORIGIN for index in placed})
 
     def locate(
         self, judgment: geo.MapJudgment, view: geo.View, marked: WorldCell | None
     ) -> WorldCell | None:
-        return WorldCell((0, 0))
+        return ORIGIN
 
 
 def on(screen: UiScreen, auto: UiAutoMode | None = MANUAL, at: float = 10.0) -> Belief:
@@ -250,14 +252,20 @@ TAB_PAGE = read.UnitDetailReading(
     read.PilotParameters(9, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL, TOTAL),
 )
 DETAILS = {WorldCell((1, 1)): (SUMMARY_PAGE, TAB_PAGE)}
+
+
+def on_map(x: int, y: int) -> ScreenCell:
+    return to_screen(ORIGIN, WorldCell((x, y)))
+
+
 # The enemy of 'board' is locked and its panel shows.
 LOCKED = MapReading(
-    {ScreenCell((x, y)): CellReading.EMPTY for x in range(4) for y in range(3)}
-    | {ScreenCell((1, 1)): CellReading.OCCUPIED, ScreenCell((2, 0)): CellReading.OCCUPIED},
+    {on_map(x, y): CellReading.EMPTY for x in range(4) for y in range(3)}
+    | {on_map(1, 1): CellReading.OCCUPIED, on_map(2, 0): CellReading.OCCUPIED},
     frozenset(),
     (
-        UnitReading(ScreenCell((1, 1)), (1, 1), False, False, True, False),
-        UnitReading(ScreenCell((2, 0)), (1, 1), True, False, False, False),
+        UnitReading(on_map(1, 1), (1, 1), False, False, True, False),
+        UnitReading(on_map(2, 0), (1, 1), True, False, False, False),
     ),
     {},
     {},
@@ -271,7 +279,7 @@ LOCKED = MapReading(
 
 
 EMPTY_CELLS = tuple(
-    ScreenCell((x, y)) for y in range(3) for x in range(4) if (x, y) not in {(1, 1), (2, 0)}
+    on_map(x, y) for y in range(3) for x in range(4) if (x, y) not in {(1, 1), (2, 0)}
 )
 MENU = UiScreen.SELECT_ACTION_IN_BATTLE
 SUMMARY = UiScreen.UNIT_DETAIL_SUMMARY
@@ -657,7 +665,7 @@ def test_the_survey_saves_the_terrain_and_its_source():
     assert saved is not None
     ground = CellTerrain(frozenset({Terrain.GROUND}), TerrainSource.BOX)
     space = CellTerrain(frozenset({Terrain.SPACE}), TerrainSource.UNIT)
-    assert saved.terrain == {cell: ground for cell in EMPTY_CELLS} | {
+    assert saved.terrain == {to_world(ORIGIN, cell): ground for cell in EMPTY_CELLS} | {
         (1, 1): space,
         (2, 0): space,
     }

@@ -33,10 +33,9 @@ from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
 from ggge_ai_2.agent.old_trace import upgrade_belief, upgrade_record
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, decode_ui, encode_gesture
 from ggge_ai_2.belief.contract import Belief, Sensed, UiBasis, UiSource
-from ggge_ai_2.cells import WorldCell
+from ggge_ai_2.cells import WorldCell, to_world
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
-from ggge_ai_2.planner.map_moves import cells_read
 from ggge_ai_2.planner.map_sync import MapSyncPlanner
 from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisearch.bfs import BfsUiSearch
@@ -232,9 +231,10 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
 def last_cells_read(planner: MapSyncPlanner, records: list[Sensed]) -> frozenset[WorldCell] | None:
     """Return the world cells that the last map reading reads, or None when it has no place."""
     reading = next((record.map for record in reversed(records) if record.map is not None), None)
-    if planner.place is None or reading is None:
+    origin = planner.origin
+    if origin is None or reading is None:
         return None
-    return cells_read(reading, planner.place)
+    return frozenset(to_world(origin, cell) for cell in reading.cells)
 
 
 def summarize(

@@ -17,9 +17,11 @@ class Region:
     lattice_cells: frozenset[LatticeCell]
     # The lattice cell of the screen cell (0, 0).
     origin: LatticeCell
-    # The squares of the grid that the frame shows whole, also beyond a border of the map.
-    # 'covered_cells' are under the HUD of this frame. 'max_covered_cells' also has the squares
-    # that the HUD covers in other frames at the same camera place.
+    # The columns and the rows of the grid that the screen shows whole.
+    size: tuple[int, int]
+    # The squares under the HUD of this frame, also beyond a border of the map.
+    # 'max_covered_cells' also has the squares that the HUD covers in other frames at the same
+    # camera place.
     covered_cells: frozenset[LatticeCell]
     max_covered_cells: frozenset[LatticeCell]
 
@@ -36,15 +38,18 @@ class Region:
 def read_region(
     lattice: Lattice, rects: tuple[Rect, ...], border: Border, may_cover: tuple[Rect, ...] = ()
 ) -> Region:
-    whole = frozenset(cell for cell in lattice.cells() if _in_frame(lattice, cell))
-    covered = frozenset(cell for cell in whole if under_hud(lattice, cell, rects))
-    most = covered | {cell for cell in whole if under_hud(lattice, cell, may_cover)}
-    cells = frozenset(cell for cell in whole - covered if border.contains(cell))
+    in_frame = frozenset(cell for cell in lattice.cells() if _in_frame(lattice, cell))
     # The HUD stays still on the screen and the map does not. So only the screen sets the origin:
     # then a camera move changes the place of the origin on the map and not the numbers of the
     # HUD.
-    origin = min(column for column, _ in whole), min(row for _, row in whole)
-    return Region(cells, origin, covered, most)
+    columns, rows = zip(*in_frame, strict=True)
+    left, top, right, bottom = min(columns), min(rows), max(columns) + 1, max(rows) + 1
+    # A side edge of the screen cuts some of these squares, and the HUD can cover those also.
+    squares = [(column, row) for column in range(left, right) for row in range(top, bottom)]
+    covered = frozenset(cell for cell in squares if under_hud(lattice, cell, rects))
+    most = covered | {cell for cell in squares if under_hud(lattice, cell, may_cover)}
+    cells = frozenset(cell for cell in in_frame - covered if border.contains(cell))
+    return Region(cells, (left, top), (right - left, bottom - top), covered, most)
 
 
 def _corners(lattice: Lattice, cell: LatticeCell) -> list[tuple[float, float]]:

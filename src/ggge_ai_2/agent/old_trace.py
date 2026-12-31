@@ -32,14 +32,14 @@ def _camera(places: list[Any]) -> Json:
     if not places:
         return {"centre": [0.0, 0.0], "extent": [0.0, 0.0]}
     width, height = SCREEN
-    column, row = _view_point(places, (width / 2, height / 2))
-    corners = [_view_point(places, (x, y)) for x in (0, width) for y in (0, height)]
+    # Warning: the cell (0, 0) of these runs is the first readable cell, and not the top left cell
+    # of the screen. So the extent counts from another cell than in the present form.
+    left, top = _view_point(places, (0, 0))
+    right, _ = _view_point(places, (width, 0))
+    _, bottom = _view_point(places, (0, height))
     return {
-        "centre": [column, row],
-        "extent": [
-            max(abs(x - column) for x, _ in corners),
-            max(abs(y - row) for _, y in corners),
-        ],
+        "centre": list(_view_point(places, (width / 2, height / 2))),
+        "extent": [(right - left) / 2, (bottom - top) / 2],
     }
 
 

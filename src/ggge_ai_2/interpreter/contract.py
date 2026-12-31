@@ -190,15 +190,15 @@ class SeenCellPlace:
     corners: tuple[ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint]
 
 
-# What the camera shows in one frame, in cells. The distances are to the edges of the screen, not
-# to the borders of the map.
+# What the camera shows in one frame. Each point is in screen cells: the cell (x, y) is from x to
+# x + 1 and from y to y + 1.
 @dataclass(frozen=True)
 class SeenCameraView:
-    # The middle of the screen in screen cells. The cell (x, y) is from x to x + 1 and from y to
-    # y + 1.
+    # The middle of the screen.
     centre: tuple[float, float]
-    # The longest distance from the centre to a screen edge, on x and on y. The camera tilts
-    # down, so the frame shows fewer cells than this at its bottom.
+    # Half of the columns and half of the rows that the screen shows whole, counted from the cell
+    # (0, 0) at its top left. The camera tilts down, so the middle of these cells is not 'centre',
+    # and a side edge of the screen can cut some cells of the first and the last columns.
     extent: tuple[float, float]
 
 
@@ -216,10 +216,10 @@ class SeenMap:
     enemy_panel: SeenUnitPanel | None
     camera: SeenCameraView
     tap_mark: SeenTapMark | None
-    # The squares of the grid that the frame shows whole, also beyond a border of the map.
-    # 'covered_cells' are under the HUD or the text line of this frame. What they hold is not
-    # known. 'max_covered_cells' also has the squares that the enemy panel, a longer text or
-    # the buttons can cover at the same camera place. This frame can show those squares. A
+    # The squares under the HUD or the text line of this frame, also beyond a border of the map.
+    # What they hold is not known. 'max_covered_cells' also has the squares that the enemy panel, a
+    # longer text or the buttons can cover at the same camera place. This frame can show those
+    # squares.
     covered_cells: frozenset[ScreenCell] = frozenset()
     max_covered_cells: frozenset[ScreenCell] = frozenset()
 

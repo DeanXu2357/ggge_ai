@@ -253,7 +253,7 @@ SEEN = SeenMap(
     {},
     None,
     None,
-    SeenCameraView((0.0, 0.0), (9.0, 4.0)),
+    SeenCameraView((0.5, 0.5), (0.5, 0.5)),
     None,
 )
 READING = MapReading(
@@ -264,7 +264,7 @@ READING = MapReading(
     {},
     None,
     None,
-    CameraView((0.0, 0.0), (9.0, 4.0)),
+    CameraView((0.5, 0.5), (0.5, 0.5)),
 )
 
 

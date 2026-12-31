@@ -32,6 +32,10 @@ def test_a_record_reads_back_from_its_json_form(case_id: str):
     assert encode_record(decode_record(data)) == data
     back = decode_record(data).map
     assert back is not None and back.covered_cells == reading.covered_cells
+    assert (back.camera.centre, back.camera.extent) == (
+        reading.camera.centre,
+        reading.camera.extent,
+    )
     assert back.max_covered_cells == reading.max_covered_cells
 
 

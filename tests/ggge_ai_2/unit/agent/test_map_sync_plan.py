@@ -107,9 +107,9 @@ def board(
         if with_places
         else {}
     )
-    return MapReading(
-        cells, borders, units, {}, places, None, enemy_panel, CameraView((0.0, 0.0), (9.0, 4.0))
-    )
+    half = (width / 2, height / 2)
+    camera = CameraView(half, half)
+    return MapReading(cells, borders, units, {}, places, None, enemy_panel, camera)
 
 
 def sync_plan() -> MapSyncPlan:
@@ -254,7 +254,7 @@ def test_a_camera_move_without_a_safe_swipe_logs_and_sends_nothing(
         {ScreenCell((0, 0)): CellPlace(SWIPE_CENTRE, corners)},
         None,
         None,
-        CameraView((0.5, 0.5), (9.0, 4.0)),
+        CameraView((0.5, 0.5), (0.5, 0.5)),
     )
     belief = given(on(OVERVIEW, 1.0), (Sensed(still(1.0), OVERVIEW, map=unit_only),))
 

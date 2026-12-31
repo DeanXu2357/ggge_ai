@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import pytest
 
+from ggge_ai_2.mapparser.border import Border
 from ggge_ai_2.mapparser.camera import read_camera
 from ggge_ai_2.mapparser.lattice import Lattice
+from ggge_ai_2.mapparser.region import read_region
 
 WIDTH, HEIGHT, HORIZON = 2340, 1080, -2000.0
+OPEN = Border(None, None, None, None)
 
 
 def lattice_with_middle(column: float, row: float) -> Lattice:
@@ -25,27 +28,17 @@ def lattice_with_middle(column: float, row: float) -> Lattice:
     )
 
 
-@pytest.mark.parametrize("origin", [(0, 0), (7, 2), (-3, -1)])
-def test_the_centre_is_the_middle_of_the_screen_in_view_cells(origin: tuple[int, int]) -> None:
-    camera = read_camera(lattice_with_middle(8.95, 4.03), origin)
-
-    assert camera.centre == pytest.approx((8.95 - origin[0], 4.03 - origin[1]))
-
-
-def test_the_extent_is_the_longest_distance_from_the_centre_to_the_screen_edges() -> None:
+def test_the_centre_is_the_middle_of_the_screen_in_screen_cells() -> None:
     lattice = lattice_with_middle(8.95, 4.03)
+    region = read_region(lattice, (), OPEN)
 
-    extent = read_camera(lattice, (0, 0)).extent
+    camera = read_camera(lattice, region)
 
-    # The camera tilts down. So the top edge of the screen is the farthest and shows the most
-    # columns.
-    right_of_top, top = lattice.project(8.95 + extent[0], 4.03 - extent[1])
-    assert (right_of_top, top) == pytest.approx((WIDTH, 0), abs=0.01)
-    assert lattice.project(8.95, 4.03 + extent[1])[1] > HEIGHT
+    assert camera.centre == pytest.approx((8.95 - region.origin[0], 4.03 - region.origin[1]))
 
 
-def test_the_extent_does_not_change_when_the_camera_moves() -> None:
-    first = read_camera(lattice_with_middle(8.95, 4.03), (0, 0))
-    second = read_camera(lattice_with_middle(2.4, 0.1), (0, 0))
+def test_the_extent_is_half_of_the_cells_that_the_screen_shows_whole() -> None:
+    lattice = lattice_with_middle(8.95, 4.03)
+    region = read_region(lattice, (), OPEN)
 
-    assert first.extent == pytest.approx(second.extent)
+    assert read_camera(lattice, region).extent == (region.size[0] / 2, region.size[1] / 2)

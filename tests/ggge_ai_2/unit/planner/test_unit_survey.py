@@ -147,7 +147,16 @@ def see(
     detail: UnitDetailReading | None = None,
 ) -> object:
     reading = (
-        MapReading({}, frozenset(), (), {}, {}, shown, None, CameraView((0.0, 0.0), (9.0, 4.0)))
+        MapReading(
+            {},
+            frozenset(),
+            (),
+            {},
+            {},
+            shown,
+            None,
+            CameraView((0.0, 0.0), (9.0, 4.0)),
+        )
         if shown
         else None
     )

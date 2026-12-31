@@ -20,3 +20,12 @@ WorldCell = NewType("WorldCell", tuple[int, int])
 # A point on the map in cells. The world cell (x, y) covers the points from (x, y) to
 # (x + 1, y + 1).
 WorldPoint = NewType("WorldPoint", tuple[float, float])
+
+
+# 'origin' is the world cell of the screen cell (0, 0) of the same frame. Only mapgeom finds it.
+def to_world(origin: WorldCell, cell: ScreenCell) -> WorldCell:
+    return WorldCell((origin[0] + cell[0], origin[1] + cell[1]))
+
+
+def to_screen(origin: WorldCell, cell: WorldCell) -> ScreenCell:
+    return ScreenCell((cell[0] - origin[0], cell[1] - origin[1]))

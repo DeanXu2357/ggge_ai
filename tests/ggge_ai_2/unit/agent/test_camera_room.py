@@ -16,7 +16,7 @@ def reading(columns: range, rows: range, borders: set[Edge]) -> MapReading:
     cells = {
         ScreenCell((x, y)): CellReading.EMPTY for x in range(len(columns)) for y in range(len(rows))
     }
-    camera = CameraView((MIDDLE[0] - columns.start, MIDDLE[1] - rows.start), (9.6, 4.7))
+    camera = CameraView((MIDDLE[0] - columns.start, MIDDLE[1] - rows.start), (9.0, 4.0))
     return MapReading(cells, frozenset(borders), (), {}, {}, None, None, camera)
 
 

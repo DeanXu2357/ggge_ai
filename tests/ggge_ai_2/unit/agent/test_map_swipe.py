@@ -36,7 +36,14 @@ def reading_with(
         cells[ScreenCell((index, 1))] = CellReading.OCCUPIED
         places[ScreenCell((index, 1))] = cell_place(cx, cy)
     return MapReading(
-        cells, frozenset(), (), {}, places, None, None, CameraView((0.0, 0.0), (9.0, 4.0))
+        cells,
+        frozenset(),
+        (),
+        {},
+        places,
+        None,
+        None,
+        CameraView((0.0, 0.0), (9.0, 4.0)),
     )
 
 

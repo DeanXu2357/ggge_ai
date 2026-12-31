@@ -13,7 +13,6 @@ import pytest
 from ggge_ai_2.belief.contract import (
     AbilityList,
     AbilitySection,
-    CellPlace,
     CellReading,
     CombinationInfo,
     CombinationSection,
@@ -50,7 +49,7 @@ from ggge_ai_2.belief.contract import (
     WeaponSkillList,
     slice_by_headers,
 )
-from ggge_ai_2.cells import ScreenCell, WorldCell
+from ggge_ai_2.cells import WorldCell, to_world
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import TapAlly, TapEmpty, TapEnemy, UiAction, Wait
 from ggge_ai_2.planner.map_sync import (
@@ -66,14 +65,17 @@ from ggge_ai_2.uisearch.bfs import BfsUiSearch
 from ggge_ai_2.uisim.contract import UiScreen
 from tests.ggge_ai_2.unit.planner.survey_scenes import (
     BATTLE_SIM,
+    FULL_MAP_ORIGIN,
     OVERVIEW,
     STAGE,
     full_map,
     given,
     history,
     on,
+    on_map,
     panel,
     still,
+    terrain_read,
     unit,
 )
 
@@ -84,7 +86,7 @@ Factory = Callable[[], MapSync]
 def planner() -> Factory:
     return lambda: MapSyncPlanner(
         STAGE,
-        0,
+        -100,
         StitchMapGeometry(),
         BATTLE_SIM,
         BfsUiSearch(BATTLE_SIM),
@@ -100,22 +102,8 @@ WEAPON_INFO_PAGE = UiScreen.WEAPON_INFO_IN_UNIT_DETAIL
 LIST_VIEW = np.random.default_rng(1).integers(0, 255, (688, 300), dtype=np.uint8)
 WEAPONS_HEADER = (ListHeader(ListSection.WEAPONS, 243),)
 CARD = WeaponCard(293, 518, "MAP", 4200, 54)
-LOCKED = full_map(
-    (unit(ScreenCell((1, 1)), enemy_selected=True), unit(ScreenCell((2, 0)), True)), panel(5)
-)
-UNLOCKED = full_map((unit(ScreenCell((1, 1))), unit(ScreenCell((2, 0)), True)), None)
-PLACES = {
-    (x, y): CellPlace(
-        (462 + 125 * x, 362 + 125 * y),
-        (
-            (400 + 125 * x, 300 + 125 * y),
-            (525 + 125 * x, 300 + 125 * y),
-            (525 + 125 * x, 425 + 125 * y),
-            (400 + 125 * x, 425 + 125 * y),
-        ),
-    )
-    for x, y in LOCKED.cells
-}
+LOCKED = full_map((unit(on_map(1, 1), enemy_selected=True), unit(on_map(2, 0), True)), panel(5))
+UNLOCKED = full_map((unit(on_map(1, 1)), unit(on_map(2, 0), True)), None)
 
 
 NAME_CROP = TextCrop(np.zeros((47, 785, 3), np.uint8))
@@ -208,26 +196,27 @@ def test_the_planner_tells_the_phase_of_the_map_sync(planner: Factory):
 def test_on_a_finished_map_the_planner_locks_a_unit_without_its_detail(planner: Factory):
     plan = planner()
 
-    action = plan.decide(given(on(OVERVIEW, 2.0), history((1.0, LOCKED), (2.0, UNLOCKED))))
+    senses = (*terrain_read(UNLOCKED), *history((1.0, LOCKED), (2.0, UNLOCKED)))
+    action = plan.decide(given(on(OVERVIEW, 2.0), senses))
 
-    assert action == TapEnemy(ScreenCell((1, 1)))
+    assert action == TapEnemy(on_map(1, 1))
 
 
 def test_the_planner_presses_the_locked_unit_before_it_locks_another(planner: Factory):
     first = full_map(
         (
-            unit(ScreenCell((0, 0)), enemy_selected=True),
-            unit(ScreenCell((1, 1))),
-            unit(ScreenCell((2, 0)), True),
+            unit(on_map(0, 0), enemy_selected=True),
+            unit(on_map(1, 1)),
+            unit(on_map(2, 0), True),
         ),
         panel(4),
     )
     # The unit without a lock comes first in the reading.
     second = full_map(
         (
-            unit(ScreenCell((0, 0))),
-            unit(ScreenCell((1, 1)), enemy_selected=True),
-            unit(ScreenCell((2, 0)), True),
+            unit(on_map(0, 0)),
+            unit(on_map(1, 1), enemy_selected=True),
+            unit(on_map(2, 0), True),
         ),
         panel(5),
     )
@@ -240,7 +229,7 @@ def test_the_planner_presses_the_locked_unit_before_it_locks_another(planner: Fa
 
 def test_a_locked_npc_ally_gets_the_press_of_the_right_panel(planner: Factory):
     npc = replace(
-        full_map((unit(ScreenCell((1, 1)), selected=True), unit(ScreenCell((2, 0)), True)), None),
+        full_map((unit(on_map(1, 1), selected=True), unit(on_map(2, 0), True)), None),
         panel=panel(6),
     )
 
@@ -622,13 +611,26 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
     plan.decide(given(on(STATE_PAGE, 8.0), history((1.0, LOCKED), details=details)))
     back = given(on(OVERVIEW, 9.0), history((1.0, LOCKED), (9.0, LOCKED), details=details))
 
-    tap = plan.decide(back)
+    # Each tap on an empty cell shows the terrain box of the cell.
+    senses, action, taps = back.history, plan.decide(back), 0
+    while isinstance(action, TapEmpty):
+        taps += 1
+        mark = TapMarkReading(action.cell, (Terrain.SPACE,))
+        shown = replace(LOCKED, tap_mark=mark)
+        senses = (*senses, Sensed(still(9.0 + taps), OVERVIEW, map=shown))
+        action = plan.decide(replace(on(OVERVIEW, 9.0 + taps), history=senses))
+    empty = {
+        to_world(FULL_MAP_ORIGIN, cell)
+        for cell, seen in LOCKED.cells.items()
+        if seen is CellReading.EMPTY
+    }
 
-    assert tap == TapAlly(ScreenCell((2, 0)))
+    assert taps == len(empty)
+    assert plan.terrain_boxes == {cell: frozenset({Terrain.SPACE}) for cell in empty}
+    assert action == TapAlly(on_map(2, 0))
     assert plan.details == {(1, 1): tuple(reading for _, reading in details)}
     assert not plan.finished()
     page = replace(summary_page(), faction_label=FactionLabel.PLAYER)
-    senses = back.history
     steps: list[MapSyncAction] = []
     pages = (
         (SUMMARY, page),
@@ -640,26 +642,13 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
         (STATE_PAGE, COMBINATION_ROWS),
     )
     in_menu = replace(LOCKED, panel=panel(9))
-    for at, (screen, detail) in enumerate(((MENU, None), *pages, (MENU, None)), 10):
+    for at, (screen, detail) in enumerate(((MENU, None), *pages, (MENU, None)), 10 + taps):
         menu_map = in_menu if screen is MENU else None
         senses = (*senses, Sensed(still(float(at)), screen, map=menu_map, detail=detail))
         steps.append(plan.decide(replace(on(screen, float(at)), history=senses)))
-    # Back on the overview, each tap on an empty cell shows the terrain box of the cell.
-    shown = replace(LOCKED, places=PLACES)
-    action: MapSyncAction = Wait()
-    taps = 0
-    for at in range(19, 48):
-        senses = (*senses, Sensed(still(float(at)), OVERVIEW, map=shown))
-        action = plan.decide(replace(on(OVERVIEW, float(at)), history=senses))
-        if not isinstance(action, TapEmpty):
-            break
-        taps += 1
-        mark = TapMarkReading(action.cell, (Terrain.SPACE,))
-        shown = replace(LOCKED, places=PLACES, tap_mark=mark)
-    empty = {cell for cell, seen in LOCKED.cells.items() if seen is CellReading.EMPTY}
+    senses = (*senses, Sensed(still(40.0), OVERVIEW, map=LOCKED))
+    action = plan.decide(replace(on(OVERVIEW, 40.0), history=senses))
 
-    assert taps == len(empty)
-    assert plan.terrain_boxes == {cell: frozenset({Terrain.SPACE}) for cell in empty}
     names = [step.operation.name for step in steps if isinstance(step, UiAction)]
     assert len(names) == len(steps)
     assert names[0] == "select_action_in_battle__ally_panel_tap"
@@ -684,14 +673,15 @@ def test_back_on_the_overview_the_readings_go_to_the_unit_and_the_survey_finishe
 
 def test_a_controlled_unit_whose_menu_does_not_open_is_tapped_again(planner: Factory):
     plan = planner()
-    alone = full_map((unit(ScreenCell((2, 0)), True),), None)
-    first = plan.decide(given(on(OVERVIEW, 1.0), history((1.0, alone))))
+    alone = full_map((unit(on_map(2, 0), True),), None)
+    seen = (*terrain_read(alone), *history((1.0, alone)))
+    first = plan.decide(given(on(OVERVIEW, 1.0), seen))
     waiting = plan.decide(given(on(OVERVIEW, 3.0), history((1.0, alone), (3.0, alone))))
     retry = plan.decide(given(on(OVERVIEW, 7.0), history((1.0, alone), (3.0, alone), (7.0, alone))))
 
-    assert first == TapAlly(ScreenCell((2, 0)))
+    assert first == TapAlly(on_map(2, 0))
     assert waiting == Wait()
-    assert retry == TapAlly(ScreenCell((2, 0)))
+    assert retry == TapAlly(on_map(2, 0))
     assert not plan.finished()
 
 
@@ -699,10 +689,10 @@ def test_in_the_menu_the_planner_presses_twice_then_returns_to_overview_and_retr
     planner: Factory,
 ):
     plan = planner()
-    alone = full_map((unit(ScreenCell((2, 0)), True),), None)
+    alone = full_map((unit(on_map(2, 0), True),), None)
     in_menu = replace(alone, panel=panel(9))
-    senses = (Sensed(still(1.0), OVERVIEW, map=alone),)
-    assert plan.decide(replace(on(OVERVIEW, 1.0), history=senses)) == TapAlly(ScreenCell((2, 0)))
+    senses = (*terrain_read(alone), Sensed(still(1.0), OVERVIEW, map=alone))
+    assert plan.decide(replace(on(OVERVIEW, 1.0), history=senses)) == TapAlly(on_map(2, 0))
 
     steps: list[str] = []
     for at in (2.0, 30.0, 60.0):
@@ -717,13 +707,13 @@ def test_in_the_menu_the_planner_presses_twice_then_returns_to_overview_and_retr
         "select_action_in_battle__back",
     ]
     senses = (*senses, Sensed(still(90.0), OVERVIEW, map=alone))
-    assert plan.decide(replace(on(OVERVIEW, 90.0), history=senses)) == TapAlly(ScreenCell((2, 0)))
+    assert plan.decide(replace(on(OVERVIEW, 90.0), history=senses)) == TapAlly(on_map(2, 0))
 
 
 def test_the_terrain_boxes_of_the_survey_move_to_the_map_cells(planner: Factory):
     plan = planner()
-    whole = full_map((unit(ScreenCell((2, 0)), True),), None)
-    marked = replace(whole, tap_mark=TapMarkReading(ScreenCell((1, 1)), (Terrain.GROUND,)))
+    whole = full_map((unit(on_map(2, 0), True),), None)
+    marked = replace(whole, tap_mark=TapMarkReading(on_map(1, 1), (Terrain.GROUND,)))
 
     plan.decide(given(on(OVERVIEW, 1.0), history((1.0, marked))))
 
@@ -732,9 +722,9 @@ def test_the_terrain_boxes_of_the_survey_move_to_the_map_cells(planner: Factory)
 
 def test_a_cell_with_two_different_boxes_is_left_to_the_terrain_step(planner: Factory):
     plan = planner()
-    whole = full_map((unit(ScreenCell((2, 0)), True),), None)
-    first = replace(whole, tap_mark=TapMarkReading(ScreenCell((1, 1)), (Terrain.GROUND,)))
-    second = replace(whole, tap_mark=TapMarkReading(ScreenCell((1, 1)), (Terrain.SPACE,)))
+    whole = full_map((unit(on_map(2, 0), True),), None)
+    first = replace(whole, tap_mark=TapMarkReading(on_map(1, 1), (Terrain.GROUND,)))
+    second = replace(whole, tap_mark=TapMarkReading(on_map(1, 1), (Terrain.SPACE,)))
 
     plan.decide(given(on(OVERVIEW, 2.0), history((1.0, first), (2.0, second))))
 
@@ -747,7 +737,7 @@ class Survey:
     def __init__(self, planner: Factory) -> None:
         self.plan = planner()
         self.at = 0
-        self.senses: tuple[Sensed, ...] = ()
+        self.senses: tuple[Sensed, ...] = terrain_read(UNLOCKED)
 
     def see(
         self,
@@ -811,7 +801,7 @@ def test_a_visit_with_a_gap_is_repeated_only_on_the_unread_tab(planner: Factory)
         "unit_detail_ability__scroll",
         "unit_detail_ability__close",
     ]
-    assert run.see(OVERVIEW) == TapAlly(ScreenCell((2, 0)))
+    assert run.see(OVERVIEW) == TapAlly(on_map(2, 0))
     assert run.plan.abilities[WorldCell((1, 1))] is not None
     assert (run.plan.lists[WorldCell((1, 1))], run.plan.combinations[WorldCell((1, 1))]) == kept
     assert run.plan.gaps[WorldCell((1, 1))] == ()
@@ -826,7 +816,7 @@ def test_a_gap_stays_after_two_more_visits(planner: Factory) -> None:
         assert pressed_again(run.see(OVERVIEW))
         run.visit((SUMMARY, summary_page()), *broken)
 
-    assert run.see(OVERVIEW) == TapAlly(ScreenCell((2, 0)))
+    assert run.see(OVERVIEW) == TapAlly(on_map(2, 0))
     (gap,) = run.plan.gaps[WorldCell((1, 1))]
     assert (gap.part, gap.reason) == (
         Part.ABILITIES,
@@ -847,7 +837,7 @@ def test_a_press_that_misses_on_a_revisit_counts_as_a_revisit(planner: Factory) 
         action = run.see(OVERVIEW, wait=30)
 
     assert presses == MapSyncPlanner.MAX_REVISITS
-    assert action == TapAlly(ScreenCell((2, 0)))
+    assert action == TapAlly(on_map(2, 0))
     assert run.plan.lists[WorldCell((1, 1))] is not None
 
 
@@ -868,6 +858,6 @@ def test_present_modifier_effects_do_not_repeat_the_visit(planner: Factory) -> N
         (STATE_PAGE, present),
     )
 
-    assert run.see(OVERVIEW) == TapAlly(ScreenCell((2, 0)))
+    assert run.see(OVERVIEW) == TapAlly(on_map(2, 0))
     (gap,) = run.plan.gaps[WorldCell((1, 1))]
     assert gap.field == "combination.modifier_effects"

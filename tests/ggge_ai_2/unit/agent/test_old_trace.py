@@ -4,7 +4,7 @@ import pytest
 
 from ggge_ai_2.agent.old_trace import upgrade_belief, upgrade_record
 from ggge_ai_2.agent.trace_json import decode_record, decode_seen, encode_record
-from ggge_ai_2.belief.contract import CameraView, CellPlace, MapReading, Sensed
+from ggge_ai_2.belief.contract import CameraView, CellPlace, CellReading, MapReading, Sensed
 from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.stream.contract import StillWindow
 
@@ -13,16 +13,16 @@ PLACE = CellPlace((1107, 477), ((1045, 415), (1170, 415), (1170, 540), (1045, 54
 RECORD = Sensed(
     StillWindow(1.0, 2.0, 7),
     map=MapReading(
-        {},
+        {ScreenCell((3, 2)): CellReading.EMPTY},
         frozenset(),
         (),
         {},
         {ScreenCell((3, 2)): PLACE},
         None,
         None,
-        CameraView((1.75, 4.61), (9.6, 4.7)),
-        covered_cells=frozenset({ScreenCell((-1, 0))}),
-        max_covered_cells=frozenset({ScreenCell((-1, 0)), ScreenCell((2, 0))}),
+        CameraView((1.75, 4.61), (9.0, 4.0)),
+        covered_cells=frozenset({ScreenCell((0, 0))}),
+        max_covered_cells=frozenset({ScreenCell((0, 0)), ScreenCell((2, 0))}),
     ),
 )
 
