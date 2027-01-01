@@ -57,6 +57,7 @@ class ErrorCode(StrEnum):
 
 class NoticeMessage(StrEnum):
     UNIT_VACANCY = "unit_vacancy"
+    TERRAIN_ADAPTABILITY = "terrain_adaptability"
 
 
 # The places of the buttons in the window of each title.
@@ -99,7 +100,10 @@ LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
     NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1112, 831, 1250, 869)},
 }
 ERROR_CODE_BOXES: Mapping[ErrorCode, Rect] = {ErrorCode.SESSION: (1062, 408, 1299, 445)}
-MESSAGE_BOXES: Mapping[NoticeMessage, Rect] = {NoticeMessage.UNIT_VACANCY: (1062, 344, 1288, 380)}
+MESSAGE_BOXES: Mapping[NoticeMessage, Rect] = {
+    NoticeMessage.UNIT_VACANCY: (1062, 344, 1288, 380),
+    NoticeMessage.TERRAIN_ADAPTABILITY: (910, 319, 1438, 355),
+}
 
 
 @dataclass(frozen=True)
