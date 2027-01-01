@@ -5,7 +5,9 @@ from typing import cast
 
 from ggge_ai_2.interpreter.contract import Screen
 
-_POWER_SAVE = frozenset({Screen.POWER_SAVE_LOCK, Screen.POWER_SAVE_DIM})
+# 'PowerSaveCueInterpreter' decides these before the model sees the frame. The model takes a dark
+# loading screen for them, and the tap that wakes the phone then closes the next screen.
+POWER_SAVE = frozenset({Screen.POWER_SAVE_LOCK, Screen.POWER_SAVE_DIM})
 _PASS_THROUGH_FROM_STAGES = (
     Screen.LOADING,
     Screen.SIMPLIFY_WEAPON_ANIME,
@@ -13,7 +15,7 @@ _PASS_THROUGH_FROM_STAGES = (
     Screen.BATTLE_CLEAR_VIEW,
 )
 _PASS_THROUGH = frozenset({*_PASS_THROUGH_FROM_STAGES, Screen.MAP_PASSING})
-GAME_SCREENS = tuple(s for s in Screen if s not in _POWER_SAVE and s not in _PASS_THROUGH)
+GAME_SCREENS = tuple(s for s in Screen if s not in POWER_SAVE and s not in _PASS_THROUGH)
 
 _MAP_PASSING_LINE = (
     "The battle map, but the top-left turn box ('TURN' with a number and '破壞數') is missing,"

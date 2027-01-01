@@ -63,6 +63,16 @@ def test_an_unavailable_model_is_not_an_unknown_screen() -> None:
         _interpret(FakeLlm(error=LlmUnavailable("down")))
 
 
+@pytest.mark.parametrize("screen", [Screen.POWER_SAVE_DIM, Screen.POWER_SAVE_LOCK])
+def test_only_the_local_rules_can_find_the_power_save(screen: Screen) -> None:
+    llm = _answer(screen.value)
+
+    situation = LlmInterpreter(llm, "system text").interpret(FRAME, CANDIDATES | {screen})
+
+    assert situation is None
+    assert llm.requests[0].prompt == "Candidate screens: battle_main_setting, sortie_prep"
+
+
 def test_schema_lists_reason_first() -> None:
     assert list(cast(dict[str, object], ANSWER_SCHEMA["properties"])) == [
         "reason",
