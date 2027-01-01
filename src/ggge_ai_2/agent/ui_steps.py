@@ -4,15 +4,26 @@ from dataclasses import replace
 
 from ggge_ai_2.actuator.contract import Gesture, Key, Rect, ScreenPoint, Swipe, Tap
 from ggge_ai_2.agent.contract import Step
-from ggge_ai_2.belief.contract import Belief
+from ggge_ai_2.belief.contract import Belief, ElementReading
 from ggge_ai_2.uisim.contract import (
     Operation,
     RatioPoint,
     RatioRect,
     UiKey,
+    UiScreen,
     UiSim,
     UiSwipe,
     UiTap,
+)
+
+NOTICE_FRAME_ELEMENT = "notice_frame"
+NOTICE_BUTTON_ELEMENTS = frozenset(
+    {"notice_left_button", "notice_right_button", "notice_center_button"}
+)
+RETURN_NOTICE_BUTTON_LABELS = frozenset({"return_to_title", "go_home"})
+NOTICE_RETURN_SCREENS = frozenset({UiScreen.ERROR_300_NOTIFY, UiScreen.DAY_CHANGE_NOTIFY})
+NOTICE_RETURN_OPERATIONS = frozenset(
+    {"error_300_notify__return_to_title", "day_change_notify__go_home"}
 )
 
 
@@ -80,6 +91,44 @@ def danger_rects(uisim: UiSim, belief: Belief, screen: tuple[int, int]) -> tuple
         )
         for region in uisim.danger_band(belief.ui).regions
     )
+
+
+def single_notice_button(belief: Belief) -> ElementReading | None:
+    """Return the sole return button of a single-button notice, or None."""
+    elements = belief.current_elements
+    if not any(item.element == NOTICE_FRAME_ELEMENT for item in elements):
+        return None
+    buttons = [item for item in elements if item.element in NOTICE_BUTTON_ELEMENTS]
+    if len(buttons) != 1:
+        return None
+    button = buttons[0]
+    return button if button.content in RETURN_NOTICE_BUTTON_LABELS else None
+
+
+def notice_button_allowed(belief: Belief) -> bool:
+    """Return False when a return notice screen has elements other than one return button."""
+    if belief.ui is None or belief.ui.screen not in NOTICE_RETURN_SCREENS:
+        return True
+    if not belief.current_elements:
+        return True
+    return single_notice_button(belief) is not None
+
+
+def notice_operation_step(
+    operation: Operation,
+    belief: Belief,
+    uisim: UiSim,
+    screen: tuple[int, int],
+) -> Step:
+    """Use the detected button box when tapping a single-button return notice."""
+    step = operation_step(operation, belief, uisim, screen)
+    if operation.name not in NOTICE_RETURN_OPERATIONS:
+        return step
+    button = single_notice_button(belief)
+    if button is None:
+        return step
+    left, top, right, bottom = button.box
+    return replace(step, gesture=Tap(((left + right) // 2, (top + bottom) // 2)))
 
 
 def any_operation(operation: Operation) -> bool:

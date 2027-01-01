@@ -24,7 +24,7 @@ from ggge_ai_2.agent.stage_survey import sortie_units, stage_data
 from ggge_ai_2.agent.stage_terrain import cell_terrain, check_factions
 from ggge_ai_2.agent.survey_check import missing_data, tag_spellings
 from ggge_ai_2.agent.survey_result import SurveyResult, write_result
-from ggge_ai_2.agent.ui_steps import any_operation, operation_step
+from ggge_ai_2.agent.ui_steps import any_operation, notice_button_allowed, notice_operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.find_stage import FindStagePlanner, StageTarget
@@ -161,7 +161,7 @@ class StagePlan:
             return self.to_stage.next(belief)
         operation = self._operation(belief)
         assert operation is not None, "the main loop takes a step only from a valid plan"
-        return operation_step(operation, belief, self.uisim, self.screen)
+        return notice_operation_step(operation, belief, self.uisim, self.screen)
 
     def _generic(self, belief: Belief) -> Plan | None:
         order: tuple[Plan, ...] = (
@@ -173,7 +173,7 @@ class StagePlan:
         return next((plan for plan in order if plan.still_valid(belief)), None)
 
     def _operation(self, belief: Belief) -> Operation | None:
-        if belief.ui is None:
+        if belief.ui is None or not notice_button_allowed(belief):
             return None
         screen = belief.ui.screen
         if self.fallback and screen is not UiScreen.SELECT_WEAPON_IN_BATTLE:

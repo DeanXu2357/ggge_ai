@@ -678,6 +678,15 @@ class OptionReading:
 
 
 @dataclass(frozen=True)
+class ElementReading:
+    """One UI element that the interpreter found on the frame."""
+
+    element: str
+    content: str | None
+    box: tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
 class Sensed:
     still: StillWindow
     # None on a lock, on a passing screen, and on a frame that the interpreter does not know.
@@ -693,6 +702,7 @@ class Sensed:
     fallback_checked: bool = False
     options: tuple[OptionReading, ...] = ()
     page_button_locked: bool = False
+    elements: tuple[ElementReading, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -709,6 +719,11 @@ class Belief:
     def current_still(self) -> StillWindow | None:
         """The still window of the current sense, or None before the first sense."""
         return self.history[-1].still if self.history else None
+
+    @property
+    def current_elements(self) -> tuple[ElementReading, ...]:
+        """The UI elements of the current sense, or empty before the first sense."""
+        return self.history[-1].elements if self.history else ()
 
     def update(self, sensed: Sensed) -> Belief:
         ui = (

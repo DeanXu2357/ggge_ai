@@ -207,16 +207,12 @@ class NoticeDetector:
         if frame.score < FRAME_SCORE:
             return ()
         found = [SeenElement(ModelElement.NOTICE_FRAME, None, frame.box)]
-        shapes = {
-            place: shape
-            for place in NoticePlace
-            if (shape := notice_button(image, place)).score >= BUTTON_SCORE
-        }
         labels: set[NoticeButton] = set()
-        for place, shape in shapes.items():
-            if place is NoticePlace.RIGHT and not is_blue(image, shape.box):
+        for place in NoticePlace:
+            shape = notice_button(image, place)
+            if shape.score < BUTTON_SCORE:
                 continue
-            if place is NoticePlace.CENTER and len(shapes) != 1:
+            if place is NoticePlace.RIGHT and not is_blue(image, shape.box):
                 continue
             label = notice_label(image, place)
             if label is not None:

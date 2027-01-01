@@ -118,7 +118,7 @@ def test_finds_the_window_that_a_display_cutout_moves_sideways() -> None:
     assert _read(image) == READ["error_300_notify"]
 
 
-def test_ignores_the_center_button_when_a_side_button_is_also_present(
+def test_reports_all_matching_buttons_without_filtering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = _image("data_update_notify")
@@ -129,7 +129,8 @@ def test_ignores_the_center_button_when_a_side_button_is_also_present(
 
     monkeypatch.setattr(detectors, "notice_button", fake_button)
 
-    assert all(element is not CENTER for element, _ in _read(image))
+    elements = [element for element, _ in _read(image)]
+    assert LEFT in elements and CENTER in elements
 
 
 def test_crops_the_body_inside_the_notice_frame_and_follows_horizontal_roll() -> None:

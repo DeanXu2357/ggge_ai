@@ -8,7 +8,14 @@ from pathlib import Path
 from ggge_ai_2.actuator.contract import Swipe, Tap
 from ggge_ai_2.agent.contract import Step
 from ggge_ai_2.agent.ui_steps import operation_step
-from ggge_ai_2.belief.contract import Belief, OptionReading, Sensed, UiBasis, UiSource
+from ggge_ai_2.belief.contract import (
+    Belief,
+    ElementReading,
+    OptionReading,
+    Sensed,
+    UiBasis,
+    UiSource,
+)
 from ggge_ai_2.interpreter.elements.scroll_options import LOGO_ROW
 from ggge_ai_2.planner.map_moves import UiAction
 from ggge_ai_2.screenmodel.scroll_order import Difficulty, Series, Stage
@@ -47,6 +54,7 @@ class StageLists:
     bad_terrain: bool = False
     locked_series: frozenset[Series] = frozenset()
     auto: UiAutoMode | None = None
+    elements: tuple[ElementReading, ...] = ()
     log: list[str] = field(default_factory=list[str])
     clock: float = 10.0
     belief: Belief = field(init=False)
@@ -99,6 +107,7 @@ class StageLists:
                 options=self.options(),
                 page_button_locked=self.screen is UiScreen.SERIES_STAGE_INFO
                 and self.series in self.locked_series,
+                elements=self.elements,
             )
         )
         moved, self._rest = self._rest, 0

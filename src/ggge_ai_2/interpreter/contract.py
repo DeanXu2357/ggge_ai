@@ -658,6 +658,15 @@ class SeenOption:
 
 
 @dataclass(frozen=True)
+class SeenUiElement:
+    """One UI element that a detector found on the frame."""
+
+    element: str
+    content: str | None
+    box: tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
 class Situation:
     frame_seq: int
     screen: Screen
@@ -670,6 +679,7 @@ class Situation:
     options: tuple[SeenOption, ...] = ()
     # True when the main button of the page is dim: '選擇' or '出擊準備'.
     page_button_locked: bool = False
+    elements: tuple[SeenUiElement, ...] = ()
 
 
 class TransitionFrame(Exception):

@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from ggge_ai_2.belief.contract import (
     Belief,
+    ElementReading,
     Passing,
     ScreenLock,
     Sensed,
@@ -138,3 +139,17 @@ def test_screen_changes_keep_the_first_sense_of_each_screen_in_a_row():
     )
 
     assert screen_changes(replace(start(LIST), history=senses)) == (senses[0], senses[2], senses[4])
+
+
+def test_current_elements_returns_latest_sensed_elements() -> None:
+    assert start().current_elements == ()
+
+    first = (ElementReading("notice_frame", None, (640, 162, 1720, 914)),)
+    second = (ElementReading("notice_center_button", "go_home", (994, 784, 1372, 916)),)
+    after_first = start().update(Sensed(window(1), UiScreen.DAY_CHANGE_NOTIFY, elements=first))
+    after_second = after_first.update(
+        Sensed(window(2), UiScreen.DAY_CHANGE_NOTIFY, elements=second)
+    )
+
+    assert after_first.current_elements == first
+    assert after_second.current_elements == second

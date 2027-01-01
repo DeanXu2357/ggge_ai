@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
@@ -22,6 +23,7 @@ from ggge_ai_2.interpreter.contract import (
     SeenPilotState,
     SeenTapMark,
     SeenTerrain,
+    SeenUiElement,
     SeenUnit,
     SeenUnitPanel,
     TransitionFrame,
@@ -29,6 +31,8 @@ from ggge_ai_2.interpreter.contract import (
 )
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
+from ggge_ai_2.interpreter.elements.notice import BODY_INSET, notice_frame
+from ggge_ai_2.textreader.contract import TextKind, TextReader
 from ggge_ai_2.screenmodel.definition_model import DefinitionScreenModel
 from ggge_ai_2.screenmodel.screens import SCREENS, load_definitions
 from tests.ggge_ai_2.dataset import cases, load_image
@@ -135,12 +139,14 @@ def _interpreter(
     model: MockScreenModel,
     parser: MockMapParser | None = None,
     detail: MockUnitDetailParser | None = None,
+    text_reader: TextReader | None = None,
 ) -> ElementFirstInterpreter:
     return ElementFirstInterpreter(
         (FakeDetector((TURN, TITLE)), FakeDetector(()), FakeDetector((BAND,))),
         model,
         parser or MockMapParser(EMPTY_READING),
         detail or MockUnitDetailParser(EMPTY_DETAIL),
+        text_reader,
     )
 
 
@@ -354,3 +360,141 @@ def test_reads_no_unit_detail_when_the_screen_model_gives_no_block() -> None:
 
     assert detail.blocks == []
     assert situation is not None and situation.unit_detail is None
+
+
+@dataclass
+class FakeNoticeReader:
+    reply: tuple[str, ...] | None
+    calls: list[tuple[np.ndarray, TextKind]] = field(
+        default_factory=list[tuple[np.ndarray, TextKind]]
+    )
+
+    def read(self, image: np.ndarray, kind: TextKind) -> tuple[str, ...] | None:
+        self.calls.append((image, kind))
+        return self.reply
+
+    def to_chinese(self, lines: tuple[str, ...]) -> str | None:
+        return None
+
+
+def test_keeps_all_detected_elements_on_situation() -> None:
+    situation = _interpreter(MockScreenModel(OVERVIEW)).interpret(FRAME, frozenset())
+
+    assert situation is not None
+    assert situation.elements == (
+        SeenUiElement(TURN.element.value, TURN.content, TURN.box),
+        SeenUiElement(TITLE.element.value, TITLE.content, TITLE.box),
+        SeenUiElement(BAND.element.value, BAND.content, BAND.box),
+    )
+
+
+@pytest.mark.parametrize(
+    ("case_id", "screen", "button_label"),
+    [
+        ("cap20270101-data_update_notify", Screen.ERROR_300_NOTIFY, "return_to_title"),
+        ("vid20261230-131219-4778", Screen.ERROR_300_NOTIFY, "return_to_title"),
+        ("cap20261219-day_change_notify", Screen.DAY_CHANGE_NOTIFY, "go_home"),
+    ],
+)
+def test_logs_notice_body_and_keeps_elements_for_single_button_return_notices(
+    caplog: pytest.LogCaptureFixture, case_id: str, screen: Screen, button_label: str
+) -> None:
+    case = next(item for item in cases() if item.id == case_id)
+    image = load_image(case)
+    frame_match = notice_frame(image)
+    pad_left, body_top, pad_right, body_bottom = BODY_INSET
+    reader = FakeNoticeReader(("第一行", "第二行"))
+    interpreter = ElementFirstInterpreter(
+        DETECTORS,
+        DefinitionScreenModel(load_definitions(SCREENS)),
+        MockMapParser(EMPTY_READING),
+        MockUnitDetailParser(EMPTY_DETAIL),
+        reader,
+    )
+    caplog.set_level(logging.INFO, logger="ggge_ai_2.interpreter.element_first")
+
+    situation = interpreter.interpret(Frame(image, captured_at=1.0, seq=42), frozenset())
+
+    assert situation is not None and situation.screen is screen
+    assert any(
+        item.element == "notice_center_button" and item.content == button_label
+        for item in situation.elements
+    )
+    assert len(reader.calls) == 1
+    crop, kind = reader.calls[0]
+    assert kind is TextKind.TEXT
+    assert crop.shape[:2] == (
+        body_bottom - body_top,
+        (frame_match.box[2] - frame_match.box[0]) - pad_left - pad_right,
+    )
+    notices = [record for record in caplog.records if record.getMessage() == "notice message"]
+    assert len(notices) == 1
+    assert getattr(notices[0], "screen") == screen.value
+    assert getattr(notices[0], "frame_seq") == 42
+    assert getattr(notices[0], "lines") == ["第一行", "第二行"]
+
+
+def test_warns_and_returns_situation_when_notice_body_is_unread(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    case = next(item for item in cases() if item.id == "cap20270101-data_update_notify")
+    reader = FakeNoticeReader(None)
+    interpreter = ElementFirstInterpreter(
+        DETECTORS,
+        DefinitionScreenModel(load_definitions(SCREENS)),
+        MockMapParser(EMPTY_READING),
+        MockUnitDetailParser(EMPTY_DETAIL),
+        reader,
+    )
+    caplog.set_level(logging.WARNING, logger="ggge_ai_2.interpreter.element_first")
+
+    situation = interpreter.interpret(Frame(load_image(case), captured_at=1.0, seq=9), frozenset())
+
+    assert situation is not None and situation.screen is Screen.ERROR_300_NOTIFY
+    assert len(reader.calls) == 1
+    warnings = [
+        record for record in caplog.records if record.getMessage() == "notice message unread"
+    ]
+    assert len(warnings) == 1
+    assert getattr(warnings[0], "screen") == Screen.ERROR_300_NOTIFY.value
+    assert getattr(warnings[0], "frame_seq") == 9
+
+
+def test_skips_notice_reader_for_multi_button_non_notice_or_missing_reader() -> None:
+    notice_judgment = ScreenJudgment(
+        ModelScreen.ERROR_300_NOTIFY,
+        frozenset({ModelScreen.ERROR_300_NOTIFY}),
+        None,
+        None,
+        None,
+        None,
+        (),
+        None,
+        frozenset(),
+    )
+    multi = (
+        SeenElement(ModelElement.NOTICE_FRAME, None, (640, 162, 1720, 914)),
+        SeenElement(ModelElement.NOTICE_LEFT_BUTTON, "cancel", (806, 784, 1176, 916)),
+        SeenElement(ModelElement.NOTICE_CENTER_BUTTON, "return_to_title", (994, 784, 1372, 916)),
+    )
+    reader = FakeNoticeReader(("不該讀",))
+    ElementFirstInterpreter(
+        (FakeDetector(multi),),
+        MockScreenModel(notice_judgment),
+        MockMapParser(EMPTY_READING),
+        MockUnitDetailParser(EMPTY_DETAIL),
+        reader,
+    ).interpret(FRAME, frozenset())
+    assert reader.calls == []
+
+    _interpreter(MockScreenModel(OVERVIEW), text_reader=reader).interpret(FRAME, frozenset())
+    assert reader.calls == []
+
+    case = next(item for item in cases() if item.id == "cap20270101-data_update_notify")
+    situation = ElementFirstInterpreter(
+        DETECTORS,
+        DefinitionScreenModel(load_definitions(SCREENS)),
+        MockMapParser(EMPTY_READING),
+        MockUnitDetailParser(EMPTY_DETAIL),
+    ).interpret(Frame(load_image(case), captured_at=1.0, seq=10), frozenset())
+    assert situation is not None and situation.screen is Screen.ERROR_300_NOTIFY
