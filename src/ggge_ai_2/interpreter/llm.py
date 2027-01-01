@@ -7,6 +7,7 @@ import cv2
 from pydantic import BaseModel, ValidationError
 
 from ggge_ai_2.interpreter.contract import Screen, Situation
+from ggge_ai_2.interpreter.llm_prompt import POWER_SAVE
 from ggge_ai_2.llm.contract import Llm, LlmCaller, LlmImage, LlmIncomplete, LlmRequest
 from ggge_ai_2.stream.contract import Frame
 
@@ -39,7 +40,7 @@ class LlmInterpreter:
     def interpret(self, frame: Frame, candidates: frozenset[Screen]) -> Situation | None:
         request = LlmRequest(
             LlmCaller.INTERPRETER,
-            "Candidate screens: " + ", ".join(sorted(c.value for c in candidates)),
+            "Candidate screens: " + ", ".join(sorted(c.value for c in candidates - POWER_SAVE)),
             ANSWER_SCHEMA,
             MAX_TOKENS,
             self.system,
@@ -72,7 +73,7 @@ class LlmInterpreter:
                 "input_tokens": reply.input_tokens,
             },
         )
-        if answer.screen not in Screen:
+        if answer.screen not in Screen or answer.screen in POWER_SAVE:
             return None
         return Situation(frame.seq, Screen(answer.screen))
 
