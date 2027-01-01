@@ -5,8 +5,14 @@ from dataclasses import replace
 import pytest
 
 from ggge_ai_2.actuator.contract import Swipe, Tap
-from ggge_ai_2.agent.ui_steps import operation_step
-from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
+from ggge_ai_2.agent.ui_steps import (
+    notice_button_allowed,
+    notice_operation_step,
+    operation_step,
+    single_notice_button,
+)
+from ggge_ai_2.belief.contract import Belief, ElementReading, Sensed, UiBasis, UiSource
+from ggge_ai_2.stream.contract import StillWindow
 from ggge_ai_2.uisim.contract import (
     DangerBand,
     Operation,
@@ -97,3 +103,72 @@ def test_a_reverse_of_a_tap_is_an_error():
 
     with pytest.raises(ValueError):
         operation_step(operation, belief(), sim(operation), SCREEN, reverse=True)
+
+
+def _notice_belief(screen: UiScreen, elements: tuple[ElementReading, ...]) -> Belief:
+    state = UiState(screen)
+    return Belief(
+        state,
+        UiBasis(UiSource.SEEN, 1),
+        FakeDomain(),
+        history=(Sensed(StillWindow(0.0, 1.0, 1), screen, elements=elements),),
+    )
+
+
+def test_single_notice_button_requires_frame_one_button_and_return_label() -> None:
+    frame = ElementReading("notice_frame", None, (640, 162, 1720, 914))
+    center = ElementReading("notice_center_button", "return_to_title", (1020, 790, 1340, 910))
+    left = ElementReading("notice_left_button", "cancel", (806, 784, 1176, 916))
+    close = ElementReading("notice_center_button", "close", (994, 784, 1372, 916))
+
+    assert single_notice_button(_notice_belief(UiScreen.ERROR_300_NOTIFY, (frame, center))) == (
+        center
+    )
+    assert single_notice_button(_notice_belief(UiScreen.ERROR_300_NOTIFY, (center,))) is None
+    assert single_notice_button(
+        _notice_belief(UiScreen.ERROR_300_NOTIFY, (frame, left, center))
+    ) is (None)
+    assert single_notice_button(_notice_belief(UiScreen.ERROR_300_NOTIFY, (frame, close))) is None
+
+
+def test_notice_operation_step_uses_detected_box_center_or_fixed_fallback() -> None:
+    frame = ElementReading("notice_frame", None, (640, 162, 1720, 914))
+    shifted = ElementReading("notice_center_button", "go_home", (900, 800, 1200, 900))
+    operation = Operation(
+        "day_change_notify__go_home",
+        UiState(UiScreen.DAY_CHANGE_NOTIFY),
+        UiTap((0.5, 0.786)),
+        (Outcome("hall", UiState(UiScreen.HALL_PAGE)),),
+        15.0,
+        1.0,
+    )
+    notice_sim = FakeUiSim(
+        bands={UiScreen.DAY_CHANGE_NOTIFY: DangerBand()},
+        operations={UiScreen.DAY_CHANGE_NOTIFY: (operation,)},
+    )
+
+    step = notice_operation_step(
+        operation,
+        _notice_belief(UiScreen.DAY_CHANGE_NOTIFY, (frame, shifted)),
+        notice_sim,
+        SCREEN,
+    )
+    fallback = notice_operation_step(
+        operation, _notice_belief(UiScreen.DAY_CHANGE_NOTIFY, ()), notice_sim, SCREEN
+    )
+
+    assert step.gesture == Tap((1050, 850))
+    assert fallback.gesture == Tap((1170, 849))
+
+
+def test_notice_button_allowed_rejects_multi_button_return_notices() -> None:
+    frame = ElementReading("notice_frame", None, (640, 162, 1720, 914))
+    left = ElementReading("notice_left_button", "cancel", (806, 784, 1176, 916))
+    center = ElementReading("notice_center_button", "return_to_title", (994, 784, 1372, 916))
+
+    assert notice_button_allowed(_notice_belief(UiScreen.ERROR_300_NOTIFY, ()))
+    assert notice_button_allowed(_notice_belief(UiScreen.ERROR_300_NOTIFY, (frame, center)))
+    assert not notice_button_allowed(
+        _notice_belief(UiScreen.ERROR_300_NOTIFY, (frame, left, center))
+    )
+    assert notice_button_allowed(_notice_belief(UiScreen.STORY_STAGE_LIST, (frame, left, center)))

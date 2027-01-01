@@ -258,8 +258,14 @@
       "screen": "error_300_notify",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_error_code", "content": "300"},
         {"element": "notice_center_button", "content": "return_to_title"}
+      ]
+    },
+    {
+      "screen": "day_change_notify",
+      "needs": [
+        {"element": "notice_frame"},
+        {"element": "notice_center_button", "content": "go_home"}
       ]
     },
     {

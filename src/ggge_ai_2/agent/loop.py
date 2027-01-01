@@ -22,6 +22,7 @@ from ggge_ai_2.agent.runlog import RunLog, StepRecord
 from ggge_ai_2.agent.unit_detail_reading import unit_detail_reading
 from ggge_ai_2.belief.contract import (
     Belief,
+    ElementReading,
     OptionReading,
     Passing,
     Phase,
@@ -284,6 +285,11 @@ class Agent[P: Plan]:
                 for option in situation.options
             ),
             page_button_locked=situation is not None and situation.page_button_locked,
+            elements=()
+            if situation is None
+            else tuple(
+                ElementReading(item.element, item.content, item.box) for item in situation.elements
+            ),
         )
 
     def candidates(self, belief: Belief) -> frozenset[Screen]:

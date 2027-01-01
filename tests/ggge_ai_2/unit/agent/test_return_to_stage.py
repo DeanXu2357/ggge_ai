@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from ggge_ai_2.actuator.contract import Tap
 from ggge_ai_2.agent.contract import UnreachableGoal
 from ggge_ai_2.agent.return_to_stage_plan import LEAVE_BUTTONS, RETURN_BUTTONS, ReturnToStagePlan
 from ggge_ai_2.agent.map_sync_plan import MapSyncPlan
@@ -16,8 +17,10 @@ from ggge_ai_2.agent.stage_plan_controller import (
     StagePlan,
     StagePlanController,
 )
-from ggge_ai_2.belief.contract import Belief
+from ggge_ai_2.belief.contract import Belief, ElementReading
 from ggge_ai_2.screenmodel.scroll_order import Difficulty, Series, Stage
+from ggge_ai_2.uisearch.bfs import BfsUiSearch
+from ggge_ai_2.uisim.chart_sim import ChartUiSim
 from ggge_ai_2.uisim.contract import UiAutoMode, UiScreen
 from ggge_ai_2.uisim.stages import load_chart
 from tests.ggge_ai_2.fakes.stage_lists import StageLists
@@ -288,3 +291,58 @@ def test_each_button_of_the_return_exists():
     buttons = {t.button for screen in chart.screens.values() for t in screen.transitions}
 
     assert RETURN_BUTTONS | LEAVE_BUTTONS <= buttons
+
+
+@pytest.mark.parametrize(
+    ("screen", "label", "step_name"),
+    [
+        (UiScreen.ERROR_300_NOTIFY, "return_to_title", "error_300_notify__return_to_title"),
+        (UiScreen.DAY_CHANGE_NOTIFY, "go_home", "day_change_notify__go_home"),
+    ],
+)
+def test_plans_tap_the_detected_button_box_for_single_button_return_notices(
+    screen: UiScreen, label: str, step_name: str
+) -> None:
+    elements = (
+        ElementReading("notice_frame", None, (600, 162, 1680, 914)),
+        ElementReading("notice_center_button", label, (920, 800, 1280, 900)),
+    )
+    game = StageLists(screen=screen, elements=elements)
+    belief = game.sense()
+
+    phase_one = CONTROLLER.think(belief, [stage_plan(StageEntry.PASSED, SETUP, surveying=True)])
+    assert phase_one is not None
+    step_one = phase_one.next(belief)
+    assert step_one.name == step_name
+    assert step_one.gesture == Tap((1100, 850))
+
+    uisim = ChartUiSim(load_chart(Path(REAL_STAGES)))
+    phase_two_controller = StagePlanController(
+        UiScreen.STORY_STAGE_LIST, uisim, BfsUiSearch(uisim), (2340, 1080)
+    )
+    phase_two = phase_two_controller.think(belief, [])
+    assert phase_two is not None
+    step_two = phase_two.next(belief)
+    assert step_two.name == step_name
+    assert step_two.gesture == Tap((1100, 850))
+
+
+@pytest.mark.parametrize("screen", [UiScreen.ERROR_300_NOTIFY, UiScreen.DAY_CHANGE_NOTIFY])
+def test_plans_refuse_multi_button_return_notices(screen: UiScreen) -> None:
+    elements = (
+        ElementReading("notice_frame", None, (640, 162, 1720, 914)),
+        ElementReading("notice_left_button", "cancel", (806, 784, 1176, 916)),
+        ElementReading("notice_center_button", "return_to_title", (994, 784, 1372, 916)),
+    )
+    belief = StageLists(screen=screen, elements=elements).sense()
+
+    phase_one = CONTROLLER.think(belief, [stage_plan(StageEntry.PASSED, SETUP, surveying=True)])
+    assert phase_one is not None
+    with pytest.raises(UnreachableGoal):
+        phase_one.next(belief)
+
+    uisim = ChartUiSim(load_chart(Path(REAL_STAGES)))
+    phase_two_controller = StagePlanController(
+        UiScreen.STORY_STAGE_LIST, uisim, BfsUiSearch(uisim), (2340, 1080)
+    )
+    assert phase_two_controller.think(belief, []) is None

@@ -8,7 +8,7 @@ from typing import ClassVar
 
 from ggge_ai_2.agent.contract import Step, UnreachableGoal
 from ggge_ai_2.agent.trace import traced
-from ggge_ai_2.agent.ui_steps import operation_step
+from ggge_ai_2.agent.ui_steps import notice_button_allowed, notice_operation_step, operation_step
 from ggge_ai_2.belief.contract import Belief, screen_history
 from ggge_ai_2.planner.find_stage import (
     SEARCH_SCREENS,
@@ -153,6 +153,8 @@ class ReturnToStagePlan:
 
     def _route(self, belief: Belief) -> Operation:
         assert belief.ui is not None
+        if not notice_button_allowed(belief):
+            raise UnreachableGoal(belief, PREVIEW)
         history = screen_history(belief)
         if self._sortie_deadline is not None:
             for operation in self.uisim.successors(belief.ui, history):
@@ -184,4 +186,4 @@ class ReturnToStagePlan:
         return operation.name == RESUME
 
     def _operation_step(self, operation: Operation, belief: Belief) -> Step:
-        return operation_step(operation, belief, self.uisim, self.screen)
+        return notice_operation_step(operation, belief, self.uisim, self.screen)

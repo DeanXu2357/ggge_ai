@@ -292,19 +292,6 @@ def main() -> int:
     run_dir = Path("data/runs") / started.strftime("%Y%m%d-%H%M%S")
     files = FrameFiles(run_dir)
     runlog = RunLog(run_dir, files)
-    interpreter = TracedInterpreter(
-        PowerSaveCueInterpreter(
-            LoggedInterpreter(
-                ElementFirstInterpreter(
-                    DETECTORS,
-                    DefinitionScreenModel(load_definitions(SCREENS)),
-                    OpenCvMapParser(),
-                    UnmatchedFrameSaver(OpenCvUnitDetailParser(), files),
-                )
-            )
-        ),
-        "primary",
-    )
     # Warning: the AUTO and unit list cues serve only the LLM interpreter. Remove them
     # together with it.
     fallback = TracedInterpreter(
@@ -356,6 +343,20 @@ def main() -> int:
                 TracedTextReader(LlmTextReader(text_llm)), text_workers
             ) as text_reader,
         ):
+            interpreter = TracedInterpreter(
+                PowerSaveCueInterpreter(
+                    LoggedInterpreter(
+                        ElementFirstInterpreter(
+                            DETECTORS,
+                            DefinitionScreenModel(load_definitions(SCREENS)),
+                            OpenCvMapParser(),
+                            UnmatchedFrameSaver(OpenCvUnitDetailParser(), files),
+                            text_reader,
+                        )
+                    )
+                ),
+                "primary",
+            )
             survey = StageSurvey(
                 store,
                 stage,
