@@ -273,3 +273,27 @@ def test_reads_no_title_that_the_list_top_cuts() -> None:
     listing = read_ability_list(_decoded_list(219258), [])
 
     assert [title.top for title in listing.titles] == [387]
+
+
+# Two frames that the device service stream gave of one still screen, after run 20270101-020748.
+# The name '契合度：機動戰士Gundam GQuuuuuuX' covers more than half of the title columns.
+@pytest.mark.parametrize("frame_seq", [3852136, 3852146])
+def test_reads_a_title_whose_name_covers_most_of_its_line(frame_seq: int) -> None:
+    unmatched: list[str] = []
+
+    titles = read_ability_list(_decoded_list(frame_seq), unmatched).titles
+
+    assert [title.level for title in titles] == [3, 2]
+    assert all(
+        _near(title.top, top) and _near(title.bottom, rule)
+        for title, (top, rule) in zip(titles, [(373, 430), (535, 592)], strict=True)
+    )
+    assert unmatched == []
+
+
+# Run 20261224-194840: the list top leaves only 6 rows of the gap above the first card.
+def test_reads_a_title_close_to_the_list_top() -> None:
+    listing = read_ability_list(_decoded_list(1969540), [])
+
+    assert _near(listing.titles[0].top, 228)
+    assert listing.titles[0].top < listing.panels[0].top

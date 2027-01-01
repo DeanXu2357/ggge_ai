@@ -74,7 +74,11 @@ ICON_ROWS = 40
 # luminance. A video stream spreads it over up to 3 rows, and the darkest row is 30 darker.
 RULE_CONTRAST = 20
 RULE_ROWS = 3
-RULE_BLEND = 2
+# The height of a title does not depend on its name: the rule ends 56 to 58 rows under the card
+# top. Above these rows, the strokes of a long name can look like a rule.
+RULE_PLACE = (53, 61)
+# The shadow and the blended edge of a card separate its top from the gap above it.
+GAP_REACH = 9
 # The luminance weights of the blue, green and red channels.
 LUMINANCE = np.array([0.114, 0.587, 0.299])
 GAP_ROWS = 3
@@ -155,28 +159,22 @@ def _outside_rows(
 def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tuple[int, int]]:
     """Return the top of the card and the last row of the rule under each whole title.
 
-    A shadow is darker than the card too, but a rule has card rows on both sides and is at
-    most 'RULE_ROWS' high. A rule can blend into the card rows next to it.
-
-    The card top of a whole title has a gap or a shadow above it. When the border of the list
-    top is above the card rows, the list top cuts the title.
+    A title is the first line of a card, so the search starts at the card top. The list
+    background shows above the card top. When the list top cuts a title, no background shows
+    above its rows.
     """
+    gaps = _background_rows(pixels, dx)
     luminance = np.median(_band(pixels, PANEL_BAND, dx) @ LUMINANCE, axis=1)
     rule = float(np.array(CARD) @ LUMINANCE) - luminance > RULE_CONTRAST
     found: list[tuple[int, int]] = []
-    for first, last in runs(rule, 1):
-        if last - first + 1 > RULE_ROWS:
+    for top, _ in runs(card_rows, 1):
+        row = top - LIST_TOP
+        if top + TILE_ROWS > LIST_BOTTOM or not gaps[max(0, row - GAP_REACH) : row].any():
             continue
-        below = last + 1 + RULE_BLEND
-        row = first - 1 - RULE_BLEND
-        if below >= LIST_BOTTOM or row < LIST_TOP or not card_rows[below - LIST_TOP]:
-            continue
-        if not card_rows[row - LIST_TOP]:
-            continue
-        while row >= LIST_TOP and card_rows[row - LIST_TOP]:
-            row -= 1
-        if row > LIST_TOP + BORDER_ROWS and row + 1 + TILE_ROWS <= LIST_BOTTOM:
-            found.append((row + 1, last))
+        place = slice(row + RULE_PLACE[0], row + RULE_PLACE[1])
+        rule_rows = np.nonzero(rule[place])[0]
+        if 0 < rule_rows.size <= RULE_ROWS:
+            found.append((top, top + RULE_PLACE[0] + int(rule_rows[-1])))
     return found
 
 
