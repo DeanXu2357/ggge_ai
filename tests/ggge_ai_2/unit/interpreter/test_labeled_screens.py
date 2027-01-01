@@ -27,6 +27,11 @@ FALSE_MATCHES: dict[ModelScreen, dict[str, str]] = {
 # Own frames that the screen model does not judge as their screen. The user rules on each row.
 MISSES: dict[ModelScreen, dict[str, str]] = {}
 
+# Labeled notice screens that share one single-button action and judge as one ModelScreen.
+GROUPED_SCREENS: dict[str, ModelScreen] = {
+    "data_update_notify": ModelScreen.ERROR_300_NOTIFY,
+}
+
 
 @functools.cache
 def _judgments() -> dict[str, ScreenJudgment]:
@@ -42,7 +47,9 @@ def _judgments() -> dict[str, ScreenJudgment]:
 
 
 def _screen_of(case_id: str) -> str:
-    return next(case.screen for case in cases() if case.id == case_id)
+    raw = next(case.screen for case in cases() if case.id == case_id)
+    grouped = GROUPED_SCREENS.get(raw)
+    return raw if grouped is None else grouped.value
 
 
 @pytest.mark.parametrize("screen", SCREENS, ids=[screen.value for screen in SCREENS])

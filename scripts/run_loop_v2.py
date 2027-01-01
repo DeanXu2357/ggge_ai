@@ -72,6 +72,7 @@ from ggge_ai_2.interpreter.llm import LlmInterpreter
 from ggge_ai_2.interpreter.llm_prompt import system_prompt
 from ggge_ai_2.interpreter.kept import KeptInterpreter
 from ggge_ai_2.interpreter.logged import LoggedInterpreter
+from ggge_ai_2.interpreter.notice_message import NoticeMessageInterpreter
 from ggge_ai_2.interpreter.power_save_cue import PowerSaveCueInterpreter
 from ggge_ai_2.interpreter.traced import TracedInterpreter
 from ggge_ai_2.interpreter.unit_list_cue import UnitListCueInterpreter
@@ -292,15 +293,19 @@ def main() -> int:
     run_dir = Path("data/runs") / started.strftime("%Y%m%d-%H%M%S")
     files = FrameFiles(run_dir)
     runlog = RunLog(run_dir, files)
+    text_reader_inner = TracedTextReader(LlmTextReader(text_llm))
     interpreter = TracedInterpreter(
         PowerSaveCueInterpreter(
-            LoggedInterpreter(
-                ElementFirstInterpreter(
-                    DETECTORS,
-                    DefinitionScreenModel(load_definitions(SCREENS)),
-                    OpenCvMapParser(),
-                    UnmatchedFrameSaver(OpenCvUnitDetailParser(), files),
-                )
+            NoticeMessageInterpreter(
+                LoggedInterpreter(
+                    ElementFirstInterpreter(
+                        DETECTORS,
+                        DefinitionScreenModel(load_definitions(SCREENS)),
+                        OpenCvMapParser(),
+                        UnmatchedFrameSaver(OpenCvUnitDetailParser(), files),
+                    )
+                ),
+                text_reader_inner,
             )
         ),
         "primary",
@@ -352,9 +357,7 @@ def main() -> int:
         with (
             files,
             PostgresStageStore() as store,
-            BackgroundTextReader(
-                TracedTextReader(LlmTextReader(text_llm)), text_workers
-            ) as text_reader,
+            BackgroundTextReader(text_reader_inner, text_workers) as text_reader,
         ):
             survey = StageSurvey(
                 store,

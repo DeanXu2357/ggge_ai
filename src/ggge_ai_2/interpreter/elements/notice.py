@@ -45,10 +45,7 @@ class NoticeButton(StrEnum):
     SORTIE = "sortie"
     SORTIE_AGAIN = "sortie_again"
     RETURN_TO_TITLE = "return_to_title"
-
-
-class ErrorCode(StrEnum):
-    SESSION = "300"
+    GO_HOME = "go_home"
 
 
 class NoticeMessage(StrEnum):
@@ -75,9 +72,12 @@ LABEL_BOXES: Mapping[NoticePlace, Mapping[NoticeButton, Rect]] = {
         NoticeButton.SORTIE: (1333, 831, 1405, 869),
         NoticeButton.SORTIE_AGAIN: (1300, 831, 1438, 870),
     },
-    NoticePlace.CENTER: {NoticeButton.RETURN_TO_TITLE: (1112, 831, 1250, 869)},
+    NoticePlace.CENTER: {
+        NoticeButton.RETURN_TO_TITLE: (1112, 831, 1250, 869),
+        NoticeButton.GO_HOME: (1095, 831, 1266, 869),
+    },
 }
-ERROR_CODE_BOXES: Mapping[ErrorCode, Rect] = {ErrorCode.SESSION: (1062, 408, 1299, 445)}
+BODY_INSET = (40, 115, 40, 605)
 MESSAGE_BOXES: Mapping[NoticeMessage, Rect] = {
     NoticeMessage.UNIT_VACANCY: (1062, 344, 1288, 380),
     NoticeMessage.TERRAIN_ADAPTABILITY: (910, 319, 1438, 355),
@@ -130,9 +130,15 @@ def notice_label(image: np.ndarray, place: NoticePlace) -> NoticeButton | None:
     return read_text(image, LABEL_BOXES[place], "notice_label")
 
 
-def notice_error_code(image: np.ndarray) -> tuple[ErrorCode, Rect] | None:
-    code = read_text(image, ERROR_CODE_BOXES, "notice_error_code")
-    return None if code is None else (code, ERROR_CODE_BOXES[code])
+def notice_body(image: np.ndarray, frame: Rect) -> np.ndarray:
+    """Return a copy of the message area inside a notice frame."""
+    left, top, right, _ = frame
+    pad_left, body_top, pad_right, body_bottom = BODY_INSET
+    x0 = max(0, left + pad_left)
+    x1 = min(image.shape[1], right - pad_right)
+    y0 = max(0, top + body_top)
+    y1 = min(image.shape[0], top + body_bottom)
+    return image[y0:y1, x0:x1].copy()
 
 
 def notice_message(image: np.ndarray) -> tuple[NoticeMessage, Rect] | None:

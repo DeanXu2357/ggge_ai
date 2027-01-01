@@ -3,12 +3,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from ggge_ai_2.interpreter.elements import detectors
 from ggge_ai_2.interpreter.elements.detectors import NoticeDetector
+from ggge_ai_2.interpreter.elements.notice import (
+    BODY_INSET,
+    BUTTON_BOXES,
+    NoticePlace,
+    Outline,
+    notice_body,
+    notice_frame,
+)
 from ggge_ai_2.screenmodel.contract import ModelElement
 from tests.ggge_ai_2.dataset import cases, load_image
 
 FRAME = (ModelElement.NOTICE_FRAME, None)
-CODE = ModelElement.NOTICE_ERROR_CODE
 LEFT, RIGHT = ModelElement.NOTICE_LEFT_BUTTON, ModelElement.NOTICE_RIGHT_BUTTON
 CENTER = ModelElement.NOTICE_CENTER_BUTTON
 READ = {
@@ -26,11 +34,9 @@ READ = {
         (RIGHT, "sortie"),
         (ModelElement.NOTICE_MESSAGE, "terrain_adaptability"),
     ],
-    "error_300_notify": [
-        FRAME,
-        (CENTER, "return_to_title"),
-        (CODE, "300"),
-    ],
+    "error_300_notify": [FRAME, (CENTER, "return_to_title")],
+    "data_update_notify": [FRAME, (CENTER, "return_to_title")],
+    "day_change_notify": [FRAME, (CENTER, "go_home")],
     "download_check": [FRAME, (LEFT, "cancel"), (RIGHT, "download")],
     "resume_battle_check": [
         FRAME,
@@ -110,3 +116,34 @@ def test_finds_the_window_that_a_display_cutout_moves_sideways() -> None:
     image = np.roll(_image("error_300_notify"), -33, axis=1)
 
     assert _read(image) == READ["error_300_notify"]
+
+
+def test_ignores_the_center_button_when_a_side_button_is_also_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image = _image("data_update_notify")
+
+    def fake_button(_image: np.ndarray, place: NoticePlace) -> Outline:
+        score = 0.95 if place in (NoticePlace.LEFT, NoticePlace.CENTER) else 0.3
+        return Outline(score, BUTTON_BOXES[place])
+
+    monkeypatch.setattr(detectors, "notice_button", fake_button)
+
+    assert all(element is not CENTER for element, _ in _read(image))
+
+
+def test_crops_the_body_inside_the_notice_frame_and_follows_horizontal_roll() -> None:
+    image = _image("data_update_notify")
+    frame = notice_frame(image)
+    shifted = np.roll(image, -25, axis=1)
+    shifted_frame = notice_frame(shifted)
+    pad_left, body_top, pad_right, body_bottom = BODY_INSET
+
+    crop = notice_body(image, frame.box)
+    shifted_crop = notice_body(shifted, shifted_frame.box)
+
+    assert crop.shape[:2] == (
+        body_bottom - body_top,
+        (frame.box[2] - frame.box[0]) - pad_left - pad_right,
+    )
+    assert np.array_equal(shifted_crop, crop)

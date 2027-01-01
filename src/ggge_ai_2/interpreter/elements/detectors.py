@@ -48,7 +48,6 @@ from ggge_ai_2.interpreter.elements.notice import (
     NoticePlace,
     is_blue,
     notice_button,
-    notice_error_code,
     notice_frame,
     notice_label,
     notice_message,
@@ -208,23 +207,22 @@ class NoticeDetector:
         if frame.score < FRAME_SCORE:
             return ()
         found = [SeenElement(ModelElement.NOTICE_FRAME, None, frame.box)]
+        shapes = {
+            place: shape
+            for place in NoticePlace
+            if (shape := notice_button(image, place)).score >= BUTTON_SCORE
+        }
         labels: set[NoticeButton] = set()
-        for place in NoticePlace:
-            shape = notice_button(image, place)
-            if shape.score < BUTTON_SCORE:
-                continue
+        for place, shape in shapes.items():
             if place is NoticePlace.RIGHT and not is_blue(image, shape.box):
+                continue
+            if place is NoticePlace.CENTER and len(shapes) != 1:
                 continue
             label = notice_label(image, place)
             if label is not None:
                 labels.add(label)
             content = None if label is None else label.value
             found.append(SeenElement(NOTICE_BUTTONS[place], content, shape.box))
-        if NoticeButton.RETURN_TO_TITLE in labels:
-            read = notice_error_code(image)
-            if read is not None:
-                code, box = read
-                found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
         if NoticeButton.SORTIE in labels:
             read = notice_message(image)
             if read is not None:
