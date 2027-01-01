@@ -47,6 +47,7 @@ LOGO_ROW: Mapping[Series, int] = {
     Series.NARRATIVE: 1,
     Series.F91: 1,
     Series.VICTORY: 1,
+    Series.G_RECONGUISTA: 1,
 }
 
 # The stage strip ends where the information panel starts.

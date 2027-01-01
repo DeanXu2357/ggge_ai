@@ -32,6 +32,7 @@ class Series(StrEnum):
     NARRATIVE = "narrative"
     F91 = "f91"
     VICTORY = "victory"
+    G_RECONGUISTA = "g_reconguista"
 
 
 class Difficulty(IntEnum):

@@ -11,7 +11,7 @@ from ggge_ai_2.planner.find_stage import (
 from ggge_ai_2.planner.map_moves import UiAction
 from ggge_ai_2.screenmodel.scroll_order import Difficulty, Series, Stage
 from ggge_ai_2.uisim.contract import UiScreen
-from tests.ggge_ai_2.fakes.stage_lists import UISIM, StageLists
+from tests.ggge_ai_2.fakes.stage_lists import TILE, UISIM, StageLists
 
 NORMAL, HARD = Difficulty.NORMAL, Difficulty.HARD
 
@@ -32,7 +32,7 @@ def search(
 
 
 @pytest.mark.parametrize("series", Series)
-@pytest.mark.parametrize("offset", [0, 1700, 3660])
+@pytest.mark.parametrize("offset", [0, 1700, 3960])
 @pytest.mark.parametrize("fling", [0, 250])
 def test_opens_each_series_from_each_place_of_the_list(
     series: Series, offset: int, fling: int
@@ -41,6 +41,17 @@ def test_opens_each_series_from_each_place_of_the_list(
 
     assert search(game, series, Stage(HARD, 3)) == StageReady()
     assert game.series is series
+
+
+def test_swipes_back_when_only_the_last_series_shows() -> None:
+    game = StageLists(offset=(len(Series) - 1) * TILE)
+    assert [option.name for option in game.options()] == [Series.G_RECONGUISTA]
+    planner = FindStagePlanner(StageTarget(Series.UNICORN, Stage(HARD, 1)), UISIM)
+
+    action = planner.decide(game.sense())
+
+    assert isinstance(action, UiAction)
+    assert (action.operation.name, action.reverse) == ("series_list__series_strip", True)
 
 
 @pytest.mark.parametrize("stage", [Stage(NORMAL, 1), Stage(NORMAL, 9), Stage(HARD, 1)])
@@ -105,7 +116,8 @@ def test_a_tap_that_does_nothing_stops_the_search() -> None:
     [
         ("story-1-1-hard", StageTarget(Series.GUNDAM, Stage(HARD, 1))),
         ("story-20-12-normal", StageTarget(Series.VICTORY, Stage(NORMAL, 12))),
-        ("story-21-1-hard", None),
+        ("story-21-1-hard", StageTarget(Series.G_RECONGUISTA, Stage(HARD, 1))),
+        ("story-22-1-hard", None),
         ("story-0-1-hard", None),
         ("event-1-1-hard", None),
         ("story-1-1-extra", None),
