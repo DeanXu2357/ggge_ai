@@ -297,3 +297,17 @@ def test_reads_a_title_close_to_the_list_top() -> None:
 
     assert _near(listing.titles[0].top, 228)
     assert listing.titles[0].top < listing.panels[0].top
+
+
+# Frame 3852146 has a single-row background match at row 508 above the first card's bottom margin
+# at row 510. Moving the second title's dark stroke rows (583-584) to rows 565-566 places them
+# inside 'RULE_PLACE' of row 510.
+def test_does_not_read_a_card_bottom_as_a_title_when_the_next_title_has_dark_strokes() -> None:
+    image = _decoded_list(3852146)
+    image[565:567, 935:2003] = image[583:585, 935:2003]
+    unmatched: list[str] = []
+
+    titles = read_ability_list(image, unmatched).titles
+
+    assert [(title.top, title.bottom) for title in titles] == [(373, 430), (535, 592)]
+    assert unmatched == []

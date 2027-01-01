@@ -74,6 +74,7 @@ ICON_ROWS = 40
 # luminance. A video stream spreads it over up to 3 rows, and the darkest row is 30 darker.
 RULE_CONTRAST = 20
 RULE_ROWS = 3
+RULE_BLEND = 2
 # The height of a title does not depend on its name: the rule ends 56 to 58 rows under the card
 # top. Above these rows, the strokes of a long name can look like a rule.
 RULE_PLACE = (53, 61)
@@ -101,7 +102,7 @@ def read_ability_list(image: np.ndarray, unmatched: list[str], dx: int = 0) -> A
     elements: list[AbilityTitle | AbilityPanel | AbilityIcon] = [
         *(
             _title(image, pixels, top, bottom, dx, unmatched)
-            for top, bottom in _whole_titles(pixels, card_rows, dx)
+            for top, bottom in _whole_titles(pixels, card_rows, outside, dx)
         ),
         *(
             _panel(image, top, bottom, dx, unmatched)
@@ -156,25 +157,42 @@ def _outside_rows(
     return outside
 
 
-def _whole_titles(pixels: np.ndarray, card_rows: np.ndarray, dx: int) -> list[tuple[int, int]]:
+def _whole_titles(
+    pixels: np.ndarray, card_rows: np.ndarray, outside: np.ndarray, dx: int
+) -> list[tuple[int, int]]:
     """Return the top of the card and the last row of the rule under each whole title.
 
     A title is the first line of a card, so the search starts at the card top. The list
     background shows above the card top. When the list top cuts a title, no background shows
     above its rows.
+
+    A panel row next to an icon tile edge can match the background in one row, so a title
+    cannot cross outside rows between its top and its rule, and the rule must have card rows
+    below it.
     """
     gaps = _background_rows(pixels, dx)
     luminance = np.median(_band(pixels, PANEL_BAND, dx) @ LUMINANCE, axis=1)
     rule = float(np.array(CARD) @ LUMINANCE) - luminance > RULE_CONTRAST
+    rule_ends = [
+        last
+        for first, last in runs(rule, 1)
+        if last - first + 1 <= RULE_ROWS
+        and last + 1 + RULE_BLEND < LIST_BOTTOM
+        and card_rows[last + 1 + RULE_BLEND - LIST_TOP]
+    ]
     found: list[tuple[int, int]] = []
     for top, _ in runs(card_rows, 1):
         row = top - LIST_TOP
         if top + TILE_ROWS > LIST_BOTTOM or not gaps[max(0, row - GAP_REACH) : row].any():
             continue
-        place = slice(row + RULE_PLACE[0], row + RULE_PLACE[1])
-        rule_rows = np.nonzero(rule[place])[0]
-        if 0 < rule_rows.size <= RULE_ROWS:
-            found.append((top, top + RULE_PLACE[0] + int(rule_rows[-1])))
+        matched = [
+            last
+            for last in rule_ends
+            if top + RULE_PLACE[0] <= last < top + RULE_PLACE[1]
+            and not outside[row : last - LIST_TOP + 1].any()
+        ]
+        if matched:
+            found.append((top, matched[-1]))
     return found
 
 
