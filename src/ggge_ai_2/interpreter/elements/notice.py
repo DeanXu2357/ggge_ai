@@ -1,8 +1,8 @@
 """The parts of a notice: the small window in the middle of the screen.
 
-The shape of the window comes first, then the outline of its title, then the shape and the text
-of its buttons. Many windows have the same buttons in the same places, so the buttons alone do
-not tell the window.
+The shape of the window comes first, then the shape, the color and the text of its buttons. The
+buttons tell what the window does, so they tell the window. The title does not: '確認' is also the
+start of '確認放棄' and '確認重試'.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
+import cv2
 import numpy as np
 
 from ggge_ai_2.interpreter.elements.region import template
@@ -20,18 +21,13 @@ from ggge_ai_2.interpreter.elements.weapon_info import SHIFT
 from ggge_ai_2.screenmodel.contract import Rect
 
 FRAME_SCORE = 0.8
-# The title of another window of this shape gives up to 0.78 (rec20261014-126).
-TITLE_SCORE = 0.9
 BUTTON_SCORE = 0.8
-
-
-class NoticeTitle(StrEnum):
-    RETRY = "retry"
-    GIVE_UP = "give_up"
-    ERROR = "error"
-    DOWNLOAD = "download"
-    RESUME_BATTLE = "resume_battle"
-    CONFIRM = "confirm"
+# The blue of the right button, as OpenCV HSV. The labeled frames give (107-109, 192-197, 244-246).
+# The gray of the left button gives (112, 80, 119).
+BLUE_LOW = (100, 150, 200)
+BLUE_HIGH = (118, 255, 255)
+# The white text and the edge of the button are not blue.
+BLUE_SHARE = 0.5
 
 
 class NoticePlace(StrEnum):
@@ -60,26 +56,8 @@ class NoticeMessage(StrEnum):
     TERRAIN_ADAPTABILITY = "terrain_adaptability"
 
 
-# The places of the buttons in the window of each title.
-PLACES: Mapping[NoticeTitle, tuple[NoticePlace, ...]] = {
-    NoticeTitle.RETRY: (NoticePlace.LEFT, NoticePlace.RIGHT),
-    NoticeTitle.GIVE_UP: (NoticePlace.LEFT, NoticePlace.RIGHT),
-    NoticeTitle.ERROR: (NoticePlace.CENTER,),
-    NoticeTitle.DOWNLOAD: (NoticePlace.LEFT, NoticePlace.RIGHT),
-    NoticeTitle.RESUME_BATTLE: (NoticePlace.LEFT, NoticePlace.RIGHT),
-    NoticeTitle.CONFIRM: (NoticePlace.LEFT, NoticePlace.RIGHT),
-}
-
 # The boxes, in pixels of the key frames of the run 20261230-131219.
 FRAME_BOX: Rect = (640, 162, 1720, 914)
-TITLE_BOXES: Mapping[NoticeTitle, Rect] = {
-    NoticeTitle.RETRY: (1095, 215, 1266, 261),
-    NoticeTitle.GIVE_UP: (1095, 215, 1266, 261),
-    NoticeTitle.ERROR: (1137, 215, 1225, 261),
-    NoticeTitle.DOWNLOAD: (1137, 215, 1225, 261),
-    NoticeTitle.RESUME_BATTLE: (1034, 215, 1327, 261),
-    NoticeTitle.CONFIRM: (1137, 215, 1225, 261),
-}
 BUTTON_BOXES: Mapping[NoticePlace, Rect] = {
     NoticePlace.LEFT: (806, 784, 1176, 916),
     NoticePlace.RIGHT: (1184, 784, 1560, 916),
@@ -137,17 +115,14 @@ def notice_frame(image: np.ndarray) -> Outline:
     return outline(image, FRAME_BOX, "notice_frame")
 
 
-def notice_title(image: np.ndarray) -> tuple[NoticeTitle, Outline]:
-    fits = {
-        title: outline(image, box, f"notice_title_{title.value}")
-        for title, box in TITLE_BOXES.items()
-    }
-    best = max(fits, key=lambda title: fits[title].score)
-    return best, fits[best]
-
-
 def notice_button(image: np.ndarray, place: NoticePlace) -> Outline:
     return outline(image, BUTTON_BOXES[place], f"notice_button_{place.value}")
+
+
+def is_blue(image: np.ndarray, box: Rect) -> bool:
+    left, top, right, bottom = box
+    hsv = cv2.cvtColor(image[top:bottom, left:right], cv2.COLOR_BGR2HSV)
+    return float(np.mean(cv2.inRange(hsv, BLUE_LOW, BLUE_HIGH) > 0)) >= BLUE_SHARE
 
 
 def notice_label(image: np.ndarray, place: NoticePlace) -> NoticeButton | None:

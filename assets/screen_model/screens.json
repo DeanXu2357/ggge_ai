@@ -224,7 +224,6 @@
       "screen": "retry_battle_check",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "retry"},
         {"element": "notice_left_button", "content": "cancel"},
         {"element": "notice_right_button", "content": "retry"}
       ]
@@ -233,7 +232,6 @@
       "screen": "give_up_battle_check",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "give_up"},
         {"element": "notice_left_button", "content": "cancel"},
         {"element": "notice_right_button", "content": "give_up"}
       ]
@@ -242,7 +240,6 @@
       "screen": "unit_vacancy_check",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "confirm"},
         {"element": "notice_message", "content": "unit_vacancy"},
         {"element": "notice_left_button", "content": "cancel"},
         {"element": "notice_right_button", "content": "sortie"}
@@ -252,7 +249,6 @@
       "screen": "terrain_adaptability_check",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "confirm"},
         {"element": "notice_message", "content": "terrain_adaptability"},
         {"element": "notice_left_button", "content": "cancel"},
         {"element": "notice_right_button", "content": "sortie"}
@@ -262,7 +258,6 @@
       "screen": "error_300_notify",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "error"},
         {"element": "notice_error_code", "content": "300"},
         {"element": "notice_center_button", "content": "return_to_title"}
       ]
@@ -271,7 +266,6 @@
       "screen": "download_check",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "download"},
         {"element": "notice_left_button", "content": "cancel"},
         {"element": "notice_right_button", "content": "download"}
       ]
@@ -295,7 +289,6 @@
       "screen": "resume_battle_check",
       "needs": [
         {"element": "notice_frame"},
-        {"element": "notice_title", "content": "resume_battle"},
         {"element": "notice_left_button", "content": "leave"},
         {"element": "notice_right_button", "content": "sortie_again"}
       ]

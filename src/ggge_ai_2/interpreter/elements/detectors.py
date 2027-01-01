@@ -44,16 +44,14 @@ from ggge_ai_2.interpreter.elements.mech_property_list import TITLE_BOX as MECH_
 from ggge_ai_2.interpreter.elements.notice import (
     BUTTON_SCORE,
     FRAME_SCORE,
-    PLACES,
-    TITLE_SCORE,
+    NoticeButton,
     NoticePlace,
-    NoticeTitle,
+    is_blue,
     notice_button,
     notice_error_code,
     notice_frame,
     notice_label,
     notice_message,
-    notice_title,
     outline,
 )
 from ggge_ai_2.interpreter.elements.overlay_frame import OVERLAY_FRAME_REGION, has_overlay_frame
@@ -203,29 +201,31 @@ NOTICE_BUTTONS = {
 
 @dataclass(frozen=True)
 class NoticeDetector:
-    """Detect the notice window, then its title, then the parts that the title gives."""
+    """Detect the notice window, then its buttons, then the text that tells equal buttons apart."""
 
     def detect(self, image: np.ndarray) -> Sequence[SeenElement]:
         frame = notice_frame(image)
         if frame.score < FRAME_SCORE:
             return ()
         found = [SeenElement(ModelElement.NOTICE_FRAME, None, frame.box)]
-        title, fit = notice_title(image)
-        if fit.score < TITLE_SCORE:
-            return found
-        found.append(SeenElement(ModelElement.NOTICE_TITLE, title.value, fit.box))
-        for place in PLACES[title]:
+        labels: set[NoticeButton] = set()
+        for place in NoticePlace:
             shape = notice_button(image, place)
-            if shape.score >= BUTTON_SCORE:
-                label = notice_label(image, place)
-                content = None if label is None else label.value
-                found.append(SeenElement(NOTICE_BUTTONS[place], content, shape.box))
-        if title is NoticeTitle.ERROR:
+            if shape.score < BUTTON_SCORE:
+                continue
+            if place is NoticePlace.RIGHT and not is_blue(image, shape.box):
+                continue
+            label = notice_label(image, place)
+            if label is not None:
+                labels.add(label)
+            content = None if label is None else label.value
+            found.append(SeenElement(NOTICE_BUTTONS[place], content, shape.box))
+        if NoticeButton.RETURN_TO_TITLE in labels:
             read = notice_error_code(image)
             if read is not None:
                 code, box = read
                 found.append(SeenElement(ModelElement.NOTICE_ERROR_CODE, code.value, box))
-        if title is NoticeTitle.CONFIRM:
+        if NoticeButton.SORTIE in labels:
             read = notice_message(image)
             if read is not None:
                 message, box = read
