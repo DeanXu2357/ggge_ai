@@ -93,7 +93,6 @@ class ModelElement(StrEnum):
     MECH_PROPERTY_LIST_CORNER = "mech_property_list_corner"
     MECH_PROPERTY_LIST_TITLE = "mech_property_list_title"
     NOTICE_FRAME = "notice_frame"
-    NOTICE_TITLE = "notice_title"
     NOTICE_LEFT_BUTTON = "notice_left_button"
     NOTICE_RIGHT_BUTTON = "notice_right_button"
     NOTICE_CENTER_BUTTON = "notice_center_button"
