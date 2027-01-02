@@ -71,6 +71,11 @@ code change and not from the run.
 An older run log has pickled readings and no seed in its stage line.
 The analysis does not read such a run.
 
+Runs recorded at or before commit `d815be0` predate `decisions.jsonl`
+and the split `mapgeom` / `map_assembly` contract. Replaying those runs
+on later code is not supported; check out `d815be0` or earlier to read
+them.
+
 Known limit: the replay of the map sync planner does not follow the
 run. In the runs of 2026-12-06, the replayed step differs from the
 logged step from frame 42, and most cycles then show `replay differs`.
