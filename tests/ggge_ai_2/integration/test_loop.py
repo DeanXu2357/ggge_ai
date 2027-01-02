@@ -37,6 +37,7 @@ from ggge_ai_2.belief.contract import (
     screen_history,
 )
 from ggge_ai_2.belief.contract import Phase as BeliefPhase
+from ggge_ai_2.belief.decisions import DecisionLog, DecisionRecord, TapEmptyIntent
 from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
@@ -1198,3 +1199,41 @@ def test_the_traced_plan_controller_puts_the_planner_spans_under_the_cycle():
     assert len(named(exporter, "goal_reached")) == 2
     [review] = named(exporter, "review")
     assert review.context is not None and review.context.trace_id != first_cycle.trace_id
+
+
+def test_agent_records_decision_intent_before_dispatching_act(tmp_path: Path):
+    seen_during_act: list[tuple[DecisionRecord, ...]] = []
+    decisions = DecisionLog(path=tmp_path / "run" / "decisions.jsonl")
+
+    @dataclass
+    class ObservingActuator:
+        def dispatch(self, gesture: Gesture, band: tuple[Rect, ...]) -> Dispatch:
+            seen_during_act.append(decisions.records)
+            return DISPATCHED
+
+    planned = Step(
+        "tap_empty",
+        TAP,
+        BAND,
+        DEADLINE,
+        (expected(INFO),),
+        intent=TapEmptyIntent(ScreenCell((2, 3))),
+        excluded_frames=frozenset({99}),
+    )
+    stream = FakeStream([*still(1, 1.0), *still(2, 11.0)])
+    shows = {1: Screen.STORY_STAGE_LIST, 2: Screen.SORTIE_PREP}
+    controller = ScriptedController([ScriptedPlan([planned])], goals=[False, True])
+    agent = make_agent(stream, shows, controller)
+    agent.decisions = decisions
+    agent.actuator = ObservingActuator()
+
+    assert agent.run() is RunResult.DONE
+
+    expected_record = DecisionRecord(
+        frame_seq=1,
+        step="tap_empty",
+        intent=TapEmptyIntent(ScreenCell((2, 3))),
+        excluded_frames=frozenset({99}),
+    )
+    assert seen_during_act == [(expected_record,)]
+    assert DecisionLog.load(tmp_path / "run" / "decisions.jsonl").records == (expected_record,)

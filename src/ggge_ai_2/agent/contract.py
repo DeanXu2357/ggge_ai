@@ -6,6 +6,7 @@ from typing import Protocol
 
 from ggge_ai_2.actuator.contract import Gesture, Rect
 from ggge_ai_2.belief.contract import Belief
+from ggge_ai_2.belief.decisions import DecisionIntent
 from ggge_ai_2.uisim.contract import UiScreen
 
 
@@ -18,6 +19,8 @@ class Step:
     expected: tuple[Belief, ...]
     skip_action: bool = False
     use_llm_identify: bool = False
+    intent: DecisionIntent | None = None
+    excluded_frames: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         if self.skip_action and self.gesture is not None:
