@@ -51,6 +51,7 @@ from ggge_ai_2.actuator.contract import Actuator
 from ggge_ai_2.actuator.service import ServiceActuator
 from ggge_ai_2.actuator.traced import TracedActuator
 from ggge_ai_2.belief.contract import Belief, UiBasis, UiSource
+from ggge_ai_2.belief.decisions import DecisionLog
 from ggge_ai_2.agent.loop import Agent, RunResult, cycle_log
 from ggge_ai_2.agent.stage_plan_controller import (
     StagePlanController,
@@ -292,6 +293,7 @@ def main() -> int:
     run_dir = Path("data/runs") / started.strftime("%Y%m%d-%H%M%S")
     files = FrameFiles(run_dir)
     runlog = RunLog(run_dir, files)
+    decisions = DecisionLog(path=run_dir / "decisions.jsonl")
     # Warning: the AUTO and unit list cues serve only the LLM interpreter. Remove them
     # together with it.
     fallback = TracedInterpreter(
@@ -370,10 +372,12 @@ def main() -> int:
                 run_dir,
                 TracedMapSyncFactory(MapSyncPlanner),
                 survey_stage,
+                decisions,
             )
             exit_code = play(
                 run_dir,
                 runlog,
+                decisions,
                 args.serial,
                 KeptInterpreter(interpreter, files) if args.keep_frames else interpreter,
                 fallback,
@@ -406,6 +410,7 @@ def play_stage(
     survey: StageSurvey,
     stop: Event,
     runlog: RunLog | None = None,
+    decisions: DecisionLog | None = None,
     first_delay: float = 0.0,
     pair_gap: float = 0.0,
 ) -> RunResult:
@@ -431,6 +436,7 @@ def play_stage(
         runlog=runlog,
         first_delay=first_delay,
         pair_gap=pair_gap,
+        decisions=decisions if decisions is not None else DecisionLog(),
     )
     result = run_phase(agent)
     if survey.survey_stage:
@@ -447,6 +453,7 @@ def play_stage(
 def play(
     run_dir: Path,
     runlog: RunLog,
+    decisions: DecisionLog,
     serial: str,
     interpreter: Interpreter,
     fallback: Interpreter,
@@ -498,6 +505,7 @@ def play(
             survey,
             stop,
             runlog,
+            decisions,
             first_delay,
             pair_gap,
         )

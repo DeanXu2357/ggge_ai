@@ -7,6 +7,7 @@ from typing import cast
 
 from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading
 from ggge_ai_2.belief.contract import UiBasis, UiSource, UnitPanel
+from ggge_ai_2.belief.decisions import DecisionHistory
 from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.mapgeom.contract import MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
@@ -42,6 +43,7 @@ class FakeSync:
         default_factory=dict
     )
     visits: Mapping[WorldCell, int] = field(default_factory=lambda: {CELL: 2})
+    last_excluded_frames: frozenset[int] = frozenset()
     done: bool = False
     phase: MapSyncPhase = MapSyncPhase.EXPLORE
 
@@ -89,6 +91,7 @@ def test_the_factory_wraps_the_map_sync_that_the_inner_factory_makes():
 
     geometry, uisim, search, room = object(), object(), object(), object()
     rng = Random(1)
+    decisions: DecisionHistory | None = None
     sync = TracedMapSyncFactory(factory)(
         "stage",
         7,
@@ -97,7 +100,8 @@ def test_the_factory_wraps_the_map_sync_that_the_inner_factory_makes():
         cast(UiSearch, search),
         rng,
         cast(CameraRoom, room),
+        decisions,
     )
 
     assert isinstance(sync, TracedMapSync) and sync.inner is inner
-    assert made == [("stage", 7, geometry, uisim, search, rng, room)]
+    assert made == [("stage", 7, geometry, uisim, search, rng, room, decisions)]

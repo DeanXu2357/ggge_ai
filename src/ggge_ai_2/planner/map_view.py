@@ -8,10 +8,10 @@ from ggge_ai_2.mapgeom.contract import (
     NameMask,
     PilotState,
     Side,
-    TapMark,
     UnitBrief,
     UnitRole,
     View,
+    ViewMark,
     ViewPhase,
     ViewUnit,
 )
@@ -30,9 +30,9 @@ def _map(sensed: Sensed) -> MapReading:
     return sensed.map
 
 
-def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
-    """Return the view of the record. 'tap' is the number of the tap that put the mark of
-    the reading, or None when the mark is not from a numbered tap."""
+def view_of(record: Sensed, stage: str, mark: ViewMark | None = None) -> View:
+    """Return the view of the record. 'mark' marks the cell that shares a tap with other
+    views in the same judge call."""
     reading = _map(record)
     # In run 20261130-191119, the cells of a false large unit that the frame cut (frame 24) put
     # a view of a camera that did not move 14 columns away. So the cells of a cut large unit
@@ -76,9 +76,8 @@ def view_of(record: Sensed, stage: str, tap: int | None = None) -> View:
         },
         borders=frozenset(Side(edge.value) for edge in reading.borders),
         units=tuple(units),
-        tap_mark=None
-        if tap is None or reading.tap_mark is None
-        else TapMark(reading.tap_mark.cell, tap),
+        mark=mark,
+        frames=frozenset({record.still.frame_seq}),
     )
 
 

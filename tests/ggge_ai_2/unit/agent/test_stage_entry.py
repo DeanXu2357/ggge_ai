@@ -39,6 +39,7 @@ from ggge_ai_2.agent.stage_plan_controller import (
 from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.agent.stage_terrain import check_factions
+from ggge_ai_2.belief.decisions import DecisionHistory
 from ggge_ai_2.cells import ScreenCell, WorldCell, to_screen, to_world
 from ggge_ai_2.mapgeom import contract as geo
 from ggge_ai_2.mapgeom.contract import MapGeometry
@@ -100,11 +101,12 @@ class MockMapGeometry:
     judgment: geo.MapJudgment | None
     placed: bool = True
 
-    def judge(self, views: Sequence[geo.View]) -> geo.JoinedViews | None:
+    def judge(self, views: Sequence[geo.View]) -> geo.GeometryResult:
         if self.judgment is None:
-            return None
+            return geo.GeometryResult((), ())
         placed = range(len(views)) if self.placed else ()
-        return geo.JoinedViews(self.judgment, {index: ORIGIN for index in placed})
+        group = geo.ViewGroup(self.judgment, {index: ORIGIN for index in placed})
+        return geo.GeometryResult((group,), ())
 
     def locate(
         self, judgment: geo.MapJudgment, view: geo.View, marked: WorldCell | None
@@ -470,8 +472,11 @@ def test_the_survey_uses_the_map_sync_of_the_setup():
         search: UiSearch,
         rng: Random,
         camera_room: CameraRoom,
+        decisions: DecisionHistory | None = None,
     ) -> MapSync:
-        made.append(MapSyncPlanner(stage, start, geometry, uisim, search, rng, camera_room))
+        made.append(
+            MapSyncPlanner(stage, start, geometry, uisim, search, rng, camera_room, decisions)
+        )
         return made[-1]
 
     setup = replace(survey(MockStageStore()), auto_checked=True, map_sync=map_sync)

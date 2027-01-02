@@ -215,12 +215,12 @@ def replay_step(replay: Replay, given: Row, gave: Row) -> Row:
     logged = {"step": gave["step"], "gesture": gave["gesture"]}
     planner = replay.plan.planner
     assert isinstance(planner, MapSyncPlanner)
-    last_mark = planner.views[-1].tap_mark if planner.views else None
+    last_mark = planner.views[-1].mark if planner.views else None
     return {
         "judgment": None
         if judgment is None
         else summarize(planner, judgment, last_cells_read(planner, replay.records)),
-        "tap": None if last_mark is None else last_mark.tap,
+        "tap": None if last_mark is None else last_mark.empty,
         "reading": replay.records[-1] if replay.records else None,
         "logged": logged,
         "replay_same": replayed == logged and not replay.gap,

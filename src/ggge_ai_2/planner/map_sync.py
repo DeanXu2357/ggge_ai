@@ -4,19 +4,30 @@ import logging
 import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from random import Random
-from typing import ClassVar, Protocol
+from typing import ClassVar, Literal, Protocol
 
 from ggge_ai_2.belief.contract import Belief, Edge, MapReading, MechPropertyRow, Sensed
 from ggge_ai_2.belief.contract import Terrain, UnitDetailReading, UnitPanel, UnitReading
 from ggge_ai_2.belief.contract import screen_history
+from ggge_ai_2.belief.decisions import (
+    DecisionHistory,
+    DecisionIntent,
+    DecisionLog,
+    DecisionRecord,
+    MoveCameraIntent,
+    TapAllyIntent,
+    TapEmptyIntent,
+    TapEnemyIntent,
+)
 from ggge_ai_2.cells import ScreenCell, WorldCell, WorldPoint, to_screen, to_world, to_world_point
-from ggge_ai_2.mapgeom.contract import CellContent, MapGeometry, MapJudgment, MapUnit
-from ggge_ai_2.mapgeom.contract import TapTarget, UnitBrief, UnitId, View
+from ggge_ai_2.mapgeom.contract import CellContent, Conflict, MapGeometry, MapJudgment, MapUnit
+from ggge_ai_2.mapgeom.contract import Side, UnitBrief, UnitId, View, ViewMark
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
 from ggge_ai_2.planner.combination_survey import SurveyedCombination
+from ggge_ai_2.planner.map_assembly import MapAssembler, MapAssembly, offending_frames
 from ggge_ai_2.planner.map_moves import DETAIL_PAGES, MENU, OVERVIEW, SUMMARY
 from ggge_ai_2.planner.map_moves import CameraRoom, MoveCamera, TapAlly, TapEmpty
 from ggge_ai_2.planner.map_moves import TapEnemy, UiAction, Wait
@@ -36,6 +47,13 @@ from ggge_ai_2.uisearch.contract import Allowed, UiPath, UiSearch, Unreachable
 from ggge_ai_2.uisim.contract import Operation, UiOperation, UiScreen, UiSim, UiUnitList
 
 log = logging.getLogger(__name__)
+
+_SIDE_TO_EDGE = {
+    Side.TOP: Edge.TOP,
+    Side.BOTTOM: Edge.BOTTOM,
+    Side.LEFT: Edge.LEFT,
+    Side.RIGHT: Edge.RIGHT,
+}
 
 
 @dataclass(frozen=True)
@@ -87,6 +105,10 @@ class MapSync(Protocol):
         """The number of finished visits of each visited unit. A new visit can change the
         parts of the unit."""
         ...
+    @property
+    def last_excluded_frames(self) -> frozenset[int]:
+        """The frame sequence numbers excluded during the most recent decide() call."""
+        ...
     def finished(self) -> bool: ...
     def can_continue(self, belief: Belief) -> bool: ...
     def decide(self, belief: Belief) -> MapSyncAction: ...
@@ -102,23 +124,19 @@ class MapSyncFactory(Protocol):
         search: UiSearch,
         rng: Random,
         camera_room: CameraRoom,
+        decisions: DecisionHistory | None = None,
         /,
     ) -> MapSync: ...
 
 
 @dataclass(frozen=True)
 class _Tap:
-    """A tap on a cell that can leave the mark: an empty cell or a unit candidate."""
+    """A tap on a cell during harvest that can leave the mark."""
 
-    # The tapped cell in the view where the tap was chosen.
     screen_cell: ScreenCell
     number: int
-    # The frame of the view where the tap was chosen.
     frame_seq: int
-    # The tapped cell on the finished map, or None before the map is finished.
     world_cell: WorldCell | None
-    # False for a tap that does not read the terrain. The terrain box of its cell can be
-    # out of the frame, so the tap uses no try of the cell.
     for_terrain: bool
 
 
@@ -150,6 +168,13 @@ class _SentMove:
 
 
 @dataclass
+class _ConflictProbe:
+    side: Side
+    moves_tried: int = 0
+    tried_dirs: set[Move] = field(default_factory=lambda: set[Move]())
+
+
+@dataclass
 class MapSyncPlanner:
     """Survey the map in two steps. The exploration joins the whole map and confirms each unit.
     The harvest then reads the terrain of each empty cell and the detail of each unit."""
@@ -169,6 +194,8 @@ class MapSyncPlanner:
     SAME_PLACE: ClassVar[float] = 0.5
     MAX_UNIT_STALLS: ClassVar[int] = 2
     MAX_UNIT_MOVES: ClassVar[int] = 4
+    VERIFY_CONFIRM: ClassVar[int] = 2
+    MAX_VERIFY_MOVES: ClassVar[int] = 3
 
     stage: str
     # The survey reads only the senses after this frame.
@@ -178,20 +205,23 @@ class MapSyncPlanner:
     search: UiSearch
     rng: Random
     camera_room: CameraRoom
+    decisions: DecisionHistory | None = None
+    _local_decisions: DecisionLog = field(default_factory=DecisionLog, init=False)
+    _assembler: MapAssembler = field(init=False)
+    _assembly: MapAssembly | None = field(default=None, init=False)
+    _last_excluded_frames: frozenset[int] = field(default=frozenset(), init=False)
+    _conflict_probe: _ConflictProbe | None = field(default=None, init=False)
     _judgment: MapJudgment | None = field(default=None, init=False)
     # The world cell of the screen cell (0, 0) in the last map reading, or None when mapgeom does
     # not know it.
     _origin: WorldCell | None = field(default=None, init=False)
     _last_frame: int | None = field(default=None, init=False)
     _last_move: tuple[float, float] | None = field(default=None, init=False)
-    # Each tap that can leave the mark has a number. Later readings with a mark keep the number
-    # of the live tap until the next tap or a sense off the overview.
-    _taps: int = field(default=0, init=False)
-    _pending_tap: _Tap | None = field(default=None, init=False)
-    _live_tap: int | None = field(default=None, init=False)
-    _views: list[View] = field(default_factory=list[View], init=False)
-    # The index of the view of each frame of the exploration, by the frame.
-    _frame_views: dict[int, int] = field(default_factory=dict[int, int], init=False)
+    _live_tap_active: bool = field(default=False, init=False)
+    # Harvest-only tap tracking.
+    _harvest_taps: int = field(default=0, init=False)
+    _harvest_pending_tap: _Tap | None = field(default=None, init=False)
+    _harvest_live_tap: int | None = field(default=None, init=False)
     # The move of the swipe that the last tap put the mark for, and the cell that the move
     # approaches.
     _mark_move: _PendingMove | None = field(default=None, init=False)
@@ -210,14 +240,10 @@ class MapSyncPlanner:
     # The harvest fixes the map: it joins no more views and only finds the camera of each sense
     # on the map. The fields below are in use only after the exploration.
     _terrain: TerrainSurvey | None = field(default=None, init=False)
-    # The world cell of the live tap mark.
+    # The world cell of the live tap mark during harvest.
     _marked: WorldCell | None = field(default=None, init=False)
     # True when the last camera move can have put the live mark where a frame does not show it.
     _mark_hidden: bool = field(default=False, init=False)
-    # The terrain box of a view of the exploration, by the index of the view.
-    _boxes: dict[int, tuple[ScreenCell, frozenset[Terrain]]] = field(
-        default_factory=dict[int, tuple[ScreenCell, frozenset[Terrain]]], init=False
-    )
     # The units that the harvest gave up, by the anchor, with the reason.
     _unreachable: dict[WorldCell, str] = field(default_factory=dict[WorldCell, str], init=False)
     # The places on the screen that the moves toward each unit target asked for since the last tap
@@ -225,6 +251,9 @@ class MapSyncPlanner:
     _asked: dict[WorldCell, set[ScreenCell]] = field(
         default_factory=dict[WorldCell, set[ScreenCell]], init=False
     )
+
+    def __post_init__(self) -> None:
+        self._assembler = MapAssembler(self.start, self.stage, self.geometry)
 
     @property
     def judgment(self) -> MapJudgment | None:
@@ -235,8 +264,16 @@ class MapSyncPlanner:
         return self._origin
 
     @property
+    def origins(self) -> Mapping[int, WorldCell]:
+        return {} if self._assembly is None else self._assembly.frame_origins
+
+    @property
     def views(self) -> tuple[View, ...]:
-        return tuple(self._views)
+        return () if self._assembly is None else self._assembly.views
+
+    @property
+    def last_excluded_frames(self) -> frozenset[int]:
+        return self._last_excluded_frames
 
     @property
     def phase(self) -> MapSyncPhase:
@@ -311,6 +348,24 @@ class MapSyncPlanner:
     def _visited[T](self, read: Callable[[UnitSurvey], T]) -> dict[WorldCell, T]:
         return {anchor: read(unit) for anchor, unit in self._units.items() if unit.visited}
 
+    def _decision_records(self) -> tuple[DecisionRecord, ...]:
+        if self.decisions is not None:
+            return self.decisions.records
+        return self._local_decisions.records
+
+    def _record_local(self, frame_seq: int | None, action: MapSyncAction) -> None:
+        if self.decisions is not None or frame_seq is None:
+            return
+        intent = _intent_of(action)
+        self._local_decisions.record(
+            DecisionRecord(
+                frame_seq=frame_seq,
+                step=type(action).__name__,
+                intent=intent,
+                excluded_frames=self._last_excluded_frames,
+            )
+        )
+
     def finished(self) -> bool:
         terrain = self._terrain
         return (
@@ -327,7 +382,16 @@ class MapSyncPlanner:
         return isinstance(self._navigate(belief, (OVERVIEW,), way_back), UiAction)
 
     def decide(self, belief: Belief) -> MapSyncAction:
+        self._last_excluded_frames = frozenset()
+        current = belief.history[-1] if belief.history else None
+        current_seq = None if current is None else current.still.frame_seq
+        action = self._decide_inner(belief, current)
+        self._record_local(current_seq, action)
+        return action
+
+    def _decide_inner(self, belief: Belief, current: Sensed | None) -> MapSyncAction:
         last_map: MapReading | None = None
+        last_map_seq: int | None = None
         for sensed in belief.history:
             seq, reading = sensed.still.frame_seq, sensed.map
             if self._last_frame is not None and seq <= self._last_frame:
@@ -338,30 +402,39 @@ class MapSyncPlanner:
             if self._terrain is not None:
                 self._origin = self._find_place(sensed, self._terrain)
                 continue
-            lock = None
-            if self._pending_tap is not None and seq > self._pending_tap.frame_seq:
-                tap, self._pending_tap = self._pending_tap, None
-                lock = self._settle(tap, reading)
-            if sensed.screen is not OVERVIEW or reading is None:
-                self._live_tap = None
-            if reading is None or not reading.cells or seq <= self.start:
-                continue
-            mark = reading.tap_mark
-            if mark is not None and mark.terrain:
-                self._boxes[len(self._views)] = (mark.cell, frozenset(mark.terrain))
-            view = view_of(sensed, self.stage, self._live_tap)
-            self._frame_views[seq] = len(self._views)
-            self._views.append(view if lock is None else replace(view, tap_targets=(lock,)))
-            last_map = reading
+            if reading is not None and reading.cells and seq > self.start:
+                last_map = reading
+                last_map_seq = seq
 
         judgment = self._judgment
+        assembly = self._assembly
+        conflict_action: MapSyncAction | None = None
         if self._terrain is None and last_map is not None:
-            joined = self.geometry.judge(self._views)
-            judgment = None if joined is None else joined.judgment
-            origins: Mapping[int, WorldCell] = {} if joined is None else joined.origins
-            self._origin = origins.get(len(self._views) - 1)
+            records = self._decision_records()
+            assembly = self._assembler.assemble(
+                belief.history, records, extra_excluded=self._last_excluded_frames
+            )
+            if (
+                current is not None
+                and current.map is not None
+                and current.map.cells
+                and current.still.frame_seq > self.start
+                and belief.ui is not None
+                and belief.ui.screen is OVERVIEW
+                and belief.ui.unit_list is not UiUnitList.OPEN
+            ):
+                assembly, conflict_action = self._handle_conflicts(
+                    assembly, belief, current, records
+                )
+            self._assembly = assembly
+            self._live_tap_active = assembly.live_tap_active
+            judgment = None if assembly.main_group is None else assembly.main_group.judgment
+            self._origin = (
+                None if last_map_seq is None else assembly.frame_origins.get(last_map_seq)
+            )
             if (
                 judgment is not None
+                and conflict_action is None
                 and judgment.complete()
                 and all(
                     content is not CellContent.OCCUPIED or cell in judgment.unit_cells
@@ -370,17 +443,19 @@ class MapSyncPlanner:
                 and all(self._known(unit) for unit in judgment.units.values())
             ):
                 seen: dict[WorldCell, set[frozenset[Terrain]]] = {}
-                for index, (cell, terrains) in self._boxes.items():
-                    if (start := origins.get(index)) is not None:
+                for seq, (cell, terrains) in assembly.terrain_boxes.items():
+                    if (start := assembly.frame_origins.get(seq)) is not None:
                         seen.setdefault(to_world(start, cell), set()).add(terrains)
                 # A cell with two different boxes is left out, so that the harvest taps it.
                 boxes = {cell: next(iter(both)) for cell, both in seen.items() if len(both) == 1}
                 self._terrain = TerrainSurvey(judgment, boxes)
                 if (
                     self._origin is not None
-                    and self._live_tap is not None
+                    and assembly.live_tap_active
                     and last_map.tap_mark is not None
                 ):
+                    self._harvest_taps = 1
+                    self._harvest_live_tap = 1
                     self._marked = to_world(self._origin, last_map.tap_mark.cell)
         self._judgment = judgment
 
@@ -402,7 +477,6 @@ class MapSyncPlanner:
             toggle = self._operation(belief, UiOperation.OVERVIEW_UNIT_LIST)
             if toggle is not None:
                 return UiAction(toggle)
-        current = belief.history[-1] if belief.history else None
         if (
             current is None
             or current.map is None
@@ -411,6 +485,8 @@ class MapSyncPlanner:
             or judgment is None
         ):
             return Wait()
+        if conflict_action is not None:
+            return conflict_action
         reading, origin, frame_seq = current.map, self._origin, current.still.frame_seq
         if origin is None:
             if self._last_move is None and self._terrain is None:
@@ -457,9 +533,7 @@ class MapSyncPlanner:
                 break
         action: MapSyncAction
         if candidate is not None:
-            # A cell without a unit takes the tap as a tap on an empty cell and shows the mark.
-            self._mark_move, self._taps = None, self._taps + 1
-            self._pending_tap = _Tap(candidate, self._taps, frame_seq, None, False)
+            self._mark_move = None
             action = TapEnemy(candidate)
         elif self._mark_move is not None:
             pending_move, self._mark_move = self._mark_move, None
@@ -490,34 +564,92 @@ class MapSyncPlanner:
             self._stalled += 1
         return action
 
-    def _settle(self, tap: _Tap, reading: MapReading | None) -> TapTarget | None:
-        """Read the first sense after the tap, and return the lock of a tapped unit in it.
+    def _handle_conflicts(
+        self,
+        assembly: MapAssembly,
+        belief: Belief,
+        current: Sensed,
+        records: Sequence[DecisionRecord],
+    ) -> tuple[MapAssembly, MapSyncAction | None]:
+        assert current.map is not None
+        reading, frame_seq = current.map, current.still.frame_seq
+        for _ in range(len(assembly.result.groups) + 1):
+            conflict = _active_conflict(assembly, frame_seq)
+            if conflict is None:
+                if self._conflict_probe is not None:
+                    self._conflict_probe = None
+                    self._mark_move = None
+                return assembly, None
+            places_a = _distinct_places(assembly, conflict.group_a, conflict.frames_a)
+            places_b = _distinct_places(assembly, conflict.group_b, conflict.frames_b)
+            loser: Literal["a", "b"] | None = None
+            if len(places_b) >= self.VERIFY_CONFIRM and len(places_b) > len(places_a):
+                loser = "a"
+            elif len(places_a) >= self.VERIFY_CONFIRM and len(places_a) > len(places_b):
+                loser = "b"
+            elif (
+                self._conflict_probe is not None
+                and self._conflict_probe.moves_tried >= self.MAX_VERIFY_MOVES
+            ):
+                loser = "b" if len(conflict.frames_b) <= len(conflict.frames_a) else "a"
+            if loser is not None:
+                dropped = offending_frames(conflict, loser, assembly, belief.history)
+                self._last_excluded_frames = self._last_excluded_frames | dropped
+                self._conflict_probe = None
+                self._mark_move = None
+                assembly = self._assembler.assemble(
+                    belief.history, records, extra_excluded=self._last_excluded_frames
+                )
+                continue
+            if self._conflict_probe is None or self._conflict_probe.side is not conflict.side:
+                self._conflict_probe = _ConflictProbe(conflict.side)
+                self._mark_move = None
+            if self._mark_move is not None:
+                pending_move, self._mark_move = self._mark_move, None
+                self._live_tap_active = assembly.live_tap_active
+                action = self._move(reading, pending_move.move)
+                self._conflict_probe.moves_tried += 1
+                self._conflict_probe.tried_dirs.add(pending_move.move)
+                return assembly, action
+            move = self._pick_verify_move(conflict.side, reading, self._conflict_probe)
+            if move is None:
+                loser = "b" if len(conflict.frames_b) <= len(conflict.frames_a) else "a"
+                dropped = offending_frames(conflict, loser, assembly, belief.history)
+                self._last_excluded_frames = self._last_excluded_frames | dropped
+                self._conflict_probe = None
+                self._mark_move = None
+                assembly = self._assembler.assemble(
+                    belief.history, records, extra_excluded=self._last_excluded_frames
+                )
+                continue
+            cur_group = conflict.group_b if frame_seq in assembly.group_frame_origins[conflict.group_b] else conflict.group_a
+            cur_origin = assembly.group_frame_origins[cur_group][frame_seq]
+            self._live_tap_active = assembly.live_tap_active
+            action = self._travel(reading, cur_origin, move, frame_seq)
+            if not isinstance(action, TapEmpty):
+                self._conflict_probe.moves_tried += 1
+                self._conflict_probe.tried_dirs.add(move)
+            return assembly, action
+        return assembly, None
 
-        Only this sense shows the effect of the tap alone, so its mark is the mark of the tap.
-        The view where the tap was chosen takes the tapped cell as a target, and mapgeom joins
-        that view and each view that shows the mark or the lock.
-        """
-        # Do not compare the cell of the mark with the tapped cell. The two frames can number
-        # their cells from different origins also when the camera stays (run 20261220-162734,
-        # frames 1468299 and 1468360).
-        mark = None if reading is None else reading.tap_mark
-        self._live_tap = None if mark is None else tap.number
-        chosen = self._frame_views.get(tap.frame_seq)
-        if chosen is None or reading is None:
-            return None
-        view, lock = self._views[chosen], None
-        if mark is None and any(unit.pos == tap.screen_cell for unit in view.units):
-            locks = [
-                unit.pos
-                for unit in reading.units
-                if not unit.cropped
-                and (unit.enemy_selected or (unit.selected and reading.panel is not None))
-            ]
-            lock = TapTarget(locks[0], tap.number) if len(locks) == 1 else None
-        if mark is not None or lock is not None:
-            target = TapTarget(tap.screen_cell, tap.number)
-            self._views[chosen] = replace(view, tap_targets=(*view.tap_targets, target))
-        return lock
+    def _pick_verify_move(
+        self, side: Side, reading: MapReading, probe: _ConflictProbe
+    ) -> Move | None:
+        if side is Side.BOTTOM:
+            candidates: tuple[Move, ...] = ((0, 1), (0, 2), (2, 0), (-2, 0), (0, -1))
+        elif side is Side.TOP:
+            candidates = ((0, -1), (0, -2), (2, 0), (-2, 0), (0, 1))
+        elif side is Side.RIGHT:
+            candidates = ((1, 0), (2, 0), (0, 2), (0, -2), (-1, 0))
+        else:
+            candidates = ((-1, 0), (-2, 0), (0, 2), (0, -2), (1, 0))
+        room = self.camera_room(reading)
+        for move in candidates:
+            if move in probe.tried_dirs:
+                continue
+            if _within_room(room, move):
+                return move
+        return None
 
     def _pending_units(self, judgment: MapJudgment) -> dict[UnitId, tuple[WorldCell, bool]]:
         anchors = unit_anchors(judgment)
@@ -540,9 +672,9 @@ class MapSyncPlanner:
 
     def _find_place(self, sensed: Sensed, terrain: TerrainSurvey) -> WorldCell | None:
         """Find the origin of the sense on the finished map, and read its tap mark."""
-        reading, seq, tap = sensed.map, sensed.still.frame_seq, self._pending_tap
+        reading, seq, tap = sensed.map, sensed.still.frame_seq, self._harvest_pending_tap
         if tap is not None and seq > tap.frame_seq:
-            self._pending_tap = None
+            self._harvest_pending_tap = None
         else:
             tap = None
 
@@ -552,18 +684,19 @@ class MapSyncPlanner:
 
         if sensed.screen is not OVERVIEW or reading is None or not reading.cells:
             fail("the tap left the overview")
-            self._live_tap, self._marked = None, None
+            self._harvest_live_tap, self._marked = None, None
             self._last_harvest_move = None
             return None
         mark = reading.tap_mark
-        # A tap on an empty cell moves the mark to the cell and does not move the camera, so
-        # the mark of the frame after the tap stands on the tapped cell.
         number, marked = (
-            (self._live_tap, self._marked) if tap is None else (tap.number, tap.world_cell)
+            (self._harvest_live_tap, self._marked) if tap is None else (tap.number, tap.world_cell)
         )
         if mark is None:
             number, marked = None, None
-        view = view_of(sensed, self.stage, None if marked is None else number)
+        view_mark = (
+            None if marked is None or number is None or mark is None else ViewMark(mark.cell, True)
+        )
+        view = view_of(sensed, self.stage, view_mark)
         origin = self.geometry.locate(terrain.judgment, view, marked)
         if tap is not None:
             on_cell = (
@@ -572,7 +705,7 @@ class MapSyncPlanner:
                 and tap.world_cell is not None
                 and to_world(origin, mark.cell) == tap.world_cell
             )
-            self._live_tap = tap.number if on_cell else None
+            self._harvest_live_tap = tap.number if on_cell else None
             self._marked = tap.world_cell if on_cell else None
             if mark is None or not on_cell or tap.world_cell is None:
                 fail("no mark on the cell")
@@ -581,7 +714,7 @@ class MapSyncPlanner:
             else:
                 terrain.record(tap.world_cell, frozenset(mark.terrain))
         elif mark is None and not self._mark_hidden:
-            self._live_tap, self._marked = None, None
+            self._harvest_live_tap, self._marked = None, None
         if mark is not None or tap is not None:
             self._mark_hidden = False
         return origin
@@ -646,9 +779,12 @@ class MapSyncPlanner:
     def _tap_empty(
         self, cell: ScreenCell, origin: WorldCell, frame_seq: int, for_terrain: bool
     ) -> TapEmpty:
-        self._taps += 1
-        world_cell = to_world(origin, cell)
-        self._pending_tap = _Tap(cell, self._taps, frame_seq, world_cell, for_terrain)
+        if self._terrain is not None:
+            self._harvest_taps += 1
+            world_cell = to_world(origin, cell)
+            self._harvest_pending_tap = _Tap(
+                cell, self._harvest_taps, frame_seq, world_cell, for_terrain
+            )
         return TapEmpty(cell)
 
     def _travel(
@@ -663,7 +799,8 @@ class MapSyncPlanner:
         # The views of an empty area hold no units to join by. A tap mark that stays in view
         # across the swipe joins the next view to this one.
         pending = _PendingMove(move, target, count_approach)
-        mark = None if self._live_tap is None else reading.tap_mark
+        has_live = self._harvest_live_tap is not None if self._terrain is not None else self._live_tap_active
+        mark = reading.tap_mark if has_live else None
         if mark is None or not mark_stays_visible(reading, mark.cell, move):
             cell = cell_for_mark(reading, move)
             if cell is not None:
@@ -760,7 +897,7 @@ class MapSyncPlanner:
             )
             # A tap on a unit clears the tap mark and can shift the camera by whole cells or
             # cover the map, so the next overview sense must locate itself again.
-            self._pending_tap, self._live_tap, self._marked = None, None, None
+            self._harvest_pending_tap, self._harvest_live_tap, self._marked = None, None, None
             self._mark_move = None
             self._asked.pop(anchor, None)
             self._unit_stalls.pop(anchor, None)
@@ -952,3 +1089,55 @@ class MapSyncPlanner:
         shortest = max(1, -(-reach // 3))
         length = max(shortest, min(max(shortest, 2 * reach // 3), abs(distance)))
         return length if distance > 0 else -length
+
+
+def _intent_of(action: MapSyncAction) -> DecisionIntent | None:
+    match action:
+        case TapEmpty(cell):
+            return TapEmptyIntent(cell)
+        case TapEnemy(cell):
+            return TapEnemyIntent(cell)
+        case TapAlly(cell):
+            return TapAllyIntent(cell)
+        case MoveCamera(move):
+            return MoveCameraIntent(move)
+        case _:
+            return None
+
+
+def _active_conflict(assembly: MapAssembly, cur_seq: int) -> Conflict | None:
+    cur_group = next(
+        (gi for gi, origins in enumerate(assembly.group_frame_origins) if cur_seq in origins),
+        None,
+    )
+    if cur_group is None or cur_group == 0:
+        return None
+    matches = [
+        conflict
+        for conflict in assembly.result.conflicts
+        if (conflict.group_a == 0 and conflict.group_b == cur_group)
+        or (conflict.group_b == 0 and conflict.group_a == cur_group)
+    ]
+    if not matches:
+        return None
+    return min(matches, key=lambda conflict: (not conflict.by_mark, conflict.side.value))
+
+
+def _distinct_places(
+    assembly: MapAssembly, group_idx: int, frames: frozenset[int]
+) -> set[WorldCell]:
+    if group_idx >= len(assembly.group_frame_origins):
+        return set()
+    origins = assembly.group_frame_origins[group_idx]
+    return {origins[seq] for seq in frames if seq in origins}
+
+
+def _within_room(room: Mapping[Edge, int], move: Move) -> bool:
+    x, y = move
+    toward = (
+        (Edge.RIGHT, x),
+        (Edge.LEFT, -x),
+        (Edge.BOTTOM, y),
+        (Edge.TOP, -y),
+    )
+    return all(cells <= room.get(edge, cells) for edge, cells in toward)

@@ -96,6 +96,23 @@ A frame in both directories is one file with two hard links. It uses its
 disk space one time. When one directory is deleted, the other directory
 stays whole.
 
+## Decision log: `decisions.jsonl`
+
+`scripts/run_loop_v2.py` writes one JSON object per line to
+`decisions.jsonl` after the planner returns a step and before the
+actuator executes it. Each record stores the decision intent that map
+assembly pairs with `belief.history`:
+
+| Field | Type | Value |
+|---|---|---|
+| `frame_seq` | integer | The sequence number of the frame that the planner decided on. |
+| `step` | string | The name of the returned `Step`. |
+| `intent` | object or null | The decision intent (`tap_empty`, `tap_enemy`, `tap_ally`, or `move_camera`), or `null`. |
+| `excluded_frames` | array of integers | Sorted `frame_seq` values excluded from map reasoning by that step. |
+
+Runs recorded at or before commit `d815be0` do not have `decisions.jsonl`
+and are not supported by later versions.
+
 ## Retention
 
 No run deletes `frames/`. The caller deletes it. After a run with

@@ -23,10 +23,11 @@ from ggge_ai_2.cells import ScreenCell, WorldCell, to_screen, to_world
 from ggge_ai_2.mapgeom.contract import (
     Axis,
     CellContent,
-    JoinedViews,
+    GeometryResult,
     MapJudgment,
     MapUnit,
     View,
+    ViewGroup,
 )
 from ggge_ai_2.planner.map_moves import MoveCamera, TapAlly, TapEmpty, UiAction
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
@@ -249,8 +250,8 @@ class Device:
     )
     senses: list[Sensed] = field(default_factory=list[Sensed])
 
-    def judge(self, views: Sequence[View]) -> JoinedViews:
-        return JoinedViews(self.judgment, {len(views) - 1: self.origin})
+    def judge(self, views: Sequence[View]) -> GeometryResult:
+        return GeometryResult((ViewGroup(self.judgment, {len(views) - 1: self.origin}),), ())
 
     def locate(
         self, judgment: MapJudgment, view: View, marked: WorldCell | None

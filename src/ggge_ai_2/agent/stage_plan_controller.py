@@ -26,6 +26,7 @@ from ggge_ai_2.agent.survey_check import missing_data, tag_spellings
 from ggge_ai_2.agent.survey_result import SurveyResult, write_result
 from ggge_ai_2.agent.ui_steps import any_operation, notice_button_allowed, notice_operation_step
 from ggge_ai_2.belief.contract import Belief, UiSource, screen_history
+from ggge_ai_2.belief.decisions import DecisionHistory
 from ggge_ai_2.mapgeom.contract import MapGeometry
 from ggge_ai_2.planner.find_stage import FindStagePlanner, StageTarget
 from ggge_ai_2.planner.map_sync import MapSyncFactory, MapSyncPlanner
@@ -116,6 +117,7 @@ class StageSurvey:
     # The run of '--survey-stage': it always surveys, and it reaches its goal when the survey
     # ends, also when the data is incomplete.
     survey_stage: bool = False
+    decisions: DecisionHistory | None = None
 
 
 @dataclass(frozen=True)
@@ -351,6 +353,7 @@ class StagePlanController:
                 self.search,
                 setup.rng,
                 camera_room,
+                setup.decisions,
             )
             reader = setup.text_reader
             texts = (

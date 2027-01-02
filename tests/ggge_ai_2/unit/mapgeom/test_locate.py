@@ -7,8 +7,8 @@ from ggge_ai_2.mapgeom.contract import (
     CellSeen,
     MapJudgment,
     Side,
-    TapMark,
     View,
+    ViewMark,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 
@@ -55,7 +55,7 @@ def view(
         },
         borders=borders,
         units=(),
-        tap_mark=None if mark is None else TapMark(mark, 1),
+        mark=None if mark is None else ViewMark(mark, True),
     )
 
 
@@ -126,6 +126,6 @@ def test_units_that_fit_two_places_give_no_place() -> None:
 
 
 def test_a_view_without_cells_has_no_place() -> None:
-    seen = View(None, None, None, {}, frozenset(), (), None)
+    seen = View(None, None, None, {}, frozenset(), ())
 
     assert locate(finished(), seen) is None

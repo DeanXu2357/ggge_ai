@@ -31,6 +31,7 @@ from ggge_ai_2.belief.contract import (
     UiSource,
     screen_history,
 )
+from ggge_ai_2.belief.decisions import DecisionLog, DecisionRecord
 from ggge_ai_2.interpreter.contract import (
     AutoMode,
     Interpreter,
@@ -93,6 +94,7 @@ class Agent[P: Plan]:
     runlog: RunLog | None = None
     first_delay: float = 0.0
     pair_gap: float = 0.0
+    decisions: DecisionLog = field(default_factory=DecisionLog)
     tracer: Tracer = field(default_factory=lambda: trace.get_tracer(__name__))
     _step_at: Instant = field(default=0.0, init=False)
     _frame: Frame | None = field(default=None, init=False)
@@ -164,6 +166,15 @@ class Agent[P: Plan]:
                     )
                     self._record(predicted, matched, None)
                     return RunResult.HALTED
+                if self.belief.current_still is not None:
+                    self.decisions.record(
+                        DecisionRecord(
+                            frame_seq=self.belief.current_still.frame_seq,
+                            step=step.name,
+                            intent=step.intent,
+                            excluded_frames=step.excluded_frames,
+                        )
+                    )
                 dispatch: Dispatch | None = None
                 if not step.skip_action:
                     dispatch = self.act(step)

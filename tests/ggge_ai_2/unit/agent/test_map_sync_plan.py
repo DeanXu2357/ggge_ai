@@ -32,6 +32,7 @@ from ggge_ai_2.belief.contract import (
     UnitPanel,
     UnitReading,
 )
+from ggge_ai_2.belief.decisions import MoveCameraIntent, TapEmptyIntent, TapEnemyIntent
 from ggge_ai_2.cells import ScreenCell
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.planner.map_moves import MoveCamera
@@ -163,7 +164,9 @@ def test_untappable_cell_logs_and_sends_nothing(caplog: pytest.LogCaptureFixture
 
     step = sync_plan().next(belief)
 
-    assert step == Step("map_sync_tap_enemy", None, (), 0.0, ())
+    assert step == Step(
+        "map_sync_tap_enemy", None, (), 0.0, (), intent=TapEnemyIntent(ScreenCell((1, 1)))
+    )
     [record] = [r for r in caplog.records if r.getMessage() == "cell not tappable"]
     assert record.__dict__["step"] == "map_sync_tap_enemy"
     assert record.__dict__["cell"] == (1, 1)
@@ -186,6 +189,7 @@ def test_translates_empty_tap_and_swipe_into_steps():
     tapped_cell = next(
         cell for cell, place in start.places.items() if place.center == tap.gesture.point
     )
+    assert tap.intent == TapEmptyIntent(tapped_cell)
 
     marked = replace(start, tap_mark=TapMarkReading(tapped_cell, None))
     second = given(
@@ -259,7 +263,7 @@ def test_a_camera_move_without_a_safe_swipe_logs_and_sends_nothing(
 
     step = moves_right().next(belief)
 
-    assert step == Step("map_sync_swipe", None, (), 0.0, ())
+    assert step == Step("map_sync_swipe", None, (), 0.0, (), intent=MoveCameraIntent((1, 0)))
     [record] = [r for r in caplog.records if r.getMessage() == "no valid map swipe"]
     assert record.__dict__["move"] == (1, 0)
 

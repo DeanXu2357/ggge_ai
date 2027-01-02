@@ -12,6 +12,13 @@ from ggge_ai_2.agent.skill_texts import SurveyTexts
 from ggge_ai_2.agent.trace import traced
 from ggge_ai_2.agent.ui_steps import danger_rects, operation_step
 from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading, UnitPanel
+from ggge_ai_2.belief.decisions import (
+    DecisionIntent,
+    MoveCameraIntent,
+    TapAllyIntent,
+    TapEmptyIntent,
+    TapEnemyIntent,
+)
 from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.mapgeom.contract import MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
@@ -101,41 +108,83 @@ class MapSyncPlan:
     @traced
     def next(self, belief: Belief) -> Step:
         action = self.planner.decide(belief)
+        excluded = self.planner.last_excluded_frames
         if self.texts is not None:
             self.texts.read_ahead(self.planner)
         match action:
             case Wait() | SurveyDone():
-                return WAIT
+                return WAIT if not excluded else replace(WAIT, excluded_frames=excluded)
             case UiAction(operation, point, reverse):
-                return operation_step(operation, belief, self.uisim, self.screen, point, reverse)
+                step = operation_step(operation, belief, self.uisim, self.screen, point, reverse)
+                return step if not excluded else replace(step, excluded_frames=excluded)
             case Unreachable(goal):
                 raise UnreachableGoal(belief, goal)
             case TapEnemy(cell):
-                return self._map_tap("map_sync_tap_enemy", cell, belief, belief)
+                return self._map_tap(
+                    "map_sync_tap_enemy", cell, belief, belief, TapEnemyIntent(cell), excluded
+                )
             case TapAlly(cell):
-                return self._map_tap("map_sync_tap_ally", cell, belief, _menu(belief))
+                return self._map_tap(
+                    "map_sync_tap_ally", cell, belief, _menu(belief), TapAllyIntent(cell), excluded
+                )
             case TapEmpty(cell):
-                return self._map_tap("map_sync_tap_empty", cell, belief, belief)
+                return self._map_tap(
+                    "map_sync_tap_empty", cell, belief, belief, TapEmptyIntent(cell), excluded
+                )
             case MoveCamera(move):
-                return self._map_swipe(move, belief)
+                return self._map_swipe(move, belief, excluded)
 
-    def _map_swipe(self, move: tuple[float, float], belief: Belief) -> Step:
+    def _map_swipe(
+        self, move: tuple[float, float], belief: Belief, excluded: frozenset[int]
+    ) -> Step:
         reading = belief.history[-1].map if belief.history else None
         swipe = None if reading is None else camera_swipe(reading, move)
         if swipe is None:
             log.warning("no valid map swipe", extra={"move": move})
-            return Step("map_sync_swipe", None, (), 0.0, ())
+            return Step(
+                "map_sync_swipe",
+                None,
+                (),
+                0.0,
+                (),
+                intent=MoveCameraIntent(move),
+                excluded_frames=excluded,
+            )
         band = danger_rects(self.uisim, belief, self.screen)
-        return Step("map_sync_swipe", swipe, band, self.SWIPE_DEADLINE, (belief,))
+        return Step(
+            "map_sync_swipe",
+            swipe,
+            band,
+            self.SWIPE_DEADLINE,
+            (belief,),
+            intent=MoveCameraIntent(move),
+            excluded_frames=excluded,
+        )
 
-    def _map_tap(self, name: str, cell: ScreenCell, belief: Belief, expected: Belief) -> Step:
+    def _map_tap(
+        self,
+        name: str,
+        cell: ScreenCell,
+        belief: Belief,
+        expected: Belief,
+        intent: DecisionIntent,
+        excluded: frozenset[int],
+    ) -> Step:
         reading = belief.history[-1].map if belief.history else None
         place = None if reading is None else reading.places.get(cell)
         if place is None:
             log.info("cell not tappable", extra={"step": name, "cell": cell})
-            return Step(name, None, (), 0.0, ())
+            return Step(name, None, (), 0.0, (), intent=intent, excluded_frames=excluded)
         band = danger_rects(self.uisim, belief, self.screen)
-        return Step(name, Tap(place.center), band, self.TAP_DEADLINE, (expected,))
+        return Step(
+            name,
+            Tap(place.center),
+            band,
+            self.TAP_DEADLINE,
+            (expected,),
+            intent=intent,
+            excluded_frames=excluded,
+        )
 
 
 def _menu(belief: Belief) -> Belief:

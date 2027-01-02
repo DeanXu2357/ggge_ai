@@ -9,6 +9,8 @@ from ggge_ai_2.belief.contract import CellReading, Edge, MapReading, TapMarkRead
 from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.mapgeom.contract import Axis, CellContent, MapJudgment, MapUnit
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
+from ggge_ai_2.belief.decisions import DecisionLog, DecisionRecord, TapEmptyIntent
+from ggge_ai_2.planner.map_assembly import reconstruct_map
 from ggge_ai_2.planner.map_moves import MoveCamera, TapEmpty, TapEnemy, UiAction, Wait
 from ggge_ai_2.planner.map_sync import MapSyncAction, MapSyncPlanner
 from ggge_ai_2.planner.screen_places import Move
@@ -48,17 +50,30 @@ def planner(start: int = 0, rng: Random | None = None) -> MapSyncPlanner:
 
 
 class Run:
-    """Give the planner one map reading at a time, on the overview."""
+    """Give the planner one map reading at a time, keeping each prior frame's screen."""
 
     def __init__(self, plan: MapSyncPlanner | None = None) -> None:
         self.plan = plan or planner()
         self.at = 0.0
         self.readings: list[tuple[float, MapReading]] = []
+        self.screens: dict[int, UiScreen] = {}
 
     def see(self, item: MapReading, screen: UiScreen = OVERVIEW) -> MapSyncAction:
         self.at += 1.0
         self.readings.append((self.at, item))
-        return self.plan.decide(given(on(screen, self.at), history(*self.readings)))
+        self.screens[int(self.at)] = screen
+        senses = tuple(
+            replace(sensed, screen=self.screens[sensed.still.frame_seq])
+            for sensed in history(*self.readings)
+        )
+        return self.plan.decide(given(on(screen, self.at), senses))
+
+    @property
+    def readings_sensed(self) -> tuple[Any, ...]:
+        return tuple(
+            replace(sensed, screen=self.screens[sensed.still.frame_seq])
+            for sensed in history(*self.readings)
+        )
 
     @property
     def judgment(self) -> MapJudgment:
@@ -463,10 +478,9 @@ def test_a_frame_that_numbers_its_rows_from_another_origin_does_not_stop_the_map
 
     run.see(frame(seen, WorldCell((2, 1)), (10, 6), none))
 
-    views = run.plan.views
-    joined = StitchMapGeometry().judge(views)
-    assert joined is not None and set(joined.origins) == set(range(len(views)))
+    assert run.plan.judgment is not None
     assert run.plan.origin is not None
+    assert set(run.plan.origins) == {s.still.frame_seq for s in run.readings_sensed}
 
 
 class PickDown(Random):
@@ -665,3 +679,135 @@ def test_toward_a_near_cell_the_survey_moves_at_least_a_third_of_the_limit():
 
 def test_toward_a_far_cell_the_survey_moves_at_most_two_thirds_of_the_limit():
     assert move(judged(40, 30, frozenset(Edge), [WorldCell((35, 25))])) == (6, 4)
+
+
+def test_overhang_conflict_is_verified_and_excluded_without_losing_mainland():
+    run = Run(planner())
+    base = board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.TOP}))
+    tap = run.see(base)
+    assert isinstance(tap, TapEmpty)
+    marked = replace(base, tap_mark=TapMarkReading(tap.cell, None))
+    run.see(marked)
+
+    # Frame 3 overhangs bottom row (7 rows, no BOTTOM border); frame 4 asserts BOTTOM at row 5.
+    overhang = replace(
+        board(10, 7, ANCHORS, frozenset({Edge.LEFT, Edge.TOP})),
+        tap_mark=TapMarkReading(tap.cell, None),
+    )
+    run.see(overhang)
+    bounded_1 = replace(
+        board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.TOP, Edge.BOTTOM})),
+        tap_mark=TapMarkReading(tap.cell, None),
+    )
+    verify_action = run.see(bounded_1)
+    assert isinstance(verify_action, (TapEmpty, MoveCamera))
+    assert run.plan.judgment is not None
+    assert run.plan.judgment.columns.length == 10
+
+    # A second distinct camera place confirming BOTTOM resolves 2 vs 1 and excludes frame 3.
+    shifted_units = tuple(
+        unit(ScreenCell((u.pos[0], u.pos[1] - 1)), u.controllable) for u in ANCHORS
+    )
+    bounded_2 = replace(
+        board(10, 5, shifted_units, frozenset({Edge.LEFT, Edge.BOTTOM})),
+        tap_mark=TapMarkReading(ScreenCell((tap.cell[0], tap.cell[1] - 1)), None),
+    )
+    run.see(bounded_2)
+    assert run.plan.last_excluded_frames == frozenset({3})
+    assert run.plan.judgment is not None
+    assert run.plan.judgment.rows.end_closed is True
+
+
+def test_false_border_conflict_is_excluded_when_continuation_confirmed():
+    run = Run(planner())
+    base = board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.TOP}))
+    tap = run.see(base)
+    assert isinstance(tap, TapEmpty)
+    marked = replace(base, tap_mark=TapMarkReading(tap.cell, None))
+    run.see(marked)
+
+    # Frame 3 asserts a false BOTTOM border at row 5; frame 4 continues to row 6.
+    false_border = replace(
+        board(10, 6, ANCHORS, frozenset({Edge.LEFT, Edge.TOP, Edge.BOTTOM})),
+        tap_mark=TapMarkReading(tap.cell, None),
+    )
+    run.see(false_border)
+    cont_1 = replace(
+        board(10, 7, ANCHORS, frozenset({Edge.LEFT, Edge.TOP})),
+        tap_mark=TapMarkReading(tap.cell, None),
+    )
+    verify_action = run.see(cont_1)
+    assert isinstance(verify_action, (TapEmpty, MoveCamera))
+    assert run.plan.judgment is not None
+
+    # A second distinct camera place confirming row 6 resolves 2 vs 1 and excludes frame 3.
+    shifted_units = tuple(
+        unit(ScreenCell((u.pos[0], u.pos[1] - 1)), u.controllable) for u in ANCHORS
+    )
+    cont_2 = replace(
+        board(10, 6, shifted_units, frozenset({Edge.LEFT})),
+        tap_mark=TapMarkReading(ScreenCell((tap.cell[0], tap.cell[1] - 1)), None),
+    )
+    run.see(cont_2)
+    assert run.plan.last_excluded_frames == frozenset({3})
+    assert run.plan.judgment is not None
+    assert run.plan.judgment.rows.end_closed is False
+    assert run.plan.judgment.rows.length == 7
+
+
+def test_conflict_verification_converges_after_max_verify_moves_with_mark_taps():
+    plan = planner()
+    run = Run(plan)
+    overhang = board(10, 7, ANCHORS)
+    bounded = board(10, 6, ANCHORS, frozenset({Edge.BOTTOM}))
+
+    # Seed mainland with 8 identical overhang frames (1 place) so bounded stays in group 1.
+    for _ in range(8):
+        run.see(overhang)
+
+    # Without a visible mark, each verification move emits TapEmpty then MoveCamera.
+    probe_actions: list[MapSyncAction] = []
+    for _ in range(plan.MAX_VERIFY_MOVES):
+        probe_actions.append(run.see(bounded))
+        probe_actions.append(run.see(bounded))
+
+    assert all(isinstance(action, TapEmpty) for action in probe_actions[0::2])
+    assert all(isinstance(action, MoveCamera) for action in probe_actions[1::2])
+    assert plan.last_excluded_frames == frozenset()
+
+    # The next conflicting frame hits MAX_VERIFY_MOVES and drops the smaller side.
+    run.see(bounded)
+    assert plan.last_excluded_frames == frozenset(range(9, 16))
+    assert plan._conflict_probe is None
+    assert plan.judgment is not None
+    assert plan.judgment.rows.length == 7
+
+
+def test_external_decision_log_is_read_only_and_reconstruct_matches_planner():
+    log = DecisionLog()
+    p = MapSyncPlanner(
+        STAGE,
+        0,
+        StitchMapGeometry(),
+        BATTLE_SIM,
+        BfsUiSearch(BATTLE_SIM),
+        Random(0),
+        lambda latest: {},
+        decisions=log,
+    )
+    run = Run(p)
+    first = board(10, 6, ANCHORS, SIDES)
+    action1 = run.see(first)
+    assert isinstance(action1, TapEmpty)
+    assert log.records == ()
+    log.record(DecisionRecord(1, "map_sync_tap_empty", TapEmptyIntent(action1.cell)))
+    marked = replace(first, tap_mark=TapMarkReading(action1.cell, None))
+    run.see(marked)
+    assert len(log.records) == 1
+
+    rebuilt = reconstruct_map(
+        run.readings_sensed, log.records, 0, STAGE, StitchMapGeometry()
+    )
+    assert rebuilt.main_group is not None and p.judgment is not None
+    assert rebuilt.main_group.judgment.cells == p.judgment.cells
+    assert rebuilt.frame_origins == p.origins
