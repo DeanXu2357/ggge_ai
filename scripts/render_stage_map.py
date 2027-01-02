@@ -41,7 +41,6 @@ from ggge_ai_2.agent.stage_survey import UnitData, stage_data
 from ggge_ai_2.cells import ScreenCell, WorldCell
 from ggge_ai_2.interpreter.element_first import ElementFirstInterpreter
 from ggge_ai_2.interpreter.elements.detectors import DETECTORS
-from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 from ggge_ai_2.mapparser.border import read_border
 from ggge_ai_2.mapparser.lattice import LatticeCell, read_lattice
 from ggge_ai_2.mapparser.opencv_parser import OpenCvMapParser
@@ -113,8 +112,7 @@ def main() -> int:
     judgment = planner.judgment
     records = [record for record in replay.records if record.still.frame_seq > planner.start]
     views = planner.views
-    joined = StitchMapGeometry().judge(views)
-    origins = {} if joined is None else joined.origins
+    origins = planner.origins
     if judgment is None or not origins:
         print(f"render_stage_map: the survey of {run_dir} has no map", file=sys.stderr)
         return 2
@@ -154,16 +152,20 @@ def main() -> int:
     )
     print(f"stage map: {run_dir / 'stage_map.html'} ({note}, same as the store: {same})")
     if args.views:
-        for member in sorted(origins):
-            dx, dy = origins[member]
-            cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in map_of(records[member]).units)
-            mark = views[member].tap_mark
+        by_seq = {record.still.frame_seq: record for record in records}
+        for seq in sorted(origins):
+            record = by_seq.get(seq)
+            if record is None:
+                continue
+            dx, dy = origins[seq]
+            cells = sorted((u.pos[0] + dx, u.pos[1] + dy) for u in map_of(record).units)
+            mark = map_of(record).tap_mark
             print(
-                records[member].still.frame_seq,
+                seq,
                 "origin",
                 (dx, dy),
-                "tap",
-                None if mark is None else mark.tap,
+                "mark",
+                None if mark is None else mark.cell,
                 "units",
                 cells,
             )
@@ -215,14 +217,17 @@ def paste(
     mosaic = np.zeros((height * CELL, width * CELL, 3), np.uint8)
     filled = np.zeros((height, width), bool)
     pasted: list[int] = []
-    for member in sorted(origins, reverse=True):
-        record = records[member]
+    for record in sorted(
+        (r for r in records if r.still.frame_seq in origins),
+        key=lambda r: r.still.frame_seq,
+        reverse=True,
+    ):
         image = read_frame(run_dir, record.still.frame_seq)
         found = None if image is None else frame_view(image)
         if found is None:
             continue
         view, to_lattice = found
-        dx, dy = origins[member]
+        dx, dy = origins[record.still.frame_seq]
         count = 0
         for cell, seen in map_of(record).cells.items():
             x, y = cell[0] + dx, cell[1] + dy
