@@ -100,11 +100,12 @@ class MockMapGeometry:
     judgment: geo.MapJudgment | None
     placed: bool = True
 
-    def judge(self, views: Sequence[geo.View]) -> geo.JoinedViews | None:
+    def judge(self, views: Sequence[geo.View]) -> geo.GeometryResult:
         if self.judgment is None:
-            return None
+            return geo.GeometryResult((), ())
         placed = range(len(views)) if self.placed else ()
-        return geo.JoinedViews(self.judgment, {index: ORIGIN for index in placed})
+        group = geo.ViewGroup(self.judgment, {index: ORIGIN for index in placed})
+        return geo.GeometryResult((group,), ())
 
     def locate(
         self, judgment: geo.MapJudgment, view: geo.View, marked: WorldCell | None

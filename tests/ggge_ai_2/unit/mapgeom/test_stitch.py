@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable, Mapping, Sequence
 
 import numpy as np
@@ -12,12 +13,12 @@ from ggge_ai_2.mapgeom.contract import (
     MapUnit,
     NameMask,
     Side,
-    TapMark,
-    TapTarget,
     UnitBrief,
     UnitRole,
     View,
+    ViewMark,
     ViewUnit,
+    as_view,
 )
 from ggge_ai_2.mapgeom.stitch import StitchMapGeometry
 
@@ -78,8 +79,9 @@ def cut(
     unreadable: Iterable[ScreenCell] = (),
     flipped: Iterable[ScreenCell] = (),
     units: tuple[ViewUnit, ...] = (),
-    tap_mark: TapMark | None = None,
-    tap_targets: tuple[TapTarget, ...] = (),
+    mark: ViewMark | None = None,
+    frames: frozenset[int] = frozenset(),
+    borders: frozenset[Side] | None = None,
 ) -> View:
     hidden, swapped = set(unreadable), set(flipped)
     cells: dict[ScreenCell, CellSeen] = {}
@@ -90,17 +92,18 @@ def cut(
                 cells[ScreenCell((x, y))] = CellSeen.UNREADABLE
             else:
                 cells[ScreenCell((x, y))] = CellSeen.OCCUPIED if occupied else CellSeen.EMPTY
-    borders = {
-        side
-        for side, seen in (
-            (Side.LEFT, left == 0),
-            (Side.TOP, top == 0),
-            (Side.RIGHT, left + width == len(rows[0])),
-            (Side.BOTTOM, top + height == len(rows)),
+    if borders is None:
+        borders = frozenset(
+            side
+            for side, seen in (
+                (Side.LEFT, left == 0),
+                (Side.TOP, top == 0),
+                (Side.RIGHT, left + width == len(rows[0])),
+                (Side.BOTTOM, top + height == len(rows)),
+            )
+            if seen
         )
-        if seen
-    }
-    return View(None, None, None, cells, frozenset(borders), units, tap_mark, tap_targets)
+    return View(None, None, None, cells, borders, units, mark=mark, frames=frames)
 
 
 def brief(seed: int) -> UnitBrief:
@@ -117,17 +120,17 @@ def quadrants() -> list[View]:
 
 
 def judge(views: Sequence[View]) -> MapJudgment | None:
-    joined = StitchMapGeometry().judge(views)
-    return None if joined is None else joined.judgment
+    result = StitchMapGeometry().judge(views)
+    return result.groups[0].judgment if result.groups else None
 
 
 def origins(views: Sequence[View]) -> Mapping[int, WorldCell]:
-    joined = StitchMapGeometry().judge(views)
-    return {} if joined is None else joined.origins
+    result = StitchMapGeometry().judge(views)
+    return result.groups[0].origins if result.groups else {}
 
 
 def shown(views: Sequence[View]) -> frozenset[WorldCell] | None:
-    """Return the world cells of the last view, or None when it has no place on the map."""
+    """Return the world cells of the last view in the main group, or None when unplaced."""
     origin = origins(views).get(len(views) - 1)
     if origin is None:
         return None
@@ -146,9 +149,11 @@ def test_one_view_is_the_judgment():
 
 
 def test_shape_joins_four_corners_into_the_whole_map():
-    judgment = judge(quadrants())
+    result = StitchMapGeometry().judge(quadrants())
 
-    assert judgment is not None
+    assert result.unified
+    assert result.complete
+    judgment = result.groups[0].judgment
     assert judgment.cells == occupancy(BIG)
     assert judgment.uncertain == frozenset()
     assert (judgment.columns.size(), judgment.rows.size()) == (20, 10)
@@ -166,10 +171,12 @@ def test_shape_joins_views_in_any_order():
 def test_shape_cannot_join_sparse_views():
     views = [cut(SPARSE, 0, 0, 12, 6), cut(SPARSE, 8, 0, 12, 6)]
 
-    judgment = judge(views)
+    result = StitchMapGeometry().judge(views)
 
-    assert judgment is not None
-    assert judgment.columns.length == 12
+    assert len(result.groups) == 2
+    assert not result.has_conflict
+    assert not result.unified
+    assert result.groups[0].judgment.columns.length == 12
     assert shown(views) is None
 
 
@@ -211,7 +218,6 @@ def test_a_border_on_one_axis_breaks_a_tie_of_two_shapes():
 
 
 def test_units_with_the_same_brief_do_not_join_sparse_views():
-    # Generic enemies share the mech, the pilot and every value of the brief.
     same = brief(1)
     views = [
         cut(SPARSE, 0, 0, 12, 6, units=(ViewUnit(ScreenCell((10, 2)), (1, 1), None, True, same),)),
@@ -224,123 +230,39 @@ def test_units_with_the_same_brief_do_not_join_sparse_views():
     assert shown(views) is None
 
 
-def test_a_shared_tap_mark_joins_sparse_views():
+def test_shared_mark_joins_sparse_views_and_marks_empty():
     views = [
-        cut(SPARSE, 0, 0, 12, 6, tap_mark=TapMark(ScreenCell((9, 4)), 1)),
-        cut(SPARSE, 8, 0, 12, 6, tap_mark=TapMark(ScreenCell((1, 4)), 1)),
+        cut(SPARSE, 0, 0, 12, 6, mark=ViewMark(ScreenCell((9, 4)), True)),
+        cut(SPARSE, 8, 0, 12, 6, mark=ViewMark(ScreenCell((1, 4)), True)),
     ]
 
-    judgment = judge(views)
+    result = StitchMapGeometry().judge(views)
 
-    assert judgment is not None
-    assert judgment.cells == occupancy(SPARSE)
+    assert result.unified
+    assert result.groups[0].judgment.cells == occupancy(SPARSE)
 
 
-def test_the_target_of_a_tap_joins_the_view_that_shows_its_mark():
+def test_non_empty_mark_joins_without_overriding_occupancy():
+    assert BIG[0][10] == "#"
     views = [
-        cut(SPARSE, 0, 0, 12, 6, tap_targets=(TapTarget(ScreenCell((9, 4)), 1),)),
-        cut(SPARSE, 8, 0, 12, 6, tap_mark=TapMark(ScreenCell((1, 4)), 1)),
+        cut(BIG, 0, 0, 12, 6, mark=ViewMark(ScreenCell((10, 0)), False)),
+        cut(BIG, 8, 0, 12, 6, mark=ViewMark(ScreenCell((2, 0)), False)),
     ]
 
-    judgment = judge(views)
+    result = StitchMapGeometry().judge(views)
 
-    assert judgment is not None
-    assert judgment.cells == occupancy(SPARSE)
-
-
-def test_two_targets_of_a_tap_join_sparse_views():
-    # The planner taps a unit, and the next view shows the lock of the unit.
-    views = [
-        cut(SPARSE, 0, 0, 12, 6, tap_targets=(TapTarget(ScreenCell((10, 2)), 1),)),
-        cut(SPARSE, 8, 0, 12, 6, tap_targets=(TapTarget(ScreenCell((2, 2)), 1),)),
-    ]
-
-    judgment = judge(views)
-
-    assert judgment is not None
-    assert judgment.cells == occupancy(SPARSE)
-
-
-def test_taps_that_give_two_shifts_do_not_join_sparse_views():
-    views = [
-        cut(
-            SPARSE,
-            0,
-            0,
-            12,
-            6,
-            tap_mark=TapMark(ScreenCell((9, 4)), 1),
-            tap_targets=(TapTarget(ScreenCell((9, 2)), 2),),
-        ),
-        cut(
-            SPARSE,
-            8,
-            0,
-            12,
-            6,
-            tap_mark=TapMark(ScreenCell((1, 4)), 1),
-            tap_targets=(TapTarget(ScreenCell((2, 2)), 2),),
-        ),
-    ]
-
-    judgment = judge(views)
-
-    assert judgment is not None
-    assert shown(views) is None
-
-
-# The pair of units at (11, 4) and (13, 4) repeats at (21, 7) and (23, 7).
-REPEATED = (
-    "........................................",
-    "........................................",
-    "........................................",
-    ".................#......................",
-    "...........#.#..........................",
-    "........................................",
-    "...................#....................",
-    ".....................#.#................",
-    "..................#.....................",
-    "........................................",
-    "........................................",
-    "........................................",
-)
-
-
-def test_a_shared_tap_joins_a_view_before_the_shape_of_a_newer_view():
-    # Run 20261221-062457, frames 2756798 to 2756953: the shape of a repeated pair of units put
-    # a view two rows off, although the mark that the view shared with an older view of the
-    # same camera place gave the place.
-    marked = cut(REPEATED, 10, 2, 10, 8, tap_mark=TapMark(ScreenCell((2, 5)), 1))
-    beside = cut(REPEATED, 16, 2, 10, 8)
-    narrow = cut(REPEATED, 10, 2, 6, 8, tap_mark=TapMark(ScreenCell((2, 5)), 1))
-    views = [marked, beside, narrow]
-
-    shifts = origins(views)
-
-    assert set(shifts) == {0, 1, 2}
-    assert shifts[2] == shifts[0]
-
-
-def test_marks_of_two_taps_do_not_join_sparse_views():
-    views = [
-        cut(SPARSE, 0, 0, 12, 6, tap_mark=TapMark(ScreenCell((9, 4)), 1)),
-        cut(SPARSE, 8, 0, 12, 6, tap_mark=TapMark(ScreenCell((1, 4)), 2)),
-    ]
-
-    judgment = judge(views)
-
-    assert judgment is not None
-    assert shown(views) is None
+    assert result.unified
+    assert result.groups[0].judgment.cells[WorldCell((10, 0))] is CellContent.OCCUPIED
 
 
 def test_an_unjoined_last_view_keeps_the_earlier_result():
     empty = ("." * 20,) * 10
     views = [*quadrants(), cut(empty, 4, 2, 12, 6)]
 
-    judgment = judge(views)
+    result = StitchMapGeometry().judge(views)
 
-    assert judgment is not None
-    assert judgment.cells == occupancy(BIG)
+    assert len(result.groups) == 2
+    assert result.groups[0].judgment.cells == occupancy(BIG)
     assert shown(views) is None
 
 
@@ -411,9 +333,8 @@ def test_stationary_conflict_below_threshold_stays_uncertain():
 
 
 def test_a_tap_mark_shows_an_empty_cell_that_other_views_read_as_occupied():
-    # A tap on a cell without a unit leaves the mark. The cell reads occupied before the tap.
     assert BIG[0][10] == "#"
-    marked = cut(BIG, 0, 0, 12, 6, tap_mark=TapMark(ScreenCell((10, 0)), 1))
+    marked = cut(BIG, 0, 0, 12, 6, mark=ViewMark(ScreenCell((10, 0)), True))
 
     judgment = judge([*quadrants(), marked])
 
@@ -422,7 +343,7 @@ def test_a_tap_mark_shows_an_empty_cell_that_other_views_read_as_occupied():
 
 
 def test_a_tap_mark_on_a_cell_out_of_the_view_adds_no_cell_to_the_map():
-    marked = cut(BIG, 0, 0, 12, 6, tap_mark=TapMark(ScreenCell((-3, 0)), 1))
+    marked = cut(BIG, 0, 0, 12, 6, mark=ViewMark(ScreenCell((-3, 0)), True))
 
     judgment = judge([marked])
 
@@ -433,19 +354,7 @@ def test_a_tap_mark_on_a_cell_out_of_the_view_adds_no_cell_to_the_map():
     )
 
 
-def test_the_target_of_a_tap_leaves_its_cell_to_the_readings():
-    # The planner also taps unit candidates, so a target can be a cell with a unit.
-    assert BIG[0][10] == "#"
-    target = cut(BIG, 0, 0, 12, 6, tap_targets=(TapTarget(ScreenCell((10, 0)), 1),))
-
-    judgment = judge([*quadrants(), target])
-
-    assert judgment is not None
-    assert judgment.cells[WorldCell((10, 0))] is CellContent.OCCUPIED
-
-
 def test_a_unit_with_its_panel_keeps_its_cell_occupied_when_a_view_on_its_edge_misses_it():
-    # Two camera places read the cell as occupied and two read it as empty, so the vote ties.
     assert BIG[1][9] == "."
     seen = [
         cut(BIG, 0, 0, 12, 6, flipped=[ScreenCell((9, 1))]),
@@ -477,7 +386,6 @@ def command_menu(pos: ScreenCell, seen: UnitBrief) -> ViewUnit:
 
 
 def test_a_unit_that_two_camera_places_see_as_an_empty_inner_cell_is_dropped():
-    # Run 20261219-083644: one camera place read an ally one cell below a real ally.
     assert BIG[3][9] == "."
     ghost = cut(
         BIG, 4, 2, 12, 6, flipped=[ScreenCell((5, 1))], units=(chevron(ScreenCell((5, 1))),)
@@ -507,8 +415,6 @@ def test_a_unit_stays_when_the_other_camera_places_miss_it_only_on_the_edge_of_t
 
 
 def test_a_view_that_disagrees_with_the_other_camera_places_is_left_out_with_its_lock():
-    # Run 20261219-011123: a renumbered lattice joined a view one column off, and its units
-    # became three false allies.
     assert BIG[3][9] == "."
     flipped = list(map(ScreenCell, ((4, 0), (5, 0), (6, 0), (4, 1), (5, 1), (0, 2))))
     wrong = cut(
@@ -548,7 +454,7 @@ def test_locks_from_more_camera_places_outweigh_a_tap_mark_on_the_same_cell():
             units=(enemy_lock(ScreenCell((5, 1)), seen),),
         ),
         *quadrants()[2:],
-        cut(BIG, 8, 0, 12, 6, tap_mark=TapMark(ScreenCell((1, 1)), 1)),
+        cut(BIG, 8, 0, 12, 6, mark=ViewMark(ScreenCell((1, 1)), True)),
     ]
 
     judgment = judge(views)
@@ -565,7 +471,6 @@ def unit_at(cell: WorldCell, views: Sequence[View]) -> MapUnit:
 
 
 def test_the_control_state_of_most_camera_places_outweighs_the_newest_reading():
-    # Run 20261219-045333: the newest three readings of an ally had no chevron.
     assert BIG[3][10] == "#"
     views = [
         cut(BIG, 0, 0, 12, 6, units=(chevron(ScreenCell((10, 3))),)),
@@ -617,3 +522,152 @@ def test_a_tie_of_locks_goes_to_the_newest_camera_place():
 
     assert (unit.controllable, unit.attackable) == (True, False)
     assert unit.brief is ally
+
+
+def test_as_view_preserves_vote_weights_borders_and_provenance():
+    geo = StitchMapGeometry()
+    # Two agreeing places vs one noisy place.
+    good = [
+        cut(BIG, 0, 0, 12, 6, frames=frozenset({1})),
+        cut(BIG, 2, 0, 12, 6, frames=frozenset({2})),
+        cut(BIG, 4, 0, 12, 6, frames=frozenset({3})),
+    ]
+    block = geo.judge(good).groups[0].judgment
+    assert block.frames == frozenset({1, 2, 3})
+
+    noisy = cut(BIG, 0, 0, 12, 6, flipped=[ScreenCell((5, 5))], frames=frozenset({4}))
+    merged = geo.judge([as_view(block), noisy])
+
+    assert merged.unified
+    j = merged.groups[0].judgment
+    assert j.frames == frozenset({1, 2, 3, 4})
+    assert j.cells[WorldCell((5, 5))] is occupancy(BIG)[WorldCell((5, 5))]
+
+
+def test_as_view_preserves_extent_with_uncertain_corners():
+    geo = StitchMapGeometry()
+    v0 = cut(
+        BIG,
+        0,
+        0,
+        12,
+        6,
+        unreadable=[ScreenCell((0, 0)), ScreenCell((11, 5))],
+        borders=frozenset({Side.LEFT, Side.TOP}),
+    )
+    block = geo.judge([v0]).groups[0].judgment
+    rebuilt = as_view(block)
+
+    assert (0, 0) in rebuilt.cells and (11, 5) in rebuilt.cells
+    assert rebuilt.borders == frozenset({Side.LEFT, Side.TOP})
+
+
+def test_mark_border_conflict_reports_offending_views_and_frames():
+    geo = StitchMapGeometry()
+    overhang = cut(
+        BIG,
+        0,
+        0,
+        12,
+        10,
+        borders=frozenset({Side.LEFT, Side.TOP}),
+        mark=ViewMark(ScreenCell((5, 5)), False),
+        frames=frozenset({124}),
+    )
+    bounded = cut(
+        BIG,
+        0,
+        0,
+        12,
+        9,
+        borders=frozenset({Side.LEFT, Side.TOP, Side.BOTTOM}),
+        mark=ViewMark(ScreenCell((5, 5)), False),
+        frames=frozenset({125}),
+    )
+
+    result = geo.judge([overhang, bounded])
+
+    assert len(result.groups) == 2
+    assert result.has_conflict
+    assert not result.unified
+    [conflict] = result.conflicts
+    assert conflict.side is Side.BOTTOM
+    assert conflict.by_mark is True
+    assert conflict.frames_a == frozenset({124})
+    assert conflict.frames_b == frozenset({125})
+    assert conflict.edge_a is None
+    assert conflict.edge_b == 8
+
+
+def test_three_groups_with_two_conflicts_are_all_reported():
+    geo = StitchMapGeometry()
+    base = cut(
+        BIG,
+        0,
+        0,
+        12,
+        10,
+        borders=frozenset({Side.LEFT, Side.TOP}),
+        frames=frozenset({1}),
+    )
+    bottom_conflict = cut(
+        BIG,
+        0,
+        0,
+        12,
+        9,
+        borders=frozenset({Side.LEFT, Side.TOP, Side.BOTTOM}),
+        frames=frozenset({2}),
+    )
+    right_conflict = cut(
+        BIG,
+        0,
+        0,
+        11,
+        10,
+        borders=frozenset({Side.LEFT, Side.TOP, Side.RIGHT}),
+        frames=frozenset({3}),
+    )
+
+    result = geo.judge([base, bottom_conflict, right_conflict])
+
+    assert len(result.groups) == 3
+    assert result.has_conflict
+    sides = {c.side for c in result.conflicts}
+    assert Side.BOTTOM in sides and Side.RIGHT in sides
+
+
+def test_two_large_conflicting_groups_stitch_quickly():
+    geo = StitchMapGeometry()
+    big_a = [
+        cut(
+            BIG,
+            0,
+            0,
+            12,
+            10,
+            borders=frozenset({Side.LEFT, Side.TOP}),
+            mark=ViewMark(ScreenCell((5, 5)), False),
+            frames=frozenset({i}),
+        )
+        for i in range(60)
+    ]
+    big_b = [
+        cut(
+            BIG,
+            0,
+            0,
+            12,
+            9,
+            borders=frozenset({Side.LEFT, Side.TOP, Side.BOTTOM}),
+            frames=frozenset({100 + i}),
+        )
+        for i in range(40)
+    ]
+    started = time.perf_counter()
+    result = geo.judge([*big_a, *big_b])
+    elapsed = time.perf_counter() - started
+
+    assert len(result.groups) == 2
+    assert result.has_conflict
+    assert elapsed < 0.2

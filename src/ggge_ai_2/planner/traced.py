@@ -8,6 +8,7 @@ from opentelemetry import trace
 
 from ggge_ai_2.belief.contract import Belief, MechPropertyRow, Terrain, UnitDetailReading
 from ggge_ai_2.belief.contract import UnitPanel
+from ggge_ai_2.belief.decisions import DecisionHistory
 from ggge_ai_2.cells import WorldCell
 from ggge_ai_2.mapgeom.contract import MapGeometry, MapJudgment
 from ggge_ai_2.planner.ability_survey import SurveyedAbilities
@@ -78,6 +79,10 @@ class TracedMapSync:
     def visits(self) -> Mapping[WorldCell, int]:
         return self.inner.visits
 
+    @property
+    def last_excluded_frames(self) -> frozenset[int]:
+        return self.inner.last_excluded_frames
+
     def finished(self) -> bool:
         return self.inner.finished()
 
@@ -106,6 +111,9 @@ class TracedMapSyncFactory:
         search: UiSearch,
         rng: Random,
         camera_room: CameraRoom,
+        decisions: DecisionHistory | None = None,
         /,
     ) -> MapSync:
-        return TracedMapSync(self.inner(stage, start, geometry, uisim, search, rng, camera_room))
+        return TracedMapSync(
+            self.inner(stage, start, geometry, uisim, search, rng, camera_room, decisions)
+        )
